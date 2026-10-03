@@ -1123,7 +1123,7 @@ export const EXPANDED: Partial<
       "Norman Osborn becomes the Green Goblin.",
     ],
     [
-      "What species of tree-like alien is a Guardian of the Galaxy?",
+      "Which Guardian of the Galaxy is a tree-like alien?",
       "Groot",
       "Korg",
       "Drax",
