@@ -3,7 +3,9 @@
 // Usage: node scripts/bots.mjs CODE [count] [baseUrl]
 const [code, count = "3", BASE = "http://localhost:3000"] = process.argv.slice(2);
 if (!code) throw new Error("Usage: node scripts/bots.mjs CODE [count] [baseUrl]");
-const NAMES = ["Ava", "Ben", "Cleo", "Dev", "Eli", "Fay", "Gus", "Hana"];
+// BOT_OFFSET=4 picks different names (Eli, Fay, …) when earlier bots are still listed.
+const OFFSET = Number(process.env.BOT_OFFSET ?? 0);
+const NAMES = ["Ava", "Ben", "Cleo", "Dev", "Eli", "Fay", "Gus", "Hana"].slice(OFFSET).concat(["Ava", "Ben", "Cleo", "Dev"].slice(0, OFFSET));
 const AVATARS = ["🦊", "🐸", "🦉", "🐙", "🦄", "🐼", "🐯", "🦖"];
 const COLORS = ["#ff5fa2", "#6e8bff", "#3ee0a1", "#b57bff", "#ff7a45", "#4fd1ff", "#f5e663", "#ffb020"];
 
