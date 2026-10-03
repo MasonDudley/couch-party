@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Action, Side } from "@/lib/game/types";
 import type { RoomView } from "@/lib/game/view";
 import { useCountdown, useRoom } from "@/lib/client/useRoom";
@@ -100,9 +100,10 @@ function Controller({ code, seat, onLostSeat }: { code: string; seat: Seat; onLo
       )}
       <div className="flex flex-1 flex-col gap-6 px-4 pt-4 pb-8" onPointerDown={unlockAudio}>
         <div key={`${view.phase}:${view.round?.card.id ?? ""}:${view.gameNumber}`} className="anim-phase flex flex-col gap-6">
-          <PlayerScreen view={view} send={send} seconds={countdown?.seconds ?? null} />
+          <PlayerScreen view={view} send={send} seconds={countdown?.seconds ?? null} token={seat.token} />
         </div>
         {view.me.isHost && <HostPanel view={view} send={send} />}
+        {view.me.isHost && <HostSound view={view} send={send} />}
       </div>
       {actionError && (
         <div
@@ -149,7 +150,7 @@ function TopBar({ view }: { view: RoomView }) {
 // ---------------------------------------------------------------------------
 // What a normal player sees (the host sees this too, above their controls)
 
-function PlayerScreen({ view, send, seconds }: { view: RoomView; send: Send; seconds: number | null }) {
+function PlayerScreen({ view, send, seconds, token }: { view: RoomView; send: Send; seconds: number | null; token: string }) {
   const me = view.me!;
   const round = view.round;
   const host = view.players.find((p) => p.isHost);
@@ -160,7 +161,7 @@ function PlayerScreen({ view, send, seconds }: { view: RoomView; send: Send; sec
         return (
           <>
             <Status emoji="👑" title="You're the host" body="Set up the game below. You still play like everyone else." />
-            <HostLobby view={view} send={send} />
+            <HostLobby view={view} send={send} token={token} />
           </>
         );
       }
@@ -693,3 +694,59 @@ function HostPanel({ view, send }: { view: RoomView; send: Send }) {
     </section>
   );
 }
+
+/** The TV is hands-off, so its speakers are controlled from here. */
+function HostSound({ view, send }: { view: RoomView; send: Send }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="panel p-4" aria-label="TV sound">
+      <button className="flex w-full items-center justify-between font-display text-lg font-bold" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span>{view.sound.muted ? "🔇" : "🔊"} TV sound</span>
+        <span className="text-sm font-normal text-muted">{open ? "Hide ▲" : "Adjust ▼"}</span>
+      </button>
+      {open && <SoundSliders initial={view.sound} send={send} />}
+    </section>
+  );
+}
+
+function SoundSliders({ initial, send }: { initial: RoomView["sound"]; send: Send }) {
+  const [sound, setLocal] = useState(initial);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const update = (patch: Partial<RoomView["sound"]>) => {
+    const next = { ...sound, ...patch };
+    setLocal(next);
+    if (timer.current) clearTimeout(timer.current);
+    // Sliders fire constantly while dragging; send the settled value.
+    timer.current = setTimeout(() => void send({ type: "sound", patch: next }), 200);
+  };
+  return (
+    <div className="anim-rise mt-4 flex flex-col gap-4">
+      {(
+        [
+          ["music", "🎵 Music"],
+          ["sfx", "🔔 Effects"],
+        ] as const
+      ).map(([key, label]) => (
+        <label key={key} className="flex flex-col gap-2">
+          <span className="flex justify-between font-semibold">
+            {label} <span className="text-muted">{Math.round(sound[key] * 100)}%</span>
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={sound[key]}
+            disabled={sound.muted}
+            className="h-8 accent-[var(--accent)]"
+            onChange={(e) => update({ [key]: Number(e.target.value) })}
+          />
+        </label>
+      ))}
+      <button className="btn" onClick={() => update({ muted: !sound.muted })}>
+        {sound.muted ? "🔊 Unmute the TV" : "🔇 Mute the TV"}
+      </button>
+    </div>
+  );
+}
+

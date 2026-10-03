@@ -151,6 +151,14 @@ export interface RoomState {
   /** Cards the server must persist to the house deck (drained by the API layer). */
   pendingHouseSaves: Card[];
   gameNumber: number;
+  /** TV audio levels, controlled from the host phone. Optional for rooms created before it existed. */
+  sound?: SoundLevels;
+}
+
+export interface SoundLevels {
+  music: number;
+  sfx: number;
+  muted: boolean;
 }
 
 export type SettingsPatch = Partial<Omit<Settings, "crowd">> & { crowd?: Partial<Settings["crowd"]> };
@@ -186,4 +194,5 @@ export type Action =
   | { type: "passHost"; playerId: string }
   | { type: "endGame" }
   | { type: "playAgain" }
-  | { type: "rename"; name: string; avatar?: string; color?: string };
+  | { type: "rename"; name: string; avatar?: string; color?: string }
+  | { type: "sound"; patch: Partial<SoundLevels> };

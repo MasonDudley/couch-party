@@ -1,8 +1,8 @@
 // Builds the per-viewer snapshot sent to clients. This is the privacy boundary:
 // nothing here may leak another player's vote, a hidden author, or moderation detail.
 
-import { isConnected, skipThreshold } from "./engine";
-import type { Actor, Card, Phase, Presence, RoomState, RoundResult, Settings, Side, Submission } from "./types";
+import { DEFAULT_SOUND, isConnected, skipThreshold } from "./engine";
+import type { Actor, Card, Phase, Presence, RoomState, RoundResult, Settings, Side, SoundLevels, Submission } from "./types";
 
 export interface PublicCard {
   id: string;
@@ -58,6 +58,7 @@ export interface RoomView {
   hostId: string | null;
   houseCount: number;
   gameNumber: number;
+  sound: SoundLevels;
   submitProgress: { done: number; total: number; perPlayer: number; submitted: number } | null;
   reviewCount: number;
   round: null | {
@@ -282,6 +283,7 @@ export function buildView(
     hostId: state.hostId,
     houseCount: state.houseCount,
     gameNumber: state.gameNumber,
+    sound: state.sound ?? DEFAULT_SOUND,
     submitProgress,
     reviewCount: state.submissions.length,
     round: roundView,

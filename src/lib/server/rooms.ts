@@ -189,3 +189,25 @@ export async function act(code: string, token: string | null, action: Action): P
   const presence = await store.getPresence(code);
   return buildView(room.state, actor, presence, Date.now(), room.version);
 }
+
+// ---------------------------------------------------------------------------
+// House deck access for the current host (so the TV never needs touching).
+
+export async function hostHouseDeck(code: string, token: string | null) {
+  const store = getStore();
+  const room = await loadOrThrow(store, code);
+  const actor = authenticate(room.state, token);
+  if (actor?.kind !== "player" || actor.id !== room.state.hostId) {
+    throw new GameError("Only the host can manage the house deck.", 403);
+  }
+  if (!room.state.houseKeyHash) throw new GameError("This room has no house deck.", 404);
+  return { store, keyHash: room.state.houseKeyHash };
+}
+
+/** Keep the lobby's "House deck (N)" count in sync after edits. */
+export async function refreshHouseCount(code: string) {
+  const store = getStore();
+  await mutate(code, async (draft) => {
+    if (draft.houseKeyHash) draft.houseCount = (await store.listHouse(draft.houseKeyHash)).length;
+  });
+}

@@ -13,9 +13,12 @@ pnpm install
 pnpm dev            # serves on 0.0.0.0:3000 so phones on your Wi-Fi can join
 ```
 
-1. Open http://localhost:3000 on the TV or laptop and choose **Create room**.
-2. Phones scan the QR code. In dev it automatically points to your Mac's LAN IP.
-3. The first phone to join becomes the host and runs everything.
+1. Open http://localhost:3000 on the TV or laptop. A room and QR code appear
+   automatically. The TV never needs to be touched, and reloading resumes the same room.
+2. Phones scan the QR code (or go to `/join` and type the code). In dev the QR points
+   to your Mac's LAN IP automatically.
+3. The first phone to join becomes the host and runs everything, including TV sound
+   and the house deck.
 
 Without Supabase env vars the server keeps rooms **in memory**, which is ideal
 for local play. Restarting the dev server clears rooms and house decks.
@@ -56,9 +59,15 @@ pnpm test                               # engine unit tests (scoring, privacy, s
 All audio is original and synthesized live in the browser (`src/lib/client/music.ts`
 and `sound.ts`). There are no audio files and no licensing to worry about. Each
 phase has its own mood (lobby groove, voting suspense, a driving debate track that
-picks up in the last 15 seconds, bright reveals, and a celebratory finale). The TV's
-🔊 menu has separate music and effects volumes. Browsers need one tap on the TV
-before audio can play.
+picks up in the last 15 seconds, bright reveals, and a celebratory finale). The host
+controls TV music, effects, and mute from their phone.
+
+Browsers may block sound on a page nobody has clicked. The TV tries to start audio
+automatically and shows a small note if it's blocked. To fix it once per TV
+browser, allow autoplay/sound for the site in the browser's site settings (Chrome
+and Edge: site settings → Sound/Media autoplay → Allow; Safari: Settings for this
+website → Auto-Play → Allow All Auto-Play; Firefox: permissions → Autoplay → Allow
+Audio and Video).
 
 ### Editing content
 

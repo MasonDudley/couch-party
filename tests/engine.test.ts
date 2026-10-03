@@ -309,3 +309,21 @@ describe("joining", () => {
     expect(() => addPlayer(s, { id: "y", name: "Y", avatar: "", color: "", tokenHash: "y" }, clock)).toThrow();
   });
 });
+
+describe("tv sound", () => {
+  it("lets only the host change TV sound, in any phase, with clamped values", () => {
+    const s = room(3);
+    act(s, "p0", { type: "start" });
+    act(s, "p0", { type: "sound", patch: { music: 2, muted: true } });
+    expect(s.sound).toEqual({ music: 1, sfx: 0.7, muted: true });
+    expect(() => act(s, "p1", { type: "sound", patch: { music: 0 } })).toThrow(/host/i);
+    const view = buildView(s, { kind: "display" }, present(s), clock, 1);
+    expect(view.sound.muted).toBe(true);
+  });
+
+  it("defaults sound for rooms created before it existed", () => {
+    const s = room(2);
+    delete s.sound;
+    expect(buildView(s, { kind: "display" }, present(s), clock, 1).sound).toEqual({ music: 0.45, sfx: 0.7, muted: false });
+  });
+});

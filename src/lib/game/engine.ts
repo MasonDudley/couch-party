@@ -15,6 +15,7 @@ import type {
   RoundResult,
   Settings,
   Side,
+  SoundLevels,
 } from "./types";
 
 export const MAX_PLAYERS = 12;
@@ -47,6 +48,8 @@ export class GameError extends Error {
     super(message);
   }
 }
+
+export const DEFAULT_SOUND: SoundLevels = { music: 0.45, sfx: 0.7, muted: false };
 
 export const DEFAULT_SETTINGS: Settings = {
   mode: "classic",
@@ -166,6 +169,7 @@ export function createRoomState(input: {
     keptCards: [],
     pendingHouseSaves: [],
     gameNumber: 1,
+    sound: { ...DEFAULT_SOUND },
   };
 }
 
@@ -700,6 +704,22 @@ export function applyAction(state: RoomState, actor: Actor, action: Action, ctx:
       state.round = null;
       state.gameNumber += 1;
       setPhase(state, "lobby", now, null);
+      return;
+    }
+
+    case "sound": {
+      // Allowed in every phase: it only affects the TV's speakers.
+      requireHost(state, actor);
+      const level = (v: unknown, fallback: number) => {
+        const n = Number(v);
+        return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : fallback;
+      };
+      const current = state.sound ?? DEFAULT_SOUND;
+      state.sound = {
+        music: action.patch.music === undefined ? current.music : level(action.patch.music, current.music),
+        sfx: action.patch.sfx === undefined ? current.sfx : level(action.patch.sfx, current.sfx),
+        muted: action.patch.muted === undefined ? current.muted : Boolean(action.patch.muted),
+      };
       return;
     }
 

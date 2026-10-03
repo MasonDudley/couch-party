@@ -67,6 +67,13 @@ export const displays = {
   set: (code: string, token: string) => set(`dp.display.${code}`, token),
 };
 
+/** The room this device last displayed, so a reload resumes it instead of making a new one. */
+export const lastDisplay = {
+  get: () => get<string>("dp.lastDisplay"),
+  set: (code: string) => set("dp.lastDisplay", code),
+  clear: () => remove("dp.lastDisplay"),
+};
+
 export const profile = {
   get: () => get<{ name: string; avatar: string; color: string }>("dp.profile"),
   set: (p: { name: string; avatar: string; color: string }) => set("dp.profile", p),

@@ -1,14 +1,13 @@
 "use client";
 
-import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { DECK_NAMES } from "@/content";
 import { KEEP_MS, TIMER_PRESETS } from "@/lib/game/engine";
 import type { RoomView } from "@/lib/game/view";
 import { useCountdown, useRoom } from "@/lib/client/useRoom";
-import { displays, useStored } from "@/lib/client/storage";
-import { audioReady, setSound, sfx, soundSettings, unlockAudio, type SoundSettings } from "@/lib/client/sound";
+import { displays, lastDisplay, useStored } from "@/lib/client/storage";
+import { audioReady, setSound, sfx, unlockAudio } from "@/lib/client/sound";
 import { duck, moodForPhase, resumeMusic, setMood, setPaused, setUrgent } from "@/lib/client/music";
 import {
   AnimatedNumber,
@@ -30,20 +29,27 @@ export default function TvPage() {
   const token = useStored(() => displays.get(code));
 
   if (token === undefined) return <main className="stage min-h-dvh" />;
-  if (token === null) {
-    return (
-      <Centered>
-        <h1 className="font-display text-5xl font-bold">This screen isn&apos;t hosting room {code}</h1>
-        <p className="mt-4 text-xl text-muted">
-          Players join at <strong>/play/{code}</strong>. To host a new game here, create a room.
-        </p>
-        <Link className="btn btn-primary mt-8 text-xl" href="/">
-          Create a room
-        </Link>
-      </Centered>
-    );
-  }
+  if (token === null) return <Restart message={`This screen isn't hosting room ${code}.`} />;
   return <Display code={code} token={token} />;
+}
+
+/** Hands off to the landing page, which resumes or creates a room by itself. */
+function Restart({ message, forget = false }: { message: string; forget?: boolean }) {
+  const router = useRouter();
+  useEffect(() => {
+    if (forget) lastDisplay.clear();
+    const t = setTimeout(() => router.replace("/"), 2500);
+    return () => clearTimeout(t);
+  }, [router, forget]);
+  return (
+    <Centered>
+      <Logo className="anim-float text-7xl" />
+      <h1 className="mt-8 font-display text-5xl font-bold">{message}</h1>
+      <p className="mt-4 text-2xl text-muted">
+        <span className="waiting-dots">Setting up a fresh room</span>
+      </p>
+    </Centered>
+  );
 }
 
 function Centered({ children }: { children: React.ReactNode }) {
@@ -56,32 +62,14 @@ function Display({ code, token }: { code: string; token: string }) {
   const { view, error, offline, serverNow, joinOrigin } = useRoom(code, token);
   const countdown = useCountdown(view, serverNow);
   useSoundCues(view, countdown?.seconds ?? null);
+  const audioBlocked = useTvAudio(view?.sound);
 
-  // Any click or key on the TV unlocks audio (browsers require a gesture).
   useEffect(() => {
-    const unlock = () => {
-      unlockAudio();
-      resumeMusic();
-    };
-    window.addEventListener("pointerdown", unlock);
-    window.addEventListener("keydown", unlock);
-    return () => {
-      window.removeEventListener("pointerdown", unlock);
-      window.removeEventListener("keydown", unlock);
-      setMood("off");
-    };
-  }, []);
+    lastDisplay.set(code);
+  }, [code]);
 
-  if (error?.status === 404) {
-    return (
-      <Centered>
-        <h1 className="font-display text-5xl font-bold">Room {code} has ended</h1>
-        <p className="mt-4 text-xl text-muted">Rooms close after a few hours without activity.</p>
-        <Link className="btn btn-primary mt-8 text-xl" href="/">
-          Start a new room
-        </Link>
-      </Centered>
-    );
+  if (error?.status === 404 || error?.status === 401) {
+    return <Restart message={`Room ${code} has closed.`} forget />;
   }
   if (!view) {
     return (
@@ -102,7 +90,7 @@ function Display({ code, token }: { code: string; token: string }) {
 
   return (
     <main className="stage stage-blobs flex h-dvh flex-col overflow-hidden" style={{ ["--deck-accent" as string]: accent }}>
-      <Header view={view} joinUrl={joinUrl} />
+      <Header view={view} joinUrl={joinUrl} audioBlocked={audioBlocked} />
       {offline && (
         <div role="status" className="anim-rise bg-accent/90 px-6 py-2 text-center font-bold text-black">
           Reconnecting to the room…
@@ -133,14 +121,14 @@ function CardIntro({ number, total }: { number: number; total: number }) {
 }
 const INTRO_MS = 900;
 
-function Header({ view, joinUrl }: { view: RoomView; joinUrl: string }) {
+function Header({ view, joinUrl, audioBlocked }: { view: RoomView; joinUrl: string; audioBlocked: boolean }) {
   const host = view.players.find((p) => p.isHost);
   return (
     <header className="flex items-center gap-6 px-10 py-5">
       <Logo className="text-4xl" />
       {view.phase !== "lobby" && (
         <div className="text-lg text-muted">
-          Join at <span className="font-semibold text-ink">{joinUrl.replace(/^https?:\/\//, "")}</span>
+          Join at <span className="font-semibold text-ink">{siteOf(joinUrl)}/join</span>
         </div>
       )}
       <div className="ml-auto flex items-center gap-4">
@@ -155,7 +143,7 @@ function Header({ view, joinUrl }: { view: RoomView; joinUrl: string }) {
             {!host.connected && " (reconnecting)"}
           </span>
         )}
-        <SoundMenu />
+        <SoundStatus sound={view.sound} blocked={audioBlocked} />
         <span className="rounded-xl bg-white px-4 py-2 font-display text-3xl font-extrabold tracking-[0.2em] text-bg">
           {view.code}
         </span>
@@ -164,86 +152,56 @@ function Header({ view, joinUrl }: { view: RoomView; joinUrl: string }) {
   );
 }
 
-/** Separate music and effects volumes, plus a master mute. */
-function SoundMenu() {
-  const [sound, setLocal] = useState<SoundSettings>(soundSettings);
-  const [open, setOpen] = useState(false);
-  const [ready, setReady] = useState(true);
-  useEffect(() => {
-    const t = setInterval(() => setReady(audioReady()), 1000);
-    return () => clearInterval(t);
-  }, []);
-  const update = (patch: Partial<SoundSettings>) => {
-    unlockAudio();
-    resumeMusic();
-    const next = { ...sound, ...patch };
-    setSound(next);
-    setLocal(next);
-  };
+function siteOf(url: string) {
+  return url.replace(/^https?:\/\//, "").replace(/\/play\/.*/, "");
+}
 
-  if (!ready && !sound.muted) {
+/**
+ * The TV is never touched, so audio is started without a click. Browsers that
+ * block autoplay keep the context suspended; we keep retrying and report it.
+ * Levels come from the host's phone.
+ */
+function useTvAudio(sound: RoomView["sound"] | undefined) {
+  const [blocked, setBlocked] = useState(false);
+  useEffect(() => {
+    const tryStart = () => {
+      unlockAudio();
+      resumeMusic();
+      setBlocked(!audioReady());
+    };
+    const first = setTimeout(tryStart, 300);
+    const retry = setInterval(tryStart, 3000);
+    // If anyone does happen to click the TV, that unlocks audio immediately.
+    window.addEventListener("pointerdown", tryStart);
+    window.addEventListener("keydown", tryStart);
+    return () => {
+      clearTimeout(first);
+      clearInterval(retry);
+      window.removeEventListener("pointerdown", tryStart);
+      window.removeEventListener("keydown", tryStart);
+      setMood("off");
+    };
+  }, []);
+  useEffect(() => {
+    if (sound) setSound(sound);
+  }, [sound]);
+  return blocked;
+}
+
+/** Read-only sound indicator; all controls live on the host's phone. */
+function SoundStatus({ sound, blocked }: { sound: RoomView["sound"]; blocked: boolean }) {
+  if (sound.muted) return <span className="text-2xl text-muted" title="Muted by the host">🔇</span>;
+  if (blocked) {
     return (
-      <button
-        className="btn anim-pop"
-        onClick={() => {
-          unlockAudio();
-          resumeMusic();
-          setReady(true);
-        }}
-      >
-        🎵 Tap for music &amp; sound
-      </button>
+      <span className="max-w-64 text-right text-sm leading-tight text-muted" role="status">
+        🔇 This browser is blocking sound. Allow autoplay for this site in its settings.
+      </span>
     );
   }
   return (
-    <div className="relative">
-      <button
-        className="btn btn-ghost min-h-0 px-3 py-2"
-        aria-expanded={open}
-        aria-label="Sound settings"
-        onClick={() => setOpen(!open)}
-      >
-        {sound.muted ? "🔇" : "🔊"}
-      </button>
-      {open && (
-        <div className="anim-rise panel absolute top-full right-0 z-50 mt-2 flex w-72 flex-col gap-4 p-5 shadow-2xl">
-          <label className="flex flex-col gap-2">
-            <span className="flex justify-between font-semibold">
-              🎵 Music <span className="text-muted">{Math.round(sound.music * 100)}%</span>
-            </span>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={sound.music}
-              className="accent-[var(--accent)]"
-              onChange={(e) => update({ music: Number(e.target.value) })}
-            />
-          </label>
-          <label className="flex flex-col gap-2">
-            <span className="flex justify-between font-semibold">
-              🔔 Effects <span className="text-muted">{Math.round(sound.sfx * 100)}%</span>
-            </span>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={sound.sfx}
-              className="accent-[var(--accent)]"
-              onChange={(e) => {
-                update({ sfx: Number(e.target.value) });
-                sfx.pop();
-              }}
-            />
-          </label>
-          <button className="btn" onClick={() => update({ muted: !sound.muted })}>
-            {sound.muted ? "🔊 Unmute everything" : "🔇 Mute everything"}
-          </button>
-        </div>
-      )}
-    </div>
+    <span className="text-2xl" title="Sound on" aria-label="Sound on">
+      🔊
+    </span>
   );
 }
 
@@ -453,7 +411,7 @@ function Lobby({ view, joinUrl }: { view: RoomView; joinUrl: string }) {
         </div>
         <p className="text-2xl font-bold">Scan to join</p>
         <p className="text-xl text-muted">
-          or go to <span className="font-semibold text-ink">{joinUrl.replace(/^https?:\/\//, "").replace(/\/play\/.*/, "")}</span>
+          or go to <span className="font-semibold text-ink">{siteOf(joinUrl)}/join</span>
           <br />
           and enter
         </p>

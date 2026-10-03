@@ -72,6 +72,14 @@ export function parseAction(body: unknown): Action {
       return { type: "hostKeep", keep: b.keep === true };
     case "passHost":
       return { type: "passHost", playerId: str(b.playerId) };
+    case "sound": {
+      const p = (b.patch ?? {}) as Json;
+      const patch: { music?: number; sfx?: number; muted?: boolean } = {};
+      if (typeof p.music === "number") patch.music = p.music;
+      if (typeof p.sfx === "number") patch.sfx = p.sfx;
+      if (typeof p.muted === "boolean") patch.muted = p.muted;
+      return { type: "sound", patch };
+    }
     case "rename":
       return { type: "rename", name: str(b.name), avatar: str(b.avatar), color: str(b.color) };
     default:
