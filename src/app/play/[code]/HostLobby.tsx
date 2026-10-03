@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { HouseDeckList } from "@/components/HouseDeck";
 import { DECKS } from "@/content";
 import type { Action, SettingsPatch } from "@/lib/game/types";
 import type { RoomView } from "@/lib/game/view";
@@ -40,10 +39,9 @@ function Choice<T extends string | number | boolean>({
   );
 }
 
-export function HostLobby({ view, send, token }: { view: RoomView; send: Send; token: string }) {
+export function HostLobby({ view, send }: { view: RoomView; send: Send }) {
   const s = view.settings;
   const [topic, setTopic] = useState(s.crowd.topic);
-  const [deckOpen, setDeckOpen] = useState(false);
   const patch = (p: SettingsPatch) => send({ type: "settings", patch: p });
   const toggleDeck = (id: string) =>
     patch({ decks: s.decks.includes(id) ? s.decks.filter((d) => d !== id) : [...s.decks, id] });
@@ -270,18 +268,6 @@ export function HostLobby({ view, send, token }: { view: RoomView; send: Send; t
           <p className="-mt-3 text-center text-sm text-muted">
             {view.players.length < 2 ? "Need at least 2 players." : "Pick at least one deck."}
           </p>
-        )}
-      </section>
-      <section className="panel p-4">
-        <button className="flex w-full items-center justify-between font-display text-xl font-bold" aria-expanded={deckOpen} onClick={() => setDeckOpen(!deckOpen)}>
-          <span>🗃️ House deck ({view.houseCount})</span>
-          <span className="text-sm font-normal text-muted">{deckOpen ? "Hide ▲" : "Manage ▼"}</span>
-        </button>
-        <p className="mt-1 text-sm text-muted">Cards your group voted to keep. They live with this TV.</p>
-        {deckOpen && (
-          <div className="mt-4">
-            <HouseDeckList endpoint={`/api/rooms/${view.code}/house`} token={token} compact />
-          </div>
         )}
       </section>
     </div>

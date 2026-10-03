@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { Action, Side } from "@/lib/game/types";
 import type { RoomView } from "@/lib/game/view";
 import { useCountdown, useRoom } from "@/lib/client/useRoom";
@@ -12,6 +12,7 @@ import { AnimatedNumber, Avatar, CardFace, SideMark, SplitBar, sideLabels } from
 import { JoinForm } from "./JoinForm";
 import { HostLobby } from "./HostLobby";
 import { HostReview, SubmitCards } from "./Crowd";
+import { HostMenu, hostNeedsAttention } from "./HostMenu";
 
 type Send = (a: Action) => Promise<boolean>;
 
@@ -45,6 +46,8 @@ function Controller({ code, seat, onLostSeat }: { code: string; seat: Seat; onLo
   const room = useRoom(code, seat.token);
   const { view, error, actionError, clearActionError, offline, send, serverNow } = room;
   const countdown = useCountdown(view, serverNow);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
 
   useEffect(() => {
     if (error?.status === 401) onLostSeat("Your old seat wasn't found, so join again with your name.");
@@ -92,7 +95,7 @@ function Controller({ code, seat, onLostSeat }: { code: string; seat: Seat; onLo
 
   return (
     <Shell>
-      <TopBar view={view} />
+      <TopBar view={view} onMenu={() => setMenuOpen(true)} />
       {offline && (
         <div role="status" className="mx-4 rounded-xl bg-accent px-4 py-2 text-center font-bold text-black">
           Reconnecting… your seat is saved.
@@ -100,11 +103,11 @@ function Controller({ code, seat, onLostSeat }: { code: string; seat: Seat; onLo
       )}
       <div className="flex flex-1 flex-col gap-6 px-4 pt-4 pb-8" onPointerDown={unlockAudio}>
         <div key={`${view.phase}:${view.round?.card.id ?? ""}:${view.gameNumber}`} className="anim-phase flex flex-col gap-6">
-          <PlayerScreen view={view} send={send} seconds={countdown?.seconds ?? null} token={seat.token} />
+          <PlayerScreen view={view} send={send} seconds={countdown?.seconds ?? null} />
         </div>
         {view.me.isHost && <HostPanel view={view} send={send} />}
-        {view.me.isHost && <HostSound view={view} send={send} />}
       </div>
+      {menuOpen && view.me.isHost && <HostMenu view={view} send={send} token={seat.token} onClose={closeMenu} />}
       {actionError && (
         <div
           role="alert"
@@ -122,7 +125,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   return <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col bg-bg">{children}</main>;
 }
 
-function TopBar({ view }: { view: RoomView }) {
+function TopBar({ view, onMenu }: { view: RoomView; onMenu: () => void }) {
   const me = view.me!;
   return (
     <header className="sticky top-0 z-40 flex items-center gap-3 border-b border-white/10 bg-bg/95 px-4 py-3 backdrop-blur">
@@ -143,6 +146,14 @@ function TopBar({ view }: { view: RoomView }) {
         </span>
       )}
       <span className="rounded-lg bg-white/10 px-2 py-1 font-display font-bold tracking-widest">{view.code}</span>
+      {me.isHost && (
+        <button className="btn relative min-h-11 px-3 py-1" aria-label="Host menu" onClick={onMenu}>
+          ⚙️
+          {hostNeedsAttention(view) && (
+            <span className="anim-pop absolute -top-1 -right-1 h-3.5 w-3.5 rounded-full border-2 border-bg bg-accent" aria-label="needs attention" />
+          )}
+        </button>
+      )}
     </header>
   );
 }
@@ -150,7 +161,7 @@ function TopBar({ view }: { view: RoomView }) {
 // ---------------------------------------------------------------------------
 // What a normal player sees (the host sees this too, above their controls)
 
-function PlayerScreen({ view, send, seconds, token }: { view: RoomView; send: Send; seconds: number | null; token: string }) {
+function PlayerScreen({ view, send, seconds }: { view: RoomView; send: Send; seconds: number | null }) {
   const me = view.me!;
   const round = view.round;
   const host = view.players.find((p) => p.isHost);
@@ -160,9 +171,12 @@ function PlayerScreen({ view, send, seconds, token }: { view: RoomView; send: Se
       if (me.isHost) {
         return (
           <>
-            <Status emoji="👑" title="You're the host" body="Set up the game below. You still play like everyone else." />
-            <ManagePlayers view={view} send={send} />
-            <HostLobby view={view} send={send} token={token} />
+            <Status
+              emoji="👑"
+              title="You're the host"
+              body="Set up the game below. You still play like everyone else. Players, TV sound, and the house deck are in ⚙️."
+            />
+            <HostLobby view={view} send={send} />
           </>
         );
       }
@@ -524,8 +538,6 @@ function Buzz() {
 // Host controls: compact, contextual, below the host's own player view.
 
 function HostPanel({ view, send }: { view: RoomView; send: Send }) {
-  const [more, setMore] = useState(false);
-  const [peek, setPeek] = useState(false);
   const round = view.round;
   const pid = view.phaseId;
   const advance = () => send({ type: "advance", phaseId: pid });
@@ -563,21 +575,9 @@ function HostPanel({ view, send }: { view: RoomView; send: Send }) {
 
   if (view.phase === "lobby" || view.phase === "review") return null;
   const timed = ["opening_vote", "discussion", "final_vote"].includes(view.phase);
-  const inRound = Boolean(round) && ["opening_vote", "split", "discussion", "final_vote"].includes(view.phase);
-  const others = view.players.filter((p) => !p.isHost);
 
   return (
-    <section className="panel flex flex-col gap-3 border-side-a/60 p-4" aria-label="Host controls">
-      <div className="flex items-center justify-between">
-        <h2 className="font-display text-lg font-bold">👑 Host controls</h2>
-        {view.host && (view.host.reports > 0 || view.host.skipRequests > 0) && (
-          <span className="rounded-full bg-accent/20 px-3 py-1 text-sm font-semibold text-accent">
-            {view.host.reports > 0 && `${view.host.reports} report${view.host.reports > 1 ? "s" : ""}`}
-            {view.host.reports > 0 && view.host.skipRequests > 0 && " · "}
-            {view.host.skipRequests > 0 && `${view.host.skipRequests}/${round?.skipThreshold} skip`}
-          </span>
-        )}
-      </div>
+    <section className="flex flex-col gap-2" aria-label="Host controls">
 
       {primary && (
         <button className="btn btn-primary min-h-16 text-lg" onClick={primary.onClick} disabled={primary.disabled}>
@@ -621,146 +621,6 @@ function HostPanel({ view, send }: { view: RoomView; send: Send }) {
         </div>
       )}
 
-      {view.phase !== "recap" && (
-        <button className="btn btn-ghost" aria-expanded={more} onClick={() => setMore(!more)}>
-          {more ? "Fewer options ▲" : "More options ▼"}
-        </button>
-      )}
-      {view.phase === "recap" && (
-        <button className="btn btn-ghost" onClick={() => setMore(!more)} aria-expanded={more}>
-          {more ? "Fewer options ▲" : "Pass host ▼"}
-        </button>
-      )}
-
-      {more && (
-        <div className="flex flex-col gap-3 border-t border-white/10 pt-3">
-          {inRound && (
-            <button
-              className="btn"
-              onClick={() => {
-                send({ type: "skip", phaseId: pid });
-                setMore(false);
-              }}
-            >
-              ⏭️ Skip this card (no penalty)
-            </button>
-          )}
-          {view.host?.nextCard && view.phase !== "recap" && (
-            <div>
-              <button className="btn w-full" onClick={() => setPeek(!peek)}>
-                {peek ? "Hide next card" : "👁️ Peek at the next card"}
-              </button>
-              {peek && (
-                <div className="mt-2">
-                  <CardFace card={view.host.nextCard} size="phone" />
-                </div>
-              )}
-            </div>
-          )}
-          {others.length > 0 && <ManagePlayers view={view} send={send} />}
-          {view.phase !== "recap" && (
-            <button
-              className="btn btn-danger"
-              onClick={() => confirm("End the game now and show the recap?") && send({ type: "endGame" })}
-            >
-              End game
-            </button>
-          )}
-        </div>
-      )}
     </section>
   );
 }
-
-/** The TV is hands-off, so its speakers are controlled from here. */
-function HostSound({ view, send }: { view: RoomView; send: Send }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <section className="panel p-4" aria-label="TV sound">
-      <button className="flex w-full items-center justify-between font-display text-lg font-bold" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span>{view.sound.muted ? "🔇" : "🔊"} TV sound</span>
-        <span className="text-sm font-normal text-muted">{open ? "Hide ▲" : "Adjust ▼"}</span>
-      </button>
-      {open && <SoundSliders initial={view.sound} send={send} />}
-    </section>
-  );
-}
-
-function SoundSliders({ initial, send }: { initial: RoomView["sound"]; send: Send }) {
-  const [sound, setLocal] = useState(initial);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const update = (patch: Partial<RoomView["sound"]>) => {
-    const next = { ...sound, ...patch };
-    setLocal(next);
-    if (timer.current) clearTimeout(timer.current);
-    // Sliders fire constantly while dragging; send the settled value.
-    timer.current = setTimeout(() => void send({ type: "sound", patch: next }), 200);
-  };
-  return (
-    <div className="anim-rise mt-4 flex flex-col gap-4">
-      {(
-        [
-          ["music", "🎵 Music"],
-          ["sfx", "🔔 Effects"],
-        ] as const
-      ).map(([key, label]) => (
-        <label key={key} className="flex flex-col gap-2">
-          <span className="flex justify-between font-semibold">
-            {label} <span className="text-muted">{Math.round(sound[key] * 100)}%</span>
-          </span>
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={sound[key]}
-            disabled={sound.muted}
-            className="h-8 accent-[var(--accent)]"
-            onChange={(e) => update({ [key]: Number(e.target.value) })}
-          />
-        </label>
-      ))}
-      <button className="btn" onClick={() => update({ muted: !sound.muted })}>
-        {sound.muted ? "🔊 Unmute the TV" : "🔇 Mute the TV"}
-      </button>
-    </div>
-  );
-}
-
-/** Host tools for people: hand over host, or remove someone who left. */
-function ManagePlayers({ view, send }: { view: RoomView; send: Send }) {
-  const others = view.players.filter((p) => !p.isHost);
-  if (others.length === 0) return null;
-  const offline = others.filter((p) => !p.connected).length;
-  return (
-    <section className="panel flex flex-col gap-3 p-4" aria-label="Players">
-      <div className="flex items-center justify-between">
-        <h2 className="font-display text-lg font-bold">👥 Players</h2>
-        {offline > 0 && <span className="text-sm text-muted">{offline} offline</span>}
-      </div>
-      {others.map((p) => (
-        <div key={p.id} className="flex items-center gap-3">
-          <Avatar player={p} size={36} dim={!p.connected} />
-          <div className="min-w-0 flex-1">
-            <div className="truncate font-semibold">{p.name}</div>
-            <div className={`text-xs ${p.connected ? "text-good" : "text-muted"}`}>{p.connected ? "Connected" : "Offline"}</div>
-          </div>
-          <button
-            className="btn min-h-11 px-3 py-1 text-sm"
-            onClick={() => confirm(`Make ${p.name} the host? You'll become a regular player.`) && send({ type: "passHost", playerId: p.id })}
-          >
-            👑 Make host
-          </button>
-          <button
-            className="btn btn-danger min-h-11 px-3 py-1 text-sm"
-            aria-label={`Remove ${p.name}`}
-            onClick={() => confirm(`Remove ${p.name} from the room?`) && send({ type: "removePlayer", playerId: p.id })}
-          >
-            Remove
-          </button>
-        </div>
-      ))}
-    </section>
-  );
-}
-
