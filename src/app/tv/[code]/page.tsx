@@ -705,7 +705,7 @@ function Recap({ view }: { view: RoomView }) {
     tiles.push({
       icon: "🗣️",
       title: "Most persuasive",
-      body: `${names(r.mostPersuasive)} · ${r.mostPersuasive[0].points} pts`,
+      body: `${names(r.mostPersuasive)} · ${r.mostPersuasive[0].points} pt${r.mostPersuasive[0].points === 1 ? "" : "s"}`,
     });
   if (r.mostOpen.length)
     tiles.push({

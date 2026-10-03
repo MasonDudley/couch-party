@@ -69,6 +69,20 @@ and Edge: site settings → Sound/Media autoplay → Allow; Safari: Settings for
 website → Auto-Play → Allow All Auto-Play; Firefox: permissions → Autoplay → Allow
 Audio and Video).
 
+### Smart TV browsers
+
+The TV only needs a browser: open the site and the QR code appears. TV browsers
+lag years behind (Samsung and LG TVs from 2021–2023 ship Chromium 76–94), so the
+build targets old Chromium (`browserslist` in package.json), polyfills missing
+built-ins (`src/instrumentation-client.ts`), and lowers Tailwind's modern CSS
+(`postcss.config.mjs`). `scripts/tv-check.mjs` plays a full game in an old
+Chromium and screenshots every phase:
+
+```bash
+npx @puppeteer/browsers install chromium@882387 --platform mac_arm   # Chromium 92
+CHROMIUM=<path printed above> node scripts/tv-check.mjs https://debate-party.vercel.app 1920 1080
+```
+
 ### Editing content
 
 Built-in decks live in `src/content/decks/*.json`. A card with `sideA`/`sideB` is a
