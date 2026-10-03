@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Logo } from "@/components/ui";
+import { rememberTv } from "@/lib/client/device";
 
 export default function Join() {
   const router = useRouter();
@@ -35,7 +36,6 @@ export default function Join() {
             placeholder="ABCD"
             autoComplete="off"
             autoCapitalize="characters"
-            autoFocus
           />
           <button className="btn btn-primary text-xl" disabled={code.length !== 4}>
             Join
@@ -57,9 +57,21 @@ export default function Join() {
           ))}
         </div>
 
-        <p className="mt-10 text-sm text-muted">
-          Want to host? Open this site on a TV or laptop. A room and QR code appear automatically.
-        </p>
+        <div className="anim-rise mt-10 flex flex-col items-center gap-3" style={{ animationDelay: "900ms" }}>
+          <p className="text-muted">Is this the TV or big screen?</p>
+          <button
+            className="btn w-full max-w-sm border-side-b text-xl"
+            onClick={() => {
+              rememberTv();
+              router.replace("/tv");
+            }}
+          >
+            📺 This is the TV, show the QR code
+          </button>
+          <p className="text-sm text-muted">
+            Tip: add <span className="font-semibold text-ink">/tv</span> to the end of this site&apos;s address to go straight to the QR code.
+          </p>
+        </div>
       </div>
     </main>
   );

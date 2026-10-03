@@ -7,6 +7,7 @@ import { KEEP_MS, TIMER_PRESETS } from "@/lib/game/engine";
 import type { RoomView } from "@/lib/game/view";
 import { useCountdown, useRoom } from "@/lib/client/useRoom";
 import { displays, lastDisplay, useStored } from "@/lib/client/storage";
+import { rememberTv } from "@/lib/client/device";
 import { audioReady, setSound, sfx, unlockAudio } from "@/lib/client/sound";
 import { duck, moodForPhase, resumeMusic, setMood, setPaused, setUrgent } from "@/lib/client/music";
 import {
@@ -38,7 +39,7 @@ function Restart({ message, forget = false }: { message: string; forget?: boolea
   const router = useRouter();
   useEffect(() => {
     if (forget) lastDisplay.clear();
-    const t = setTimeout(() => router.replace("/"), 2500);
+    const t = setTimeout(() => router.replace("/tv"), 2500);
     return () => clearTimeout(t);
   }, [router, forget]);
   return (
@@ -66,6 +67,8 @@ function Display({ code, token }: { code: string; token: string }) {
 
   useEffect(() => {
     lastDisplay.set(code);
+    // A device that's showing a room is the TV, so skip the join screen next time.
+    rememberTv();
   }, [code]);
   useKeepAwake();
 
