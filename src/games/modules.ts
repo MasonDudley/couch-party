@@ -3,7 +3,20 @@
 import type { GameModule } from "@/lib/hub/module";
 import type { GameId } from "@/lib/hub/types";
 import { swayModule } from "./sway/module";
+import { thinkAlike } from "./thinkalike/module";
+import { twoTruths } from "./twotruths/module";
+
+import { bluffinitions, triviaNight, closeCall } from "./rounds/module";
+import { mafia } from "./mafia/module";
+import { doodle } from "./doodle/module";
 
 export const MODULES: Partial<Record<GameId, GameModule<unknown, unknown>>> = {
+  bluff: bluffinitions as GameModule<unknown, unknown>,
+  trivia: triviaNight as GameModule<unknown, unknown>,
+  closecall: closeCall as GameModule<unknown, unknown>,
+  mafia: mafia as GameModule<unknown, unknown>,
+  doodle: doodle as GameModule<unknown, unknown>,
   sway: swayModule as GameModule<unknown, unknown>,
+  thinkalike: thinkAlike as GameModule<unknown, unknown>,
+  twotruths: twoTruths as GameModule<unknown, unknown>,
 };

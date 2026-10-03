@@ -1,4 +1,4 @@
--- Sway: initial schema.
+-- Couch Party: initial schema.
 -- All game traffic goes through the Next.js API using the service-role key.
 -- RLS is enabled with NO policies, so the public anon key (used in browsers only
 -- for Realtime broadcast pings) can never read rooms, votes, or house decks.

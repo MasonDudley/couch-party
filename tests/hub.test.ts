@@ -7,24 +7,37 @@ describe("hub", () => {
   it("makes the first player host and dedupes names", () => {
     const r = makeRoom(2);
     expect(r.hub.hostId).toBe("p0");
-    addPlayer(r.hub, { id: "x", name: "P0", avatar: "", color: "", tokenHash: "x" }, r.clock.now);
+    addPlayer(
+      r.hub,
+      { id: "x", name: "P0", avatar: "", color: "", tokenHash: "x" },
+      r.clock.now,
+    );
     expect(r.hub.players.at(-1)!.name).toBe("P0 2");
   });
 
   it("only lets the host pick, configure, and start games", () => {
     const r = makeRoom(3);
     expect(() => r.act("p1", { type: "startGame" })).toThrow(/host/i);
-    expect(() => r.act("p1", { type: "selectGame", game: "sway" })).toThrow(/host/i);
-    r.act("p0", { type: "gameSettings", patch: { rounds: 3, decks: ["politics"] } });
+    expect(() => r.act("p1", { type: "selectGame", game: "sway" })).toThrow(
+      /host/i,
+    );
+    r.act("p0", {
+      type: "gameSettings",
+      patch: { rounds: 3, decks: ["politics"] },
+    });
     expect((r.view("p0").settings as { rounds: number }).rounds).toBe(3);
     r.act("p0", { type: "startGame" });
     expect(r.hub.game?.id).toBe("sway");
-    expect(() => r.act("p0", { type: "selectGame", game: "sway" })).toThrow(/finish/i);
+    expect(() => r.act("p0", { type: "selectGame", game: "sway" })).toThrow(
+      /finish/i,
+    );
   });
 
-  it("refuses games that aren't built yet", () => {
+  it("refuses unknown game identifiers", () => {
     const r = makeRoom(3);
-    expect(() => r.act("p0", { type: "selectGame", game: "mafia" })).toThrow(/available/i);
+    expect(() =>
+      r.act("p0", { type: "selectGame", game: "not-a-game" }),
+    ).toThrow(/available/i);
   });
 
   it("passes host after the grace period and keeps the old seat", () => {
@@ -41,9 +54,14 @@ describe("hub", () => {
     const r = makeRoom(4);
     r.act("p0", { type: "startGame" });
     const phaseId = r.state<SwayState>().phaseId;
-    for (const id of ["p0", "p1", "p3"]) r.game(id, { type: "vote", phaseId, side: "A" });
-    expect(() => r.act("p1", { type: "removePlayer", playerId: "p2" })).toThrow(/host/i);
-    expect(() => r.act("p0", { type: "removePlayer", playerId: "p0" })).toThrow();
+    for (const id of ["p0", "p1", "p3"])
+      r.game(id, { type: "vote", phaseId, side: "A" });
+    expect(() => r.act("p1", { type: "removePlayer", playerId: "p2" })).toThrow(
+      /host/i,
+    );
+    expect(() =>
+      r.act("p0", { type: "removePlayer", playerId: "p0" }),
+    ).toThrow();
     r.act("p0", { type: "removePlayer", playerId: "p2" });
     expect(r.hub.players.map((p) => p.id)).toEqual(["p0", "p1", "p3"]);
     expect(r.state<SwayState>().phase).toBe("split");
@@ -53,16 +71,28 @@ describe("hub", () => {
     const r = makeRoom(3);
     r.act("p0", { type: "sound", patch: { music: 2, muted: true } });
     expect(r.hub.sound).toEqual({ music: 1, sfx: 0.7, muted: true });
-    expect(() => r.act("p1", { type: "sound", patch: { music: 0 } })).toThrow(/host/i);
+    expect(() => r.act("p1", { type: "sound", patch: { music: 0 } })).toThrow(
+      /host/i,
+    );
     expect(r.view("display").sound.muted).toBe(true);
   });
 
   it("locks the room mid-game when the host says so", () => {
     const r = makeRoom(3);
     r.act("p0", { type: "startGame" });
-    addPlayer(r.hub, { id: "late", name: "Late", avatar: "", color: "", tokenHash: "l" }, r.clock.now);
+    addPlayer(
+      r.hub,
+      { id: "late", name: "Late", avatar: "", color: "", tokenHash: "l" },
+      r.clock.now,
+    );
     r.act("p0", { type: "lateJoin", allow: false });
-    expect(() => addPlayer(r.hub, { id: "y", name: "Y", avatar: "", color: "", tokenHash: "y" }, r.clock.now)).toThrow(/locked/i);
+    expect(() =>
+      addPlayer(
+        r.hub,
+        { id: "y", name: "Y", avatar: "", color: "", tokenHash: "y" },
+        r.clock.now,
+      ),
+    ).toThrow(/locked/i);
   });
 
   it("awards trophies once when a game finishes, then can go back to the lobby", () => {
@@ -81,7 +111,9 @@ describe("hub", () => {
     r.game("p2", { type: "vote", phaseId: s.phaseId, side: "B" });
     r.act("p0", { type: "endGame" });
     expect(r.view("display").game?.finished).toBe(true);
-    const trophies = Object.fromEntries(r.hub.players.map((p) => [p.id, p.trophies]));
+    const trophies = Object.fromEntries(
+      r.hub.players.map((p) => [p.id, p.trophies]),
+    );
     expect(trophies).toEqual({ p0: 1, p1: 1, p2: 0 }); // tied at 1 point each
     r.tick(5000);
     expect(r.hub.players[0].trophies).toBe(1); // not awarded twice
@@ -92,10 +124,17 @@ describe("hub", () => {
   it("never exposes private game data in another viewer's snapshot", () => {
     const r = makeRoom(4);
     r.act("p0", { type: "startGame" });
-    r.game("p1", { type: "vote", phaseId: r.state<SwayState>().phaseId, side: "B" });
+    r.game("p1", {
+      type: "vote",
+      phaseId: r.state<SwayState>().phaseId,
+      side: "B",
+    });
     const tv = JSON.stringify(r.view("display"));
     const other = JSON.stringify(r.view("p2"));
-    for (const v of [tv, other]) expect(v).not.toMatch(/openingVotes|tokenHash|authorId|"openingVote":"B"/);
+    for (const v of [tv, other])
+      expect(v).not.toMatch(
+        /openingVotes|tokenHash|authorId|"openingVote":"B"/,
+      );
     expect(JSON.stringify(r.view("p1"))).toContain('"openingVote":"B"');
   });
 });

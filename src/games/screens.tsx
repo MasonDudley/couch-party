@@ -7,27 +7,111 @@ import type { GameId } from "@/lib/hub/types";
 import type { HubView } from "@/lib/hub/view";
 import { DECK_NAMES } from "@/content";
 import { SwayTv } from "./sway/Tv";
-import { SwayHostMenuSection, SwayPhone, swayNeedsAttention } from "./sway/Phone";
+import {
+  SwayHostMenuSection,
+  SwayPhone,
+  swayNeedsAttention,
+} from "./sway/Phone";
 import { SwaySettings } from "./sway/Settings";
 import type { Settings as SwaySettingsT } from "./sway/types";
+import {
+  ThinkPhone,
+  ThinkSettings,
+  ThinkTv,
+  thinkSummary,
+} from "./thinkalike/screens";
+import {
+  TwoTruthsPhone,
+  TwoTruthsSettings,
+  TwoTruthsTv,
+  twoTruthsSummary,
+} from "./twotruths/screens";
+
+import {
+  RoundTv,
+  RoundPhone,
+  RoundSettings,
+  roundSummary,
+} from "./rounds/screens";
+import {
+  MafiaTv,
+  MafiaPhone,
+  MafiaSettings,
+  mafiaSummary,
+} from "./mafia/screens";
+import {
+  DoodleTv,
+  DoodlePhone,
+  DoodleSettings,
+  doodleSummary,
+} from "./doodle/screens";
 
 export type SendFn = (a: unknown) => Promise<boolean>;
 
 export interface GameScreens {
   /** Shared display. `game` is the game's own view. */
-  Tv: ComponentType<{ hub: HubView; game: never; seconds: number; paused: boolean }>;
+  Tv: ComponentType<{
+    hub: HubView;
+    game: never;
+    seconds: number;
+    paused: boolean;
+  }>;
   /** Each phone, including the host's round controls. */
-  Phone: ComponentType<{ hub: HubView; game: never; sendGame: SendFn; seconds: number | null }>;
+  Phone: ComponentType<{
+    hub: HubView;
+    game: never;
+    sendGame: SendFn;
+    seconds: number | null;
+  }>;
   /** Host's setup in the lobby. */
-  Settings?: ComponentType<{ hub: HubView; settings: unknown; sendHub: SendFn }>;
+  Settings?: ComponentType<{
+    hub: HubView;
+    settings: unknown;
+    sendHub: SendFn;
+  }>;
   /** Short chips describing the settings, for the TV lobby. */
   summary?: (settings: never) => string[];
   /** Extra items in the Host menu while the game runs. */
-  HostMenuSection?: ComponentType<{ hub: HubView; game: never; sendGame: SendFn; onClose: () => void }>;
+  HostMenuSection?: ComponentType<{
+    hub: HubView;
+    game: never;
+    sendGame: SendFn;
+    onClose: () => void;
+  }>;
   needsAttention?: (game: never) => boolean;
 }
 
 export const SCREENS: Partial<Record<GameId, GameScreens>> = {
+  bluff: {
+    Tv: RoundTv,
+    Phone: RoundPhone,
+    Settings: RoundSettings,
+    summary: roundSummary,
+  } as GameScreens,
+  trivia: {
+    Tv: RoundTv,
+    Phone: RoundPhone,
+    Settings: RoundSettings,
+    summary: roundSummary,
+  } as GameScreens,
+  closecall: {
+    Tv: RoundTv,
+    Phone: RoundPhone,
+    Settings: RoundSettings,
+    summary: roundSummary,
+  } as GameScreens,
+  mafia: {
+    Tv: MafiaTv,
+    Phone: MafiaPhone,
+    Settings: MafiaSettings,
+    summary: mafiaSummary,
+  } as GameScreens,
+  doodle: {
+    Tv: DoodleTv,
+    Phone: DoodlePhone,
+    Settings: DoodleSettings,
+    summary: doodleSummary,
+  } as GameScreens,
   sway: {
     Tv: SwayTv as GameScreens["Tv"],
     Phone: SwayPhone as GameScreens["Phone"],
@@ -39,10 +123,30 @@ export const SCREENS: Partial<Record<GameId, GameScreens>> = {
           : s.mode === "house"
             ? "House deck"
             : "Classic";
-      const decks = s.mode === "crowd" && s.crowd.pool === "custom" ? [] : s.decks.map((d) => DECK_NAMES[d]);
-      return [mode, ...decks, `Up to ${"🔥".repeat(s.maxHeat)}`, s.rounds === 0 ? "Every card" : `${s.rounds} cards`];
+      const decks =
+        s.mode === "crowd" && s.crowd.pool === "custom"
+          ? []
+          : s.decks.map((d) => DECK_NAMES[d]);
+      return [
+        mode,
+        ...decks,
+        `Up to ${"🔥".repeat(s.maxHeat)}`,
+        s.rounds === 0 ? "Every card" : `${s.rounds} cards`,
+      ];
     }) as GameScreens["summary"],
     HostMenuSection: SwayHostMenuSection as GameScreens["HostMenuSection"],
     needsAttention: swayNeedsAttention as GameScreens["needsAttention"],
+  },
+  thinkalike: {
+    Tv: ThinkTv as GameScreens["Tv"],
+    Phone: ThinkPhone as GameScreens["Phone"],
+    Settings: ThinkSettings,
+    summary: thinkSummary as GameScreens["summary"],
+  },
+  twotruths: {
+    Tv: TwoTruthsTv as GameScreens["Tv"],
+    Phone: TwoTruthsPhone as GameScreens["Phone"],
+    Settings: TwoTruthsSettings,
+    summary: twoTruthsSummary as GameScreens["summary"],
   },
 };

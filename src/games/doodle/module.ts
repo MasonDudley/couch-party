@@ -1,0 +1,347 @@
+import "server-only";
+import {
+  clampText,
+  GameError,
+  noTimer,
+  obj,
+  pick,
+  shuffle,
+  startTimer,
+  str,
+  timerAction,
+  timerExpired,
+  type Timer,
+} from "@/lib/hub/kit";
+import type { GameCtx, GameMeta, GameModule } from "@/lib/hub/module";
+import type { Actor } from "@/lib/hub/types";
+export const INK_COLORS = [
+  "#20242f",
+  "#ed476f",
+  "#3f6fe0",
+  "#21855b",
+  "#f0a12b",
+  "#ffffff",
+];
+export interface Stroke {
+  color: string;
+  width: number;
+  points: [number, number][];
+}
+export interface Entry {
+  kind: "word" | "draw" | "guess" | "pass";
+  author: string | null;
+  text?: string;
+  strokes?: Stroke[];
+}
+export interface Chain {
+  owner: string;
+  entries: Entry[];
+}
+export interface Settings {
+  steps: number;
+  drawSeconds: number;
+  guessSeconds: number;
+}
+export interface State {
+  settings: Settings;
+  phase: "draw" | "guess" | "replay" | "recap";
+  phaseId: number;
+  timer: Timer;
+  players: string[];
+  step: number;
+  steps: number;
+  chains: Chain[];
+  submissions: Record<string, Entry>;
+  replayChain: number;
+  replayEntry: number;
+}
+const PROMPTS = [
+  "A penguin on a skateboard",
+  "A dragon making pancakes",
+  "A cat running for mayor",
+  "A pirate at the dentist",
+  "A robot walking a dog",
+  "A giraffe in a tiny car",
+  "A superhero doing laundry",
+  "A wizard at a birthday party",
+  "A snowman on vacation",
+  "A dinosaur with an umbrella",
+  "An octopus playing drums",
+  "A turtle winning a race",
+  "A dog ordering pizza",
+  "A frog lifting weights",
+  "A mermaid at a coffee shop",
+  "A bear doing ballet",
+  "A spaceship stuck in traffic",
+  "A chicken playing chess",
+  "A fox painting a portrait",
+  "A hamster climbing a mountain",
+  "An elephant on roller skates",
+  "A monkey opening a present",
+  "A knight taking a selfie",
+  "A crab conducting an orchestra",
+  "A ghost eating spaghetti",
+  "A raccoon washing dishes",
+  "A unicorn mowing the lawn",
+  "A fish in a hot air balloon",
+  "A witch at the grocery store",
+  "A lion with a bad haircut",
+  "A squirrel stealing a crown",
+  "A vampire sunbathing",
+];
+function host(ctx: GameCtx, a: Actor) {
+  if (!ctx.isHost(a)) throw new GameError("Only the host can do that.", 403);
+}
+function phase(
+  s: State,
+  p: State["phase"],
+  seconds: number | null,
+  ctx: GameCtx,
+) {
+  s.phase = p;
+  s.phaseId++;
+  s.timer = seconds === null ? noTimer() : startTimer(seconds * 1000, ctx.now);
+}
+export function cleanStrokes(raw: unknown): Stroke[] {
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 80)
+    throw new GameError("Use 1–80 strokes in your drawing.");
+  let total = 0;
+  const strokes = raw.map((value) => {
+    const s = obj(value);
+    if (
+      !INK_COLORS.includes(str(s.color)) ||
+      typeof s.width !== "number" ||
+      !Number.isFinite(s.width) ||
+      s.width < 2 ||
+      s.width > 20 ||
+      !Array.isArray(s.points) ||
+      s.points.length < 1 ||
+      s.points.length > 200
+    )
+      throw new GameError("That drawing couldn't be read. Try again.");
+    const points = s.points.map((p) => {
+      if (
+        !Array.isArray(p) ||
+        p.length !== 2 ||
+        p.some(
+          (n) => typeof n !== "number" || !Number.isFinite(n) || n < 0 || n > 1,
+        )
+      )
+        throw new GameError("That drawing has an invalid point.");
+      return p.map((n) => Math.round(n * 1000) / 1000) as [number, number];
+    });
+    total += points.length;
+    return { color: str(s.color), width: s.width, points };
+  });
+  if (total > 4000)
+    throw new GameError(
+      "That's a very detailed drawing. Undo a few strokes before sending.",
+    );
+  return strokes;
+}
+function chainFor(s: State, id: string) {
+  return s.chains.findIndex(
+    (_, i) => s.players[(i + s.step) % s.players.length] === id,
+  );
+}
+function passOn(s: State, ctx: GameCtx) {
+  s.chains.forEach((chain, i) => {
+    const id = s.players[(i + s.step) % s.players.length];
+    chain.entries.push(
+      s.submissions[id] ?? { kind: "pass", author: id, text: "Time ran out" },
+    );
+  });
+  s.submissions = {};
+  s.step++;
+  if (s.step >= s.steps) {
+    s.replayChain = 0;
+    s.replayEntry = 0;
+    phase(s, "replay", null, ctx);
+  } else
+    phase(
+      s,
+      s.step % 2 ? "guess" : "draw",
+      s.step % 2 ? s.settings.guessSeconds : s.settings.drawSeconds,
+      ctx,
+    );
+}
+function nextReplay(s: State, ctx: GameCtx) {
+  if (s.replayEntry < s.chains[s.replayChain].entries.length - 1)
+    s.replayEntry++;
+  else if (s.replayChain < s.chains.length - 1) {
+    s.replayChain++;
+    s.replayEntry = 0;
+  } else phase(s, "recap", null, ctx);
+}
+function view(s: State, viewerId: string | null) {
+  const revealed = s.phase === "replay" || s.phase === "recap";
+  const i = viewerId ? chainFor(s, viewerId) : -1;
+  const chain = i >= 0 ? s.chains[i] : null;
+  const meta: GameMeta = {
+    stageKey: `${s.phase}:${s.step}:${s.replayChain}:${s.replayEntry}`,
+    mood:
+      s.phase === "draw"
+        ? "lobby"
+        : s.phase === "guess"
+          ? "vote"
+          : s.phase === "replay"
+            ? "reveal"
+            : "recap",
+    cue:
+      s.phase === "replay"
+        ? "reveal"
+        : s.phase === "recap"
+          ? "fanfare"
+          : "card",
+    endsAt: s.timer.endsAt,
+    pausedMs: s.timer.pausedMs,
+    timerTotal: s.timer.total,
+    doneIds: revealed ? null : Object.keys(s.submissions),
+    scores: null,
+    badge: revealed
+      ? `Chain ${s.replayChain + 1} of ${s.chains.length}`
+      : `Pass ${s.step + 1} of ${s.steps}`,
+    hideStrip: revealed,
+  };
+  return {
+    meta,
+    phase: s.phase,
+    phaseId: s.phaseId,
+    settings: s.settings,
+    step: s.step,
+    steps: s.steps,
+    total: s.players.length,
+    done: Object.keys(s.submissions).length,
+    replayChain: s.replayChain,
+    replayEntry: s.replayEntry,
+    chainCount: s.chains.length,
+    chain: revealed
+      ? {
+          owner: s.chains[s.replayChain].owner,
+          entries:
+            s.phase === "recap"
+              ? s.chains[s.replayChain].entries
+              : s.chains[s.replayChain].entries.slice(0, s.replayEntry + 1),
+          length: s.chains[s.replayChain].entries.length,
+        }
+      : null,
+    allChains: s.phase === "recap" ? s.chains : null,
+    me: viewerId
+      ? {
+          canPlay: i >= 0,
+          prompt:
+            !revealed && chain ? chain.entries[chain.entries.length - 1] : null,
+          submission: s.submissions[viewerId] ?? null,
+        }
+      : null,
+  };
+}
+export type DoodleView = ReturnType<typeof view>;
+export const doodle: GameModule<State, Settings> = {
+  id: "doodle",
+  minPlayers: 3,
+  defaultSettings: { steps: 0, drawSeconds: 90, guessSeconds: 45 },
+  patchSettings(current, raw) {
+    const p = { ...current, ...obj(raw) };
+    return {
+      steps: pick(Number(p.steps), [0, 4, 6, 8], 0),
+      drawSeconds: pick(Number(p.drawSeconds), [60, 90, 120], 90),
+      guessSeconds: pick(Number(p.guessSeconds), [30, 45, 60], 45),
+    };
+  },
+  start(settings, ctx) {
+    const players = shuffle(
+      ctx.players.map((p) => p.id),
+      ctx.rand,
+    );
+    const words = shuffle(PROMPTS, ctx.rand);
+    return {
+      settings,
+      phase: "draw",
+      phaseId: 1,
+      timer: startTimer(settings.drawSeconds * 1000, ctx.now),
+      players,
+      step: 0,
+      steps: Math.min(settings.steps || players.length, players.length),
+      chains: players.map((owner, i) => ({
+        owner,
+        entries: [{ kind: "word", author: null, text: words[i] }],
+      })),
+      submissions: {},
+      replayChain: 0,
+      replayEntry: 0,
+    };
+  },
+  apply(s, actor, raw, ctx) {
+    const a = obj(raw);
+    if (Number(a.phaseId) !== s.phaseId)
+      throw new GameError("That drawing has already been passed on.", 409);
+    if (["pause", "resume", "addTime"].includes(str(a.type))) {
+      host(ctx, actor);
+      timerAction(s.timer, a, ctx.now);
+      return;
+    }
+    if (a.type === "advance") {
+      host(ctx, actor);
+      if (s.phase === "draw" || s.phase === "guess") passOn(s, ctx);
+      else if (s.phase === "replay") nextReplay(s, ctx);
+      return;
+    }
+    if (a.type === "replay" && s.phase === "replay") {
+      host(ctx, actor);
+      const chain = Number(a.chain),
+        entry = Number(a.entry);
+      if (
+        !Number.isInteger(chain) ||
+        !s.chains[chain] ||
+        !Number.isInteger(entry) ||
+        entry < 0 ||
+        entry >= s.chains[chain].entries.length
+      )
+        throw new GameError("Choose a valid replay frame.");
+      s.replayChain = chain;
+      s.replayEntry = entry;
+      return;
+    }
+    if (
+      actor.kind !== "player" ||
+      !s.players.includes(actor.id) ||
+      !ctx.players.some((p) => p.id === actor.id)
+    )
+      throw new GameError("You'll join the next game.", 403);
+    if (actor.id in s.submissions)
+      throw new GameError("Your contribution is already passed on.", 409);
+    if (a.type === "draw" && s.phase === "draw") {
+      s.submissions[actor.id] = {
+        kind: "draw",
+        author: actor.id,
+        strokes: cleanStrokes(a.strokes),
+      };
+      return;
+    }
+    if (a.type === "guess" && s.phase === "guess") {
+      const text = clampText(a.text, 100);
+      if (!text) throw new GameError("Write what you think it is.");
+      s.submissions[actor.id] = { kind: "guess", author: actor.id, text };
+      return;
+    }
+    throw new GameError("That action isn't available right now.", 409);
+  },
+  maintain(s, ctx) {
+    if (s.phase !== "draw" && s.phase !== "guess") return;
+    const active = s.players.filter(
+      (id) => ctx.connected(id) && ctx.players.some((p) => p.id === id),
+    );
+    if (
+      timerExpired(s.timer, ctx.now) ||
+      (active.length > 0 && active.every((id) => id in s.submissions))
+    )
+      passOn(s, ctx);
+  },
+  end(s, ctx) {
+    phase(s, "recap", null, ctx);
+  },
+  finished: (s) => s.phase === "recap",
+  winners: () => [],
+  view,
+};

@@ -41,7 +41,7 @@ export const GAMES: GameInfo[] = [
     maxPlayers: 12,
     minutes: "10–20",
     accent: "#3ee0a1",
-    ready: false,
+    ready: true,
   },
   {
     id: "twotruths",
@@ -53,7 +53,7 @@ export const GAMES: GameInfo[] = [
     maxPlayers: 12,
     minutes: "15–25",
     accent: "#ffb020",
-    ready: false,
+    ready: true,
   },
   {
     id: "bluff",
@@ -65,7 +65,7 @@ export const GAMES: GameInfo[] = [
     maxPlayers: 12,
     minutes: "15–25",
     accent: "#b57bff",
-    ready: false,
+    ready: true,
   },
   {
     id: "trivia",
@@ -77,7 +77,7 @@ export const GAMES: GameInfo[] = [
     maxPlayers: 12,
     minutes: "10–20",
     accent: "#4fd1ff",
-    ready: false,
+    ready: true,
   },
   {
     id: "closecall",
@@ -89,7 +89,7 @@ export const GAMES: GameInfo[] = [
     maxPlayers: 12,
     minutes: "15–25",
     accent: "#f5e663",
-    ready: false,
+    ready: true,
   },
   {
     id: "mafia",
@@ -101,7 +101,7 @@ export const GAMES: GameInfo[] = [
     maxPlayers: 12,
     minutes: "20–40",
     accent: "#ff6b6b",
-    ready: false,
+    ready: true,
   },
   {
     id: "doodle",
@@ -113,7 +113,7 @@ export const GAMES: GameInfo[] = [
     maxPlayers: 12,
     minutes: "15–25",
     accent: "#ff7a45",
-    ready: false,
+    ready: true,
   },
 ];
 

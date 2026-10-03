@@ -23,9 +23,13 @@ export async function handle(fn: () => Promise<unknown>): Promise<Response> {
 
 export async function readJson(req: Request): Promise<Record<string, unknown>> {
   try {
-    const body = await req.json();
+    if (Number(req.headers.get("content-length")) > 256_000) throw new GameError("That submission is too large.", 413);
+    const text = await req.text();
+    if (text.length > 256_000) throw new GameError("That submission is too large.", 413);
+    const body = JSON.parse(text);
     return body && typeof body === "object" ? body : {};
-  } catch {
+  } catch (err) {
+    if (err instanceof GameError) throw err;
     throw new GameError("Invalid request body.");
   }
 }

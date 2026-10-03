@@ -1,0 +1,463 @@
+"use client";
+import { useState } from "react";
+import {
+  AnswerBox,
+  Choice,
+  HostBar,
+  OptionList,
+  SecondsLeft,
+  Status,
+} from "@/components/game";
+import { PhoneRecap, RoundPoints, TvRecap } from "@/components/recap";
+import { Avatar, TimerRing } from "@/components/ui";
+import type { HubView } from "@/lib/hub/view";
+import type { SendFn } from "@/games/screens";
+import type { Bet, RoundView, Settings } from "./module";
+import { PACKS } from "./packs";
+const name = (hub: HubView, id: string) =>
+  hub.players.find((p) => p.id === id)?.name ?? "A player";
+const letter = (i: number) => String.fromCharCode(65 + i);
+export function RoundTv({
+  hub,
+  game: g,
+  seconds,
+  paused,
+}: {
+  hub: HubView;
+  game: RoundView;
+  seconds: number;
+  paused: boolean;
+}) {
+  if (g.phase === "recap")
+    return (
+      <TvRecap
+        hub={hub}
+        scores={g.scores}
+        highlights={[
+          {
+            icon: g.id === "bluff" ? "📖" : g.id === "trivia" ? "🧠" : "🎯",
+            title: "A good night together",
+            body: `${g.history?.length ?? 0} rounds played`,
+          },
+        ]}
+      />
+    );
+  const reveal = g.phase === "reveal";
+  const kicker =
+    g.id === "bluff"
+      ? g.phase === "answer"
+        ? "Invent a convincing definition"
+        : "Which definition is real?"
+      : g.id === "closecall"
+        ? g.phase === "answer"
+          ? "What's your best estimate?"
+          : g.phase === "bet"
+            ? "Place your bets"
+            : "The answer is in"
+        : (PACKS.find((p) => p.id === g.pack)?.name ?? "Trivia Night");
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-5">
+      <div className="flex items-start justify-between gap-8">
+        <div className="min-w-0 flex-1">
+          <p className="game-kicker mb-3">{kicker}</p>
+          <h1 className={`game-title ${g.id === "bluff" ? "italic" : ""}`}>
+            {g.prompt}
+          </h1>
+        </div>
+        {!reveal && (
+          <aside className="shrink-0 text-center">
+            <TimerRing
+              seconds={seconds}
+              total={(g.meta.timerTotal ?? 30000) / 1000}
+              paused={paused}
+              size={120}
+            />
+            <p className="mt-3 text-lg text-muted">
+              {g.done}/{g.total} locked in
+            </p>
+          </aside>
+        )}
+      </div>
+      {g.id === "closecall" && reveal && (
+        <div className="anim-stamp flex items-baseline gap-4 border-b border-line pb-4">
+          <strong className="font-display text-7xl text-good">
+            {Number(g.answer).toLocaleString("en-US")}
+          </strong>
+          <span className="text-2xl text-muted">{g.unit}</span>
+        </div>
+      )}
+      {g.options.length > 0 && (
+        <div className="tv-options flex-1">
+          {g.options.map((o, i) => (
+            <div
+              key={o.id}
+              className={`tv-option anim-rise ${reveal && (o.truth || o.id === g.winningOption) ? "correct" : ""}`}
+              style={{ animationDelay: `${i * 70}ms` }}
+            >
+              <div className="mb-2 flex items-center justify-between gap-3">
+                <span className="game-kicker">
+                  {g.id === "closecall" ? `${o.odds}:1 payout` : letter(i)}
+                </span>
+                {reveal && (
+                  <span className="text-sm font-bold text-good">
+                    {o.truth
+                      ? g.id === "bluff"
+                        ? "✓ REAL DEFINITION"
+                        : "✓ CORRECT"
+                      : o.id === g.winningOption
+                        ? "✓ WINNING ESTIMATE"
+                        : g.id === "bluff"
+                          ? `${o.votes} fooled`
+                          : g.id === "trivia" && o.truth
+                            ? "✓ CORRECT"
+                            : ""}
+                  </span>
+                )}
+              </div>
+              <div className="option-text">{o.label}</div>
+              {o.owners.length > 0 && (
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  {o.owners.map((id) => {
+                    const p = hub.players.find((p) => p.id === id);
+                    return p ? (
+                      <span
+                        key={id}
+                        className="flex items-center gap-2 text-base text-muted"
+                      >
+                        <Avatar player={p} size={28} />
+                        {p.name}
+                      </span>
+                    ) : null;
+                  })}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {g.phase === "answer" && g.id !== "trivia" && (
+        <div className="flex flex-1 flex-col justify-center border-t border-line pt-6">
+          <p className="text-3xl font-semibold">
+            {g.id === "bluff"
+              ? "Make it sound like it belongs in the dictionary."
+              : "No searching. Just a good guess."}
+          </p>
+          <p className="mt-3 text-2xl text-muted">
+            {g.id === "bluff"
+              ? "Write on your phone. The truth will be hidden among your inventions."
+              : "Closest without going over wins. Then bet on the estimate you trust."}
+          </p>
+        </div>
+      )}
+      {reveal && (
+        <div className="flex flex-col gap-4 border-t border-line pt-4">
+          <p className="text-xl text-muted">{g.explanation}</p>
+          <RoundPoints hub={hub} gains={g.gains} />
+        </div>
+      )}
+    </div>
+  );
+}
+export function RoundPhone({
+  hub,
+  game: g,
+  sendGame,
+  seconds,
+}: {
+  hub: HubView;
+  game: RoundView;
+  sendGame: SendFn;
+  seconds: number | null;
+}) {
+  if (g.phase === "recap") return <PhoneRecap hub={hub} scores={g.scores} />;
+  const send = (a: unknown) =>
+    sendGame({ ...(a as object), phaseId: g.phaseId });
+  const isHost = hub.me?.isHost;
+  return (
+    <>
+      <div>
+        <div className="flex items-center justify-between">
+          <span className="text-sm font-semibold uppercase tracking-wider text-muted">
+            {g.id === "bluff"
+              ? "The word"
+              : g.id === "closecall"
+                ? g.unit
+                : "Your question"}
+          </span>
+          <SecondsLeft seconds={seconds} paused={g.meta.pausedMs !== null} />
+        </div>
+        <h1 className="mt-2 font-display text-3xl font-extrabold break-words">
+          {g.prompt}
+        </h1>
+      </div>
+      {!g.me?.canPlay && g.phase !== "reveal" ? (
+        <Status
+          emoji="👋"
+          title="You're in for the next round"
+          body="Watch the big screen for now."
+        />
+      ) : g.phase === "answer" ? (
+        g.id === "trivia" ? (
+          <>
+            <OptionList
+              options={g.options.map((o, i) => ({
+                value: o.id,
+                label: (
+                  <>
+                    <span className="mr-2 text-muted">{letter(i)}.</span>
+                    {o.label}
+                  </>
+                ),
+              }))}
+              value={g.me?.choice ?? null}
+              onPick={(choice) => send({ type: "vote", choice })}
+              disabled={g.me?.choice !== null}
+            />
+            <p className="text-center text-sm text-muted">
+              {g.me?.choice !== null
+                ? "🔒 Locked in. Watch the TV for the answer."
+                : g.settings.speed
+                  ? "Correct answers score 100 points, plus up to 100 for speed."
+                  : "Every correct answer scores 100 points."}
+            </p>
+          </>
+        ) : (
+          <AnswerBox
+            draftKey={`cp.answer.${hub.code}.${hub.gameNumber}.${g.round}.${hub.me?.id}`}
+            key={`${g.round}:answer`}
+            label={
+              g.id === "bluff" ? "Your invented definition" : "Your estimate"
+            }
+            placeholder={g.id === "bluff" ? "A person who…" : "Enter a number"}
+            maxLength={g.id === "bluff" ? 180 : 20}
+            multiline={g.id === "bluff"}
+            inputMode={g.id === "closecall" ? "decimal" : "text"}
+            submitted={g.me?.answer ?? null}
+            onSubmit={(text) => send({ type: "answer", text })}
+          />
+        )
+      ) : g.phase === "vote" ? (
+        <>
+          <p className="text-muted">
+            Find the real meaning: +2 points. Each person your fake fools earns
+            you +1. Matching the real meaning while writing earns +2.
+          </p>
+          <OptionList
+            options={g.options.map((o, i) => ({
+              value: o.id,
+              label: (
+                <>
+                  <span className="mr-2 text-muted">{letter(i)}.</span>
+                  {o.label}
+                </>
+              ),
+              disabled: o.own,
+              hint: o.own ? "You wrote this one" : undefined,
+            }))}
+            value={g.me?.choice ?? null}
+            onPick={(choice) => send({ type: "vote", choice })}
+          />
+          {g.me?.choice !== null && (
+            <p className="text-center font-semibold text-good">
+              🔒 Vote locked in
+            </p>
+          )}
+        </>
+      ) : g.phase === "bet" ? (
+        <Betting key={`${g.round}:bets`} hub={hub} game={g} send={send} />
+      ) : (
+        <Status
+          emoji={(g.me?.gained ?? 0) > 0 ? "✨" : "🎬"}
+          title={
+            (g.me?.gained ?? 0) > 0
+              ? `+${g.me!.gained} points!`
+              : "The reveal is on the TV"
+          }
+          body={
+            g.id === "bluff"
+              ? `The real meaning: ${g.answer}`
+              : g.id === "closecall"
+                ? `The answer: ${Number(g.answer).toLocaleString("en-US")} ${g.unit}`
+                : `${g.answer} — ${g.explanation}`
+          }
+        />
+      )}
+      {isHost && (
+        <HostBar
+          primary={{
+            label:
+              g.phase === "reveal"
+                ? g.round >= g.settings.rounds
+                  ? "See final scores"
+                  : "Next round →"
+                : g.phase === "answer" && g.id !== "trivia"
+                  ? "Close answers →"
+                  : "Reveal answers →",
+            onClick: () => send({ type: "advance" }),
+          }}
+          timed={g.meta.timerTotal !== null}
+          paused={g.meta.pausedMs !== null}
+          send={send}
+        />
+      )}
+    </>
+  );
+}
+function Betting({
+  hub,
+  game: g,
+  send,
+}: {
+  hub: HubView;
+  game: RoundView;
+  send: SendFn;
+}) {
+  const [chips, setChips] = useState<string[]>(
+    g.me?.bets?.flatMap((b) => Array(b.stake).fill(b.option)) ?? [],
+  );
+  const [busy, setBusy] = useState(false);
+  const locked = g.me?.bets !== null;
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-muted">
+        Use two chips. Stack both on one estimate or split them. The closest
+        estimate without going over pays out.
+      </p>
+      <div className="flex justify-center gap-3 py-2">
+        {[0, 1].map((i) => (
+          <span
+            key={i}
+            className={`flex h-12 w-12 items-center justify-center rounded-full border-2 font-bold ${chips[i] ? "border-good bg-good/15 text-good" : "border-side-a text-side-a"}`}
+          >
+            {chips[i] ? "✓" : "●"}
+          </span>
+        ))}
+      </div>
+      {g.options.map((o) => {
+        const n = chips.filter((x) => x === o.id).length;
+        return (
+          <button
+            key={o.id}
+            disabled={busy || locked}
+            className={`flex min-h-16 items-center gap-3 rounded-xl border-2 p-3 text-left ${n ? "border-good bg-good/10" : "border-line bg-panel"}`}
+            onClick={() =>
+              setChips((old) => (old.length < 2 ? [...old, o.id] : old))
+            }
+          >
+            <span className="flex-1">
+              <strong className="block text-xl">{o.label}</strong>
+              <span className="text-sm text-muted">
+                {o.owners.map((id) => name(hub, id)).join(", ") ||
+                  "Below every estimate"}
+              </span>
+            </span>
+            <span className="text-sm text-side-a">{o.odds}:1</span>
+            {n > 0 && <span className="font-bold text-good">{n} ●</span>}
+          </button>
+        );
+      })}
+      {!locked && (
+        <>
+          <button className="btn btn-ghost" onClick={() => setChips([])}>
+            Reset chips
+          </button>
+          <button
+            className="btn btn-primary"
+            disabled={busy || chips.length !== 2}
+            onClick={async () => {
+              setBusy(true);
+              const bets: Bet[] = Array.from(new Set(chips)).map((option) => ({
+                option,
+                stake: chips.filter((x) => x === option).length,
+              }));
+              await send({ type: "bet", bets });
+              setBusy(false);
+            }}
+          >
+            {busy ? "Placing bets…" : "Lock in my bets"}
+          </button>
+        </>
+      )}
+      {locked && (
+        <p className="text-center font-bold text-good">
+          🔒 Bets placed. Good luck!
+        </p>
+      )}
+    </div>
+  );
+}
+export function RoundSettings({
+  hub,
+  settings,
+  sendHub,
+}: {
+  hub: HubView;
+  settings: unknown;
+  sendHub: SendFn;
+}) {
+  const s = settings as Settings;
+  const id = hub.selectedGame;
+  const patch = (p: Partial<Settings>) =>
+    sendHub({ type: "gameSettings", patch: p });
+  return (
+    <div className="flex flex-col gap-5">
+      <Choice
+        label="Rounds"
+        value={s.rounds}
+        options={[5, 8, 10, 15].map((value) => ({
+          value,
+          label: String(value),
+        }))}
+        onChange={(rounds) => patch({ rounds })}
+      />
+      <Choice
+        label={id === "bluff" ? "Writing time" : "Answer time"}
+        value={s.seconds}
+        options={(id === "bluff" ? [60, 90, 120] : [15, 25, 35, 45, 60]).map(
+          (value) => ({ value, label: `${value}s` }),
+        )}
+        onChange={(seconds) => patch({ seconds })}
+      />
+      {id === "trivia" && (
+        <>
+          <fieldset>
+            <legend className="mb-2 text-sm font-semibold uppercase tracking-wider text-muted">
+              Mix your packs
+            </legend>
+            <div className="flex flex-wrap gap-2">
+              {PACKS.map((p) => (
+                <button
+                  key={p.id}
+                  className="chip"
+                  aria-pressed={s.packs.includes(p.id)}
+                  onClick={() =>
+                    patch({
+                      packs: s.packs.includes(p.id)
+                        ? s.packs.filter((x) => x !== p.id)
+                        : [...s.packs, p.id],
+                    })
+                  }
+                >
+                  {p.icon} {p.name}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+          <Choice
+            label="Scoring"
+            value={s.speed}
+            options={[
+              { value: true, label: "Speed bonus" },
+              { value: false, label: "Relaxed" },
+            ]}
+            onChange={(speed) => patch({ speed })}
+          />
+        </>
+      )}
+    </div>
+  );
+}
+export const roundSummary = (s: Settings) => [
+  `${s.rounds} rounds`,
+  `${s.seconds}s to answer`,
+];

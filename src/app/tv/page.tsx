@@ -1,6 +1,6 @@
 "use client";
 
-// debate-party.vercel.app/tv always hosts, whatever the browser claims to be,
+// couch-party.vercel.app/tv always hosts, whatever the browser claims to be,
 // and remembers this device as the TV for next time.
 
 import { useEffect } from "react";

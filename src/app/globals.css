@@ -1,13 +1,13 @@
 @import "tailwindcss";
 
 :root {
-  --bg: #0e0b1f;
-  --bg-2: #171233;
-  --panel: #1f1942;
-  --panel-2: #2a2257;
-  --line: #3a3170;
-  --ink: #f7f4ff;
-  --muted: #b4acd9;
+  --bg: #11131a;
+  --bg-2: #191c25;
+  --panel: #20242f;
+  --panel-2: #2c3240;
+  --line: #434c60;
+  --ink: #f8f9fc;
+  --muted: #b7bfce;
   --side-a: #ffb020;
   --side-a-ink: #2a1a00;
   --side-b: #6e8bff;
@@ -296,37 +296,7 @@ select:focus-visible {
   pointer-events: none;
 }
 
-/* Slowly drifting color blobs behind the shared display. */
-.stage-blobs::before,
-.stage-blobs::after {
-  content: "";
-  position: fixed;
-  z-index: 0;
-  width: 70vw;
-  height: 70vw;
-  border-radius: 50%;
-  opacity: 0.22;
-  pointer-events: none;
-  will-change: transform;
-}
-.stage-blobs::before {
-  top: -20vw;
-  left: -15vw;
-  /* Soft edges via gradients rather than filter: blur(), which is slow on TV chips. */
-  background: radial-gradient(circle, var(--deck-accent, var(--accent)) 0%, transparent 65%);
-  animation: drift-a 22s ease-in-out infinite;
-  transition: background 800ms;
-}
-.stage-blobs::after {
-  bottom: -25vw;
-  right: -15vw;
-  background: radial-gradient(circle, var(--side-b) 0%, transparent 65%);
-  animation: drift-b 26s ease-in-out infinite;
-}
-.stage-blobs > * {
-  position: relative;
-  z-index: 1;
-}
+.stage-blobs > * { position: relative; z-index: 1; }
 
 .urgent-edge {
   position: fixed;
@@ -379,4 +349,27 @@ select:focus-visible {
   .card-intro,
   .urgent-edge,
   .shine::after { display: none; }
+}
+
+/* A shared stage for questions, answers, and reveals. */
+.game-kicker { font-size: clamp(0.9rem, 1.4vw, 1.5rem); font-weight: 700; text-transform: uppercase; letter-spacing: .18em; color: var(--muted); }
+.game-title { font-family: var(--font-display), sans-serif; font-size: clamp(2rem, 4.5vw, 5rem); font-weight: 800; line-height: 1.12; overflow-wrap: anywhere; }
+.tv-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; min-height: 0; overflow-y: auto; align-content: start; }
+.tv-option { border: 1px solid var(--line); border-radius: 1rem; background: var(--panel); padding: clamp(.75rem, 1.6vw, 1.5rem); overflow-wrap: anywhere; }
+.tv-option.correct { border-color: var(--good); background: #173c31; }
+.tv-option .option-text { font-family: var(--font-display), sans-serif; font-size: clamp(1.1rem, 2vw, 2rem); font-weight: 700; line-height: 1.3; }
+.btn, .chip, [role="radio"] { touch-action: manipulation; }
+button:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.safe-bottom { padding-bottom: max(1.25rem, env(safe-area-inset-bottom)); }
+@media (max-width: 900px) {
+  .tv-header { gap: .5rem; padding: 1rem; flex-wrap: wrap; }
+  .tv-body { padding: 0 1rem 1rem; }
+  .tv-lobby { gap: 2rem; }
+  .tv-lobby canvas, .tv-lobby img { max-width: 26vw; height: auto; }
+  .tv-scoreboard { grid-template-columns: minmax(0, 1fr) 260px; gap: 1.25rem; }
+}
+@media (max-height: 720px) {
+  .tv-lobby { gap: 2rem; }
+  .tv-lobby canvas, .tv-lobby img { max-width: 240px; height: auto; }
+  .tv-lobby .room-code { font-size: 3rem; }
 }

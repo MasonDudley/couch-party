@@ -2,7 +2,7 @@
 
 // Building blocks shared by every game's screens.
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 export function Status({
   emoji,
@@ -27,7 +27,9 @@ export function Status({
         <span className={waiting ? "waiting-dots" : ""}>{title}</span>
       </h1>
       <p className="text-lg text-muted">{body}</p>
-      {children && <div className="mt-2 flex w-full flex-col gap-4">{children}</div>}
+      {children && (
+        <div className="mt-2 flex w-full flex-col gap-4">{children}</div>
+      )}
     </div>
   );
 }
@@ -38,7 +40,6 @@ export function Buzz() {
   }, []);
   return null;
 }
-
 
 export function Choice<T extends string | number | boolean>({
   value,
@@ -53,7 +54,9 @@ export function Choice<T extends string | number | boolean>({
 }) {
   return (
     <fieldset>
-      <legend className="mb-2 text-sm font-semibold uppercase tracking-wider text-muted">{label}</legend>
+      <legend className="mb-2 text-sm font-semibold uppercase tracking-wider text-muted">
+        {label}
+      </legend>
       <div className="flex flex-wrap gap-2">
         {options.map((o) => (
           <button
@@ -72,3 +75,216 @@ export function Choice<T extends string | number | boolean>({
   );
 }
 
+/** Big pick-one buttons (vote for an answer, a player, a statement…). */
+export function OptionList<T extends string>({
+  options,
+  value,
+  onPick,
+  disabled,
+}: {
+  options: {
+    value: T;
+    label: React.ReactNode;
+    hint?: string;
+    disabled?: boolean;
+  }[];
+  value: T | null;
+  onPick: (v: T) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="flex flex-col gap-3" role="radiogroup">
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <button
+            key={o.value}
+            role="radio"
+            aria-checked={on}
+            disabled={disabled || o.disabled}
+            onClick={() => {
+              if (navigator.vibrate) navigator.vibrate(20);
+              onPick(o.value);
+            }}
+            className={`flex min-h-16 items-center gap-3 rounded-2xl border-2 px-4 py-3 text-left text-lg font-semibold transition-transform active:scale-[0.98] disabled:opacity-40 ${
+              on
+                ? "anim-bump border-accent bg-accent/20"
+                : "border-line bg-panel"
+            }`}
+          >
+            <span className="min-w-0 flex-1 break-words">
+              {o.label}
+              {o.hint && (
+                <span className="block text-sm font-normal text-muted">
+                  {o.hint}
+                </span>
+              )}
+            </span>
+            {on && <span className="anim-stamp text-2xl">✓</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** A text answer with submit; after submitting it shows "Locked in" with an edit button. */
+export function AnswerBox({
+  label,
+  placeholder,
+  maxLength = 60,
+  submitted,
+  onSubmit,
+  multiline = false,
+  inputMode,
+  draftKey,
+}: {
+  label: string;
+  placeholder?: string;
+  maxLength?: number;
+  /** The answer already on file, if any. */
+  submitted: string | null;
+  onSubmit: (text: string) => Promise<boolean>;
+  multiline?: boolean;
+  inputMode?: "text" | "numeric" | "decimal";
+  draftKey?: string;
+}) {
+  const [text, setText] = useState(() => {
+    if (submitted !== null) return submitted;
+    try {
+      return draftKey
+        ? (localStorage.getItem(draftKey)?.slice(0, maxLength) ?? "")
+        : "";
+    } catch {
+      return "";
+    }
+  });
+  const [editing, setEditing] = useState(submitted === null);
+  const [busy, setBusy] = useState(false);
+  if (!editing && submitted !== null) {
+    return (
+      <div className="anim-pop panel flex flex-col items-center gap-2 p-5 text-center">
+        <div className="text-sm font-semibold uppercase tracking-wider text-good">
+          🔒 Locked in
+        </div>
+        <div className="text-xl font-bold break-words">{submitted}</div>
+        <button
+          className="btn btn-ghost min-h-11 py-1 text-sm"
+          onClick={() => setEditing(true)}
+        >
+          Change it
+        </button>
+      </div>
+    );
+  }
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!text.trim()) return;
+    setBusy(true);
+    const ok = await onSubmit(text.trim());
+    setBusy(false);
+    if (ok) {
+      if (navigator.vibrate) navigator.vibrate(20);
+      setEditing(false);
+      if (draftKey)
+        try {
+          localStorage.removeItem(draftKey);
+        } catch {}
+    }
+  };
+  const Field = multiline ? "textarea" : "input";
+  return (
+    <form onSubmit={send} className="flex flex-col gap-3">
+      <label className="flex flex-col gap-2">
+        <span className="font-semibold">{label}</span>
+        <Field
+          className={`field ${multiline ? "min-h-28" : ""}`}
+          value={text}
+          maxLength={maxLength}
+          placeholder={placeholder}
+          inputMode={inputMode}
+          enterKeyHint="send"
+          autoComplete="off"
+          onChange={(
+            e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
+          ) => {
+            setText(e.target.value);
+            if (draftKey)
+              try {
+                localStorage.setItem(draftKey, e.target.value);
+              } catch {}
+          }}
+        />
+      </label>
+      <button
+        className="btn btn-primary min-h-14 text-lg"
+        disabled={busy || !text.trim()}
+      >
+        {busy ? "Sending…" : "Lock it in"}
+      </button>
+    </form>
+  );
+}
+
+/** Host's always-visible controls: the next step, plus pause and +time while a timer runs. */
+export function HostBar({
+  primary,
+  timed,
+  paused,
+  send,
+}: {
+  primary: { label: string; onClick: () => void; disabled?: boolean } | null;
+  timed?: boolean;
+  paused?: boolean;
+  send: (a: unknown) => Promise<boolean>;
+}) {
+  if (!primary && !timed) return null;
+  return (
+    <section className="flex flex-col gap-2" aria-label="Host controls">
+      {primary && (
+        <button
+          className="btn btn-primary min-h-16 text-lg"
+          onClick={primary.onClick}
+          disabled={primary.disabled}
+        >
+          {primary.label}
+        </button>
+      )}
+      {timed && (
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            className="btn"
+            onClick={() => send({ type: paused ? "resume" : "pause" })}
+          >
+            {paused ? "▶️ Resume" : "⏸️ Pause"}
+          </button>
+          <button
+            className="btn"
+            onClick={() => send({ type: "addTime", seconds: 15 })}
+          >
+            ⏱️ +15s
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** "12s left" chip for phones. */
+export function SecondsLeft({
+  seconds,
+  paused,
+}: {
+  seconds: number | null;
+  paused?: boolean;
+}) {
+  if (paused) return <span className="text-sm text-muted">⏸️ Paused</span>;
+  if (seconds === null) return null;
+  return (
+    <span
+      className={`text-sm tabular-nums ${seconds <= 5 ? "font-bold text-accent" : "text-muted"}`}
+    >
+      ⏱️ {seconds}s left
+    </span>
+  );
+}

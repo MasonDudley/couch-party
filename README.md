@@ -1,96 +1,129 @@
-# Sway — the party game of changing minds
+# Couch Party
 
-One shared screen, everyone's phone as a controller. Pick a side in secret, see the
-split, argue out loud, vote again, and score points for every mind you change
-(and for being open enough to change yours).
+**One TV. Everyone's phone. A whole night of games.**
 
-> "Sway" is a working title. The spec leaves the final name open.
+Play at https://couch-party-games.vercel.app. Open `/tv` on the shared screen; phones scan
+its QR code or enter the four-letter code at `/join`. The first player is the host.
+They pick games, change settings, pause timers, and control TV sound from their phone.
+Everyone stays in the same room between games.
 
-## Run it locally (no accounts needed)
+Sway is the debate game inside Couch Party. The project and private repository are
+now named `couch-party`: https://github.com/MasonDudley/couch-party.
+The original `debate-party.vercel.app` address continues to work.
+
+## The lineup
+
+| Game | How it plays | Players |
+| --- | --- | --- |
+| Sway | Secret vote, debate out loud, vote again. Change minds and earn points. | 2–12 |
+| Think Alike | Answer like the majority. The host can merge equivalent answers. Don't finish with the black sheep. | 3–12 |
+| Two Truths & a Lie | Submit three personal facts. Catch lies and fool the room. | 3–12 |
+| Bluffinitions | Invent definitions for uncommon words. Find the truth hidden among the fakes. | 3–12 |
+| Trivia Night | Mix Disney, Marvel, Star Wars, Lord of the Rings, Harry Potter, Pixar, Bible, and general knowledge. | 1–12 |
+| Close Call | Estimate a number, then put two chips on the estimates you trust. Closest without going over pays out. | 3–12 |
+| Mafia | Secret roles, private night actions, doctor protection, detective investigations, and daytime voting. | 5–12 |
+| Doodle Telephone | Draw a secret prompt, guess someone else's drawing, and pass it on. Replay each chain on the TV. | 3–12 |
+
+Winners earn trophies across the night. Ties award each winner a trophy. Mafia
+awards trophies to the winning team, including eliminated teammates. Doodle
+Telephone is cooperative and awards no competitive trophies.
+
+### Rules worth knowing
+
+- **Bluffinitions:** +2 for identifying the real meaning, +1 for each voter fooled
+  by your fake. Identical fakes are combined; their authors share the fooling points.
+  If your submitted definition matches the real one, you earn +2 discovery points.
+  You cannot vote for an option you wrote.
+- **Trivia:** each correct answer earns 100 points. Speed mode adds up to 100 more,
+  based on remaining time on the server. Answers lock on the first tap. Relaxed
+  mode removes the speed bonus. The starter bank contains 96 original questions,
+  with 12 per pack; a small selected pool caps the number of rounds.
+- **Close Call:** use exactly two chips, either stacked or split. Payouts are shown
+  before betting, from 2:1 to 6:1. The highest estimate no greater than the answer
+  wins. The zero floor is available if all estimates seem too high. Exactly
+  matching the answer earns a separate +2 estimate bonus. Chips refresh each round;
+  scores accumulate without deducting losing chips.
+- **Mafia:** one Mafia for 5–7 players, two for 8–12; one doctor and one detective.
+  Mafia attack votes resolve by unique plurality; ties mean no attack. The doctor
+  may protect themselves. Day votes also use unique plurality, with a spare-everyone
+  choice. Mafia win at parity; town wins when all Mafia are gone. Roles of eliminated
+  players are revealed by default, or kept secret by the host's setting.
+- **Doodle Telephone:** each player starts a different chain. Work rotates to a new
+  player each pass, alternating drawing and guessing, up to one pass per player.
+  Missed turns pass on a placeholder instead of blocking the room. The host advances
+  the replay one frame at a time, or selects another chain. Sketches have ink colors,
+  an eraser, undo, and locally saved drafts.
+
+Late arrivals can play from the next round in round-based games. Mafia and Doodle
+Telephone keep their original roster; late arrivals watch until the next game.
+
+## Development
 
 ```bash
 pnpm install
-pnpm dev            # serves on 0.0.0.0:3000 so phones on your Wi-Fi can join
+pnpm dev                      # 0.0.0.0:3000, for phones on your Wi-Fi
+pnpm test                     # rules, privacy, scoring, timers, roles, chains
+pnpm typecheck
+pnpm lint
+pnpm build
+node scripts/bots.mjs CODE 4   # bots support all eight games
+node scripts/simulate.mjs     # complete Sway Crowd-mode game
+node scripts/simulate-hub.mjs http://localhost:3000 # all seven additional games
 ```
 
-1. Open http://localhost:3000 on the TV or laptop. A room and QR code appear
-   automatically. The TV never needs to be touched, and reloading resumes the same room.
-2. Phones scan the QR code (or go to `/join` and type the code). In dev the QR points
-   to your Mac's LAN IP automatically.
-3. The first phone to join becomes the host and runs everything, including TV sound
-   and the house deck.
-
-Without Supabase env vars the server keeps rooms **in memory**, which is ideal
-for local play. Restarting the dev server clears rooms and house decks.
-
-### Solo testing with bots
+Without Supabase credentials, rooms stay in memory and disappear when the server
+restarts. For isolated local checks, start a separate server with empty credentials:
 
 ```bash
-node scripts/bots.mjs ROOMCODE 4        # 4 bots join, write cards, and vote randomly
-node scripts/simulate.mjs               # full scripted Crowd-mode game via the HTTP API
-pnpm test                               # engine unit tests (scoring, privacy, succession…)
+COUCH_PARTY_BUILD_DIR=.next-qa SUPABASE_SERVICE_ROLE_KEY='' \
+NEXT_PUBLIC_SUPABASE_URL='' NEXT_PUBLIC_SUPABASE_ANON_KEY='' \
+pnpm exec next dev -H 0.0.0.0 -p 3001
+node scripts/simulate-hub.mjs http://localhost:3001
 ```
 
-## Deploy (Vercel + Supabase)
+`COUCH_PARTY_BUILD_DIR` separates test or build artifacts from another running dev
+server. Example: `COUCH_PARTY_BUILD_DIR=.next-build pnpm build`.
 
-1. Create a Supabase project and run `supabase/migrations/*.sql`
-   (`supabase link` then `supabase db push`, or paste it into the SQL editor).
-2. In Vercel, import the repo and set the env vars from `.env.example`.
-3. Deploy. `vercel.json` schedules a daily cleanup of idle rooms (the Hobby plan
-   allows daily crons). Rooms are also cleaned opportunistically on creation.
+## Architecture and privacy
 
-## How it works
+`src/lib/hub` owns the room, players, host succession, sound, settings, and trophies.
+`src/games` contains each game's server rules and separate TV/phone screens.
+Game modules implement `start/apply/maintain/end/view`. Only the server decides
+scores and transitions. Each viewer receives a filtered snapshot: secret roles,
+answer keys, definitions' authors, drawings in flight, votes, and detective results
+stay hidden until the appropriate reveal. Round-sensitive actions carry a phase ID
+so a stale tap cannot affect the next round. Drawing input and request size are bounded.
 
-| Concern | Approach |
-| --- | --- |
-| Source of truth | `src/lib/game/engine.ts`: a pure rules engine. The server applies every action. |
-| Storage | One JSONB row per room with a `version` column. Every write is compare-and-set with retries, so simultaneous votes and double-taps never clobber each other. |
-| Vote privacy | Votes live only on the server. `src/lib/game/view.ts` builds a separate snapshot per viewer (display, player, host). RLS blocks the anon key from every table. |
-| Live updates | The server pings a Supabase Realtime broadcast channel ("changed", no data). Clients refetch their own snapshot. Polling is the fallback (1.2s locally, 4s with Realtime). |
-| Timers | The server stores deadlines and clients count down against a server-clock offset. Whoever polls after a deadline triggers the transition, so a sleeping TV can't stall the game. |
-| Seats and reconnecting | Joining issues a random seat token stored on the phone. The server only keeps its SHA-256 hash. Refreshing or waking the phone reclaims the same seat. |
-| Host authority | Host actions are checked against `hostId`. Phase actions carry a `phaseId`, so stale or duplicate taps are no-ops. |
-| Host succession | After 15s without a heartbeat the host counts as away. After a 30s grace period, host passes to the longest-joined connected player. |
-| House decks | Keyed by a secret on the device that hosts the shared display. It can be shared to a phone with the "Manage on phone" QR at `/deck`. |
-| Abuse limits | 10 rooms per IP per hour, 12 players per room, 1–3 cards per player, and length caps on all text. |
+Rooms live in a Supabase JSONB row with compare-and-set version checks and retries.
+Seat tokens are random; the database stores their hashes. Supabase Realtime sends
+only a change notification, and clients fetch their own view; polling is the fallback.
+Anon access to the game tables is blocked by RLS. Host succession follows heartbeat
+presence, and idle rooms are cleaned nightly and during room creation.
 
-### Music and sound
+Device storage uses the `cp.` prefix and reads the former `dp.` keys for compatibility.
+Browser storage is per domain: existing seats and house decks remain available on
+the original address. A different address starts with that domain's local storage.
 
-All audio is original and synthesized live in the browser (`src/lib/client/music.ts`
-and `sound.ts`). There are no audio files and no licensing to worry about. Each
-phase has its own mood (lobby groove, voting suspense, a driving debate track that
-picks up in the last 15 seconds, bright reveals, and a celebratory finale). The host
-controls TV music, effects, and mute from their phone.
+## Hosting
 
-Browsers may block sound on a page nobody has clicked. The TV tries to start audio
-automatically and shows a small note if it's blocked. To fix it once per TV
-browser, allow autoplay/sound for the site in the browser's site settings (Chrome
-and Edge: site settings → Sound/Media autoplay → Allow; Safari: Settings for this
-website → Auto-Play → Allow All Auto-Play; Firefox: permissions → Autoplay → Allow
-Audio and Video).
+The existing Vercel and Supabase projects were renamed, preserving project IDs,
+credentials, database records, and GitHub automatic deployment. Configure the
+variables from `.env.example`; never commit `.env.local`. Database setup remains
+in `supabase/migrations`. Pushing `main` deploys production automatically.
 
-### Smart TV browsers
+## TV sound and compatibility
 
-The TV only needs a browser: open the site and the QR code appears. TV browsers
-lag years behind (Samsung and LG TVs from 2021–2023 ship Chromium 76–94), so the
-build targets old Chromium (`browserslist` in package.json), polyfills missing
-built-ins (`src/instrumentation-client.ts`), and lowers Tailwind's modern CSS
-(`postcss.config.mjs`). `scripts/tv-check.mjs` plays a full game in an old
-Chromium and screenshots every phase:
+Original music and effects are synthesized in the browser. Different phases have
+different moods, including quiet nights, voting suspense, debate, and celebrations.
+The host controls volume and mute. Browsers may block untouched-page autoplay; allow
+sound for the site once in the TV browser if needed. The game itself never waits on
+sound or requires a TV click.
 
-```bash
-npx @puppeteer/browsers install chromium@882387 --platform mac_arm   # Chromium 92
-CHROMIUM=<path printed above> node scripts/tv-check.mjs https://debate-party.vercel.app 1920 1080
-```
+The browser target includes older smart TVs. Core-JS polyfills and PostCSS lowering
+handle older browser features. `scripts/tv-check.mjs` checks the Sway TV flow in an
+older Chromium. Actual Samsung/LG TV play and finger input on physical phones still
+need game-night validation. Motion respects the device's reduced-motion setting.
 
-### Editing content
-
-Built-in decks live in `src/content/decks/*.json`. A card with `sideA`/`sideB` is a
-versus card; otherwise it's a position card. Set `"retired": true` to hide a card
-without deleting it.
-
-### Scoring (first version)
-
-- If people moved to your side and you held that side, you get +1 per mover.
-- Changing sides earns +1 "open mind".
-- A missing final vote counts as staying put.
+Built-in Sway decks remain in `src/content/decks`; each other game's starter content
+is in its own game module or `src/games/rounds/content.ts`. Themed questions are original
+text with no official artwork or copied commercial card decks.

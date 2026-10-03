@@ -43,3 +43,5 @@ next-env.d.ts
 !.env.example
 .next-build/
 supabase/.temp/
+
+.next-qa/

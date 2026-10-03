@@ -102,7 +102,7 @@ function Display({ code, token }: { code: string; token: string }) {
           Reconnecting to the room…
         </div>
       )}
-      <section key={stageKey} className="anim-phase flex min-h-0 flex-1 flex-col px-10 pb-6">
+      <section key={stageKey} className="tv-body anim-phase flex min-h-0 flex-1 flex-col px-10 pb-6">
         {view.game && screens ? (
           <screens.Tv hub={view} game={view.game.view as never} seconds={seconds} paused={paused} />
         ) : (
@@ -120,30 +120,25 @@ function Header({ view, joinUrl, audioBlocked, token }: { view: HubView; joinUrl
   const badge = view.game?.view.meta.badge;
   const info = view.game ? GAME_INFO[view.game.id] : null;
   return (
-    <header className="flex items-center gap-6 px-10 py-5">
-      <Logo text={APP_NAME} className="text-4xl" />
+    <header className="tv-header flex items-center gap-5 px-10 py-5">
+      <Logo text={APP_NAME} className="shrink-0 whitespace-nowrap text-3xl" />
       {info && (
-        <span className="rounded-full bg-white/10 px-4 py-2 text-lg font-bold">
+        <span className="shrink-0 whitespace-nowrap rounded-full bg-white/10 px-4 py-2 text-lg font-bold">
           {info.emoji} {info.name}
         </span>
       )}
       {view.game && (
-        <div className="text-lg text-muted">
-          Join at <span className="font-semibold text-ink">{siteOf(joinUrl)}/join</span>
+        <div className="hidden min-w-0 truncate text-lg text-muted xl:block">
+          Join at <span className="break-all font-semibold text-ink">{siteOf(joinUrl)}/join</span>
         </div>
       )}
-      <div className="ml-auto flex items-center gap-4">
+      <div className="ml-auto flex shrink-0 items-center gap-4">
         {badge && (
           <span key={badge} className="anim-pop rounded-full bg-white/10 px-4 py-2 text-lg font-bold">
             {badge}
           </span>
         )}
-        {host && view.game && (
-          <span className="text-lg text-muted">
-            👑 {host.name}
-            {!host.connected && " (reconnecting)"}
-          </span>
-        )}
+        {host && view.game && !host.connected && <span className="text-lg text-muted">👑 {host.name} is reconnecting…</span>}
         <NewRoomButton code={view.code} token={token} />
         <SoundStatus sound={view.sound} blocked={audioBlocked} />
         <span className="rounded-xl bg-white px-4 py-2 font-display text-3xl font-extrabold tracking-[0.2em] text-bg">
@@ -159,18 +154,18 @@ function Lobby({ view, joinUrl }: { view: HubView; joinUrl: string }) {
   const summary = SCREENS[view.selectedGame]?.summary?.(view.settings as never) ?? [];
   const host = view.players.find((p) => p.isHost);
   return (
-    <div className="grid flex-1 grid-cols-[auto_1fr] items-center gap-16">
+    <div className="tv-lobby grid min-h-0 flex-1 grid-cols-[auto_1fr] items-center gap-16">
       <div className="flex flex-col items-center gap-5 text-center">
         <div className="rounded-3xl p-2 shadow-[0_0_80px_-10px_var(--accent)]">
           <QR value={joinUrl} size={340} />
         </div>
         <p className="text-2xl font-bold">Scan to join</p>
-        <p className="text-xl text-muted">
-          or go to <span className="font-semibold text-ink">{siteOf(joinUrl)}/join</span>
+        <p className="max-w-[360px] break-words text-xl text-muted">
+          or go to <span className="break-all font-semibold text-ink">{siteOf(joinUrl)}/join</span>
           <br />
           and enter
         </p>
-        <span className="rounded-2xl bg-white px-8 py-3 font-display text-7xl font-extrabold tracking-[0.25em] text-bg">
+        <span className="room-code rounded-2xl bg-white px-8 py-3 font-display text-7xl font-extrabold tracking-[0.25em] text-bg">
           {view.code}
         </span>
       </div>
@@ -211,12 +206,12 @@ function Lobby({ view, joinUrl }: { view: HubView; joinUrl: string }) {
         {view.players.length === 0 ? (
           <p className="text-2xl text-muted">The first person to join becomes the host and picks the game from their phone.</p>
         ) : (
-          <div className="grid grid-cols-2 gap-4 xl:grid-cols-3">
+          <div className="grid grid-cols-2 gap-3 2xl:grid-cols-3">
             {view.players.map((p, i) => (
-              <div key={p.id} className="anim-pop panel flex items-center gap-4 p-4">
-                <Avatar player={p} size={64} dim={!p.connected} className="anim-bob" style={{ animationDelay: `${(i % 5) * -0.6}s` }} />
+              <div key={p.id} className="anim-pop panel flex items-center gap-3 p-3">
+                <Avatar player={p} size={52} dim={!p.connected} className="anim-bob" style={{ animationDelay: `${(i % 5) * -0.6}s` }} />
                 <div className="min-w-0">
-                  <div className="truncate text-2xl font-bold">{p.name}</div>
+                  <div className="truncate text-xl font-bold">{p.name}</div>
                   <div className="text-lg text-muted">
                     {p.isHost && <span className="text-side-a">👑 Host </span>}
                     {p.trophies > 0 && <span>{"🏆".repeat(Math.min(p.trophies, 5))}</span>}
@@ -266,7 +261,7 @@ function NewRoomButton({ code, token }: { code: string; token: string }) {
   };
   return (
     <button
-      className={`btn min-h-0 px-4 py-2 text-base ${armed ? "btn-primary anim-pop" : "btn-ghost text-muted"}`}
+      className={`btn min-h-0 px-3 py-2 text-sm ${armed ? "btn-primary anim-pop" : "btn-ghost text-muted"}`}
       onClick={press}
       disabled={busy}
     >

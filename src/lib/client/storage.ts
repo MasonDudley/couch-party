@@ -11,14 +11,14 @@ export interface Seat {
 
 const get = <T,>(key: string): T | null => {
   try {
-    const raw = localStorage.getItem(key);
+    const raw = localStorage.getItem(key) ?? localStorage.getItem(key.replace(/^cp\./, "dp."));
     return raw ? (JSON.parse(raw) as T) : null;
   } catch {
     return null;
   }
 };
 
-const CHANGE = "dp-storage";
+const CHANGE = "cp-storage";
 
 const set = (key: string, value: unknown) => {
   try {
@@ -30,7 +30,10 @@ const set = (key: string, value: unknown) => {
 };
 
 const remove = (key: string) => {
-  localStorage.removeItem(key);
+  try {
+    localStorage.removeItem(key);
+    localStorage.removeItem(key.replace(/^cp\./, "dp."));
+  } catch {}
   window.dispatchEvent(new Event(CHANGE));
 };
 
@@ -57,43 +60,43 @@ export function useStored<T>(read: () => T | null): T | null | undefined {
 }
 
 export const seats = {
-  get: (code: string) => get<Seat>(`dp.seat.${code}`),
-  set: (code: string, seat: Seat) => set(`dp.seat.${code}`, seat),
-  clear: (code: string) => remove(`dp.seat.${code}`),
+  get: (code: string) => get<Seat>(`cp.seat.${code}`),
+  set: (code: string, seat: Seat) => set(`cp.seat.${code}`, seat),
+  clear: (code: string) => remove(`cp.seat.${code}`),
 };
 
 export const displays = {
-  get: (code: string) => get<string>(`dp.display.${code}`),
-  set: (code: string, token: string) => set(`dp.display.${code}`, token),
+  get: (code: string) => get<string>(`cp.display.${code}`),
+  set: (code: string, token: string) => set(`cp.display.${code}`, token),
 };
 
 /** The room this device last displayed, so a reload resumes it instead of making a new one. */
 export const lastDisplay = {
-  get: () => get<string>("dp.lastDisplay"),
-  set: (code: string) => set("dp.lastDisplay", code),
-  clear: () => remove("dp.lastDisplay"),
+  get: () => get<string>("cp.lastDisplay"),
+  set: (code: string) => set("cp.lastDisplay", code),
+  clear: () => remove("cp.lastDisplay"),
 };
 
 export const profile = {
-  get: () => get<{ name: string; avatar: string; color: string }>("dp.profile"),
-  set: (p: { name: string; avatar: string; color: string }) => set("dp.profile", p),
+  get: () => get<{ name: string; avatar: string; color: string }>("cp.profile"),
+  set: (p: { name: string; avatar: string; color: string }) => set("cp.profile", p),
 };
 
 export function readHouseKey(): string | null {
-  return get<string>("dp.houseKey");
+  return get<string>("cp.houseKey");
 }
 
 /** Returns this device's house deck key, creating one on first use. */
 export function houseKey(): string {
-  let key = get<string>("dp.houseKey");
+  let key = get<string>("cp.houseKey");
   if (!key) {
     const bytes = crypto.getRandomValues(new Uint8Array(18));
     key = btoa(String.fromCharCode(...bytes)).replace(/[+/=]/g, (c) => ({ "+": "-", "/": "_", "=": "" })[c]!);
-    set("dp.houseKey", key);
+    set("cp.houseKey", key);
   }
   return key;
 }
 
 export function setHouseKey(key: string) {
-  set("dp.houseKey", key);
+  set("cp.houseKey", key);
 }

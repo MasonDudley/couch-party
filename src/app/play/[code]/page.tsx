@@ -213,9 +213,12 @@ function HostLobby({ view, send }: { view: HubView; send: Send }) {
 
       {screens?.Settings && <screens.Settings hub={view} settings={view.settings} sendHub={send} />}
 
-      <button className="btn btn-primary sticky bottom-4 min-h-16 text-xl shadow-2xl" disabled={!enough} onClick={() => send({ type: "startGame" })}>
+      <div className="h-24" aria-hidden />
+      <div className="safe-bottom fixed inset-x-0 bottom-0 z-30 mx-auto max-w-lg border-t border-line bg-bg/95 px-4 pt-3 backdrop-blur">
+      <button className="btn btn-primary w-full min-h-16 text-xl shadow-2xl" disabled={!enough} onClick={() => send({ type: "startGame" })}>
         {enough ? `Start ${info.name}` : `Need ${info.minPlayers - view.players.length} more player${info.minPlayers - view.players.length === 1 ? "" : "s"}`}
       </button>
+      </div>
     </>
   );
 }

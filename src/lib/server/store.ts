@@ -43,10 +43,10 @@ interface MemoryData {
   house: Map<string, HouseCard[]>;
 }
 
-const globalForStore = globalThis as unknown as { __dpMemory?: MemoryData };
+const globalForStore = globalThis as unknown as { __cpMemory?: MemoryData };
 
 function memoryStore(): Store {
-  const data = (globalForStore.__dpMemory ??= { rooms: new Map(), presence: new Map(), house: new Map() });
+  const data = (globalForStore.__cpMemory ??= { rooms: new Map(), presence: new Map(), house: new Map() });
   return {
     kind: "memory",
     async createRoom(state, ipHash) {
@@ -278,6 +278,6 @@ export function getStore(): Store {
 
 /** Tests only. */
 export function resetMemoryStore() {
-  globalForStore.__dpMemory = undefined;
+  globalForStore.__cpMemory = undefined;
   cached = null;
 }
