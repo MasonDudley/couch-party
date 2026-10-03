@@ -150,6 +150,37 @@ select:focus-visible {
   from { transform: translateY(16px); opacity: 0; }
   to { transform: translateY(0); opacity: 1; }
 }
+@keyframes phase-in {
+  from { transform: translateY(18px) scale(0.985); opacity: 0; filter: blur(6px); }
+  to { transform: none; opacity: 1; filter: none; }
+}
+@keyframes card-in {
+  0% { transform: perspective(1400px) rotateX(55deg) translateY(60px) scale(0.92); opacity: 0; }
+  55% { transform: perspective(1400px) rotateX(-6deg) translateY(-6px) scale(1.01); opacity: 1; }
+  100% { transform: perspective(1400px) rotateX(0) translateY(0) scale(1); }
+}
+@keyframes stamp {
+  0% { transform: scale(1.7) rotate(-4deg); opacity: 0; }
+  60% { transform: scale(0.96) rotate(1deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0); }
+}
+@keyframes bump {
+  0%, 100% { transform: scale(1); }
+  40% { transform: scale(1.28); }
+}
+@keyframes slide-from-left {
+  from { transform: translateX(-60px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes slide-from-right {
+  from { transform: translateX(60px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes vs-pop {
+  0% { transform: scale(0) rotate(-30deg); opacity: 0; }
+  70% { transform: scale(1.3) rotate(6deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0); }
+}
 @keyframes pulse-urgent {
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.08); }
@@ -158,14 +189,165 @@ select:focus-visible {
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-6px); }
 }
+@keyframes bob {
+  0%, 100% { transform: translateY(0) rotate(0); }
+  25% { transform: translateY(-4px) rotate(-3deg); }
+  75% { transform: translateY(2px) rotate(3deg); }
+}
+@keyframes shine {
+  from { transform: translateX(-120%) skewX(-18deg); }
+  to { transform: translateX(260%) skewX(-18deg); }
+}
 @keyframes confetti-fall {
   0% { transform: translateY(-10vh) rotate(0); opacity: 1; }
   100% { transform: translateY(110vh) rotate(720deg); opacity: 0.6; }
 }
+@keyframes edge-glow {
+  0%, 100% { box-shadow: inset 0 0 60px 10px color-mix(in oklab, var(--accent) 35%, transparent); }
+  50% { box-shadow: inset 0 0 120px 30px color-mix(in oklab, var(--accent) 55%, transparent); }
+}
+@keyframes intro-sweep {
+  0% { transform: translateX(-110%); }
+  22%, 70% { transform: translateX(0); }
+  100% { transform: translateX(110%); }
+}
+@keyframes intro-text {
+  0% { transform: scale(0.6); opacity: 0; letter-spacing: 0.6em; }
+  30%, 70% { transform: scale(1); opacity: 1; letter-spacing: 0.04em; }
+  100% { transform: scale(1.1); opacity: 0; }
+}
+@keyframes drift-a {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(8vw, 6vh) scale(1.15); }
+}
+@keyframes drift-b {
+  0%, 100% { transform: translate(0, 0) scale(1.1); }
+  50% { transform: translate(-6vw, -8vh) scale(0.95); }
+}
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-10px) rotate(-1deg); }
+  40%, 80% { transform: translateX(10px) rotate(1deg); }
+}
+@keyframes drop-away {
+  to { transform: translateY(40px) rotate(3deg) scale(0.96); opacity: 0.35; filter: grayscale(1); }
+}
+@keyframes podium-rise {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+@keyframes dots {
+  0% { content: ""; }
+  25% { content: "."; }
+  50% { content: ".."; }
+  75% { content: "..."; }
+}
+@keyframes float-up {
+  0% { transform: translateY(6px); opacity: 0; }
+  20% { transform: translateY(0); opacity: 1; }
+  80% { opacity: 1; }
+  100% { transform: translateY(-18px); opacity: 0; }
+}
+
 .anim-pop { animation: pop-in 520ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
 .anim-rise { animation: rise 420ms ease-out both; }
+.anim-phase { animation: phase-in 480ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.anim-card { animation: card-in 820ms cubic-bezier(0.2, 0.9, 0.25, 1) both; transform-origin: 50% 100%; }
+.anim-stamp { animation: stamp 560ms cubic-bezier(0.2, 0.9, 0.3, 1.1) both; }
+.anim-bump { animation: bump 340ms ease-out; }
+.anim-from-left { animation: slide-from-left 600ms 250ms cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+.anim-from-right { animation: slide-from-right 600ms 250ms cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+.anim-vs { animation: vs-pop 600ms 550ms cubic-bezier(0.2, 0.9, 0.3, 1.3) both; }
 .anim-urgent { animation: pulse-urgent 1s ease-in-out infinite; }
 .anim-float { animation: float 3s ease-in-out infinite; }
+.anim-bob { animation: bob 3.2s ease-in-out infinite; }
+.anim-shake { animation: shake 450ms ease-in-out; }
+.anim-drop { animation: drop-away 700ms 300ms ease-in forwards; }
+.anim-float-up { animation: float-up 1.8s ease-out both; }
+
+.shine {
+  position: relative;
+  overflow: hidden;
+}
+.shine::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 35%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.13), transparent);
+  animation: shine 1.1s 0.7s ease-in-out both;
+  pointer-events: none;
+}
+
+/* Slowly drifting color blobs behind the shared display. */
+.stage-blobs::before,
+.stage-blobs::after {
+  content: "";
+  position: fixed;
+  z-index: 0;
+  width: 55vw;
+  height: 55vw;
+  border-radius: 50%;
+  filter: blur(80px);
+  opacity: 0.22;
+  pointer-events: none;
+}
+.stage-blobs::before {
+  top: -20vw;
+  left: -15vw;
+  background: var(--deck-accent, var(--accent));
+  animation: drift-a 22s ease-in-out infinite;
+  transition: background 800ms;
+}
+.stage-blobs::after {
+  bottom: -25vw;
+  right: -15vw;
+  background: var(--side-b);
+  animation: drift-b 26s ease-in-out infinite;
+}
+.stage-blobs > * {
+  position: relative;
+  z-index: 1;
+}
+
+.urgent-edge {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 40;
+  animation: edge-glow 1s ease-in-out infinite;
+}
+
+.card-intro {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  overflow: hidden;
+}
+.card-intro__band {
+  position: absolute;
+  inset: 32% -10%;
+  background: linear-gradient(90deg, var(--deck-accent, var(--accent)), var(--side-b));
+  transform: translateX(-110%);
+  animation: intro-sweep 1.5s cubic-bezier(0.7, 0, 0.3, 1) forwards;
+  box-shadow: 0 0 80px rgba(0, 0, 0, 0.5);
+}
+.card-intro__text {
+  position: relative;
+  animation: intro-text 1.5s ease-in-out forwards;
+}
+
+.waiting-dots::after {
+  content: "";
+  display: inline-block;
+  width: 1.2em;
+  text-align: left;
+  animation: dots 1.4s steps(1) infinite;
+}
 
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -175,5 +357,8 @@ select:focus-visible {
     animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
   }
-  .confetti { display: none; }
+  .confetti,
+  .card-intro,
+  .urgent-edge,
+  .shine::after { display: none; }
 }

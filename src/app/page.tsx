@@ -40,9 +40,11 @@ export default function Home() {
   }
 
   return (
-    <main className="stage flex min-h-dvh flex-col items-center justify-center px-6 py-12">
+    <main className="stage stage-blobs flex min-h-dvh flex-col items-center justify-center px-6 py-12">
       <div className="w-full max-w-4xl text-center">
-        <Logo className="anim-float block text-8xl md:text-[10rem]" />
+        <div className="anim-float">
+          <Logo animate className="block text-8xl md:text-[10rem]" />
+        </div>
         <p className="mx-auto mt-4 max-w-xl text-xl text-muted md:text-2xl">
           Pick a side. Make your case. See who you can sway.
         </p>
@@ -92,7 +94,7 @@ export default function Home() {
             ["3", "Make your case", "Debate out loud before the timer runs out."],
             ["4", "Vote again", "Points for every mind you change, and for changing yours."],
           ].map(([n, title, text]) => (
-            <div key={n} className="rounded-2xl bg-white/5 p-5">
+            <div key={n} className="anim-rise rounded-2xl bg-white/5 p-5" style={{ animationDelay: `${400 + Number(n) * 100}ms` }}>
               <div className="font-display text-3xl font-extrabold text-accent">{n}</div>
               <div className="mt-1 font-bold">{title}</div>
               <div className="text-sm text-muted">{text}</div>

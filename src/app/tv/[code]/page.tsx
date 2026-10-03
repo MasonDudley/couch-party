@@ -8,8 +8,22 @@ import { KEEP_MS, TIMER_PRESETS } from "@/lib/game/engine";
 import type { RoomView } from "@/lib/game/view";
 import { useCountdown, useRoom } from "@/lib/client/useRoom";
 import { displays, useStored } from "@/lib/client/storage";
-import { audioReady, setSound, sfx, soundSettings, unlockAudio } from "@/lib/client/sound";
-import { Avatar, CardFace, Confetti, deckInfo, Logo, QR, SideMark, SplitBar, TimerRing, sideLabels } from "@/components/ui";
+import { audioReady, setSound, sfx, soundSettings, unlockAudio, type SoundSettings } from "@/lib/client/sound";
+import { duck, moodForPhase, resumeMusic, setMood, setPaused, setUrgent } from "@/lib/client/music";
+import {
+  AnimatedNumber,
+  Avatar,
+  CardFace,
+  Confetti,
+  deckInfo,
+  Logo,
+  QR,
+  SideMark,
+  SplitBar,
+  TimerRing,
+  sideLabels,
+  useFlip,
+} from "@/components/ui";
 
 export default function TvPage() {
   const { code } = useParams<{ code: string }>();
@@ -34,7 +48,7 @@ export default function TvPage() {
 
 function Centered({ children }: { children: React.ReactNode }) {
   return (
-    <main className="stage flex min-h-dvh flex-col items-center justify-center p-10 text-center">{children}</main>
+    <main className="stage stage-blobs flex min-h-dvh flex-col items-center justify-center p-10 text-center">{children}</main>
   );
 }
 
@@ -42,6 +56,21 @@ function Display({ code, token }: { code: string; token: string }) {
   const { view, error, offline, serverNow, joinOrigin } = useRoom(code, token);
   const countdown = useCountdown(view, serverNow);
   useSoundCues(view, countdown?.seconds ?? null);
+
+  // Any click or key on the TV unlocks audio (browsers require a gesture).
+  useEffect(() => {
+    const unlock = () => {
+      unlockAudio();
+      resumeMusic();
+    };
+    window.addEventListener("pointerdown", unlock);
+    window.addEventListener("keydown", unlock);
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+      setMood("off");
+    };
+  }, []);
 
   if (error?.status === 404) {
     return (
@@ -58,37 +87,53 @@ function Display({ code, token }: { code: string; token: string }) {
     return (
       <Centered>
         <Logo className="anim-float text-8xl" />
-        <p className="mt-6 text-xl text-muted">{error ? error.message : "Opening the room…"}</p>
+        <p className="mt-6 text-xl text-muted">{error ? error.message : <span className="waiting-dots">Opening the room</span>}</p>
       </Centered>
     );
   }
 
   const joinUrl = `${joinOrigin ?? (typeof window !== "undefined" ? window.location.origin : "")}/play/${code}`;
   const accent = view.round ? deckInfo(view.round.card.source === "builtin" ? view.round.card.deck : view.round.card.source).accent : undefined;
+  const seconds = countdown?.seconds ?? 0;
+  const paused = countdown?.paused ?? false;
+  const urgent = ["opening_vote", "discussion", "final_vote"].includes(view.phase) && !paused && seconds > 0 && seconds <= 10;
+  // Re-key per phase *and* card so a skipped card re-plays its entrance.
+  const phaseKey = `${view.phase}:${view.round?.card.id ?? ""}:${view.gameNumber}`;
 
   return (
-    <main className="stage flex h-dvh flex-col overflow-hidden" style={{ ["--deck-accent" as string]: accent }}>
+    <main className="stage stage-blobs flex h-dvh flex-col overflow-hidden" style={{ ["--deck-accent" as string]: accent }}>
       <Header view={view} joinUrl={joinUrl} />
       {offline && (
-        <div role="status" className="bg-accent/90 px-6 py-2 text-center font-bold text-black">
+        <div role="status" className="anim-rise bg-accent/90 px-6 py-2 text-center font-bold text-black">
           Reconnecting to the room…
         </div>
       )}
-      <section className="flex min-h-0 flex-1 flex-col px-10 pb-6">
-        <Phase view={view} joinUrl={joinUrl} seconds={countdown?.seconds ?? 0} paused={countdown?.paused ?? false} />
+      <section key={phaseKey} className="anim-phase flex min-h-0 flex-1 flex-col px-10 pb-6">
+        <Phase view={view} joinUrl={joinUrl} seconds={seconds} paused={paused} />
       </section>
       {!["lobby", "result", "recap"].includes(view.phase) && <PlayerStrip view={view} />}
+      {urgent && <div className="urgent-edge" aria-hidden />}
+      {view.phase === "opening_vote" && view.round && (
+        <CardIntro key={view.round.card.id} number={view.round.number} total={view.round.total} />
+      )}
     </main>
   );
 }
 
+/** A quick "Card 3 of 5" swoosh before each new card deals in. */
+function CardIntro({ number, total }: { number: number; total: number }) {
+  return (
+    <div className="card-intro" aria-hidden>
+      <div className="card-intro__band" />
+      <div className="card-intro__text font-display text-[min(9vw,14vh)] font-extrabold text-white drop-shadow-[0_6px_24px_rgba(0,0,0,0.5)]">
+        {number === total ? "Final card!" : `Card ${number}`}
+      </div>
+    </div>
+  );
+}
+const INTRO_MS = 900;
+
 function Header({ view, joinUrl }: { view: RoomView; joinUrl: string }) {
-  const [sound, setSoundState] = useState(soundSettings);
-  const [ready, setReady] = useState(true);
-  useEffect(() => {
-    const t = setInterval(() => setReady(audioReady()), 1000);
-    return () => clearInterval(t);
-  }, []);
   const host = view.players.find((p) => p.isHost);
   return (
     <header className="flex items-center gap-6 px-10 py-5">
@@ -100,7 +145,7 @@ function Header({ view, joinUrl }: { view: RoomView; joinUrl: string }) {
       )}
       <div className="ml-auto flex items-center gap-4">
         {view.round && (
-          <span className="rounded-full bg-white/10 px-4 py-2 text-lg font-bold">
+          <span key={view.round.number} className="anim-pop rounded-full bg-white/10 px-4 py-2 text-lg font-bold">
             Card {view.round.number} of {view.round.total}
           </span>
         )}
@@ -110,42 +155,7 @@ function Header({ view, joinUrl }: { view: RoomView; joinUrl: string }) {
             {!host.connected && " (reconnecting)"}
           </span>
         )}
-        {!ready && !sound.muted ? (
-          <button className="btn" onClick={() => (unlockAudio(), setReady(true))}>
-            🔈 Enable sound
-          </button>
-        ) : (
-          <div className="flex items-center gap-2">
-            <button
-              className="btn btn-ghost min-h-0 px-3 py-2"
-              aria-label={sound.muted ? "Unmute" : "Mute"}
-              onClick={() => {
-                unlockAudio();
-                const next = { ...sound, muted: !sound.muted };
-                setSound(next);
-                setSoundState(next);
-              }}
-            >
-              {sound.muted ? "🔇" : "🔊"}
-            </button>
-            {!sound.muted && (
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.1}
-                value={sound.volume}
-                aria-label="Volume"
-                className="w-24 accent-[var(--accent)]"
-                onChange={(e) => {
-                  const next = { ...sound, volume: Number(e.target.value) };
-                  setSound(next);
-                  setSoundState(next);
-                }}
-              />
-            )}
-          </div>
-        )}
+        <SoundMenu />
         <span className="rounded-xl bg-white px-4 py-2 font-display text-3xl font-extrabold tracking-[0.2em] text-bg">
           {view.code}
         </span>
@@ -154,33 +164,154 @@ function Header({ view, joinUrl }: { view: RoomView; joinUrl: string }) {
   );
 }
 
+/** Separate music and effects volumes, plus a master mute. */
+function SoundMenu() {
+  const [sound, setLocal] = useState<SoundSettings>(soundSettings);
+  const [open, setOpen] = useState(false);
+  const [ready, setReady] = useState(true);
+  useEffect(() => {
+    const t = setInterval(() => setReady(audioReady()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const update = (patch: Partial<SoundSettings>) => {
+    unlockAudio();
+    resumeMusic();
+    const next = { ...sound, ...patch };
+    setSound(next);
+    setLocal(next);
+  };
+
+  if (!ready && !sound.muted) {
+    return (
+      <button
+        className="btn anim-pop"
+        onClick={() => {
+          unlockAudio();
+          resumeMusic();
+          setReady(true);
+        }}
+      >
+        🎵 Tap for music &amp; sound
+      </button>
+    );
+  }
+  return (
+    <div className="relative">
+      <button
+        className="btn btn-ghost min-h-0 px-3 py-2"
+        aria-expanded={open}
+        aria-label="Sound settings"
+        onClick={() => setOpen(!open)}
+      >
+        {sound.muted ? "🔇" : "🔊"}
+      </button>
+      {open && (
+        <div className="anim-rise panel absolute top-full right-0 z-50 mt-2 flex w-72 flex-col gap-4 p-5 shadow-2xl">
+          <label className="flex flex-col gap-2">
+            <span className="flex justify-between font-semibold">
+              🎵 Music <span className="text-muted">{Math.round(sound.music * 100)}%</span>
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={sound.music}
+              className="accent-[var(--accent)]"
+              onChange={(e) => update({ music: Number(e.target.value) })}
+            />
+          </label>
+          <label className="flex flex-col gap-2">
+            <span className="flex justify-between font-semibold">
+              🔔 Effects <span className="text-muted">{Math.round(sound.sfx * 100)}%</span>
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={sound.sfx}
+              className="accent-[var(--accent)]"
+              onChange={(e) => {
+                update({ sfx: Number(e.target.value) });
+                sfx.pop();
+              }}
+            />
+          </label>
+          <button className="btn" onClick={() => update({ muted: !sound.muted })}>
+            {sound.muted ? "🔊 Unmute everything" : "🔇 Mute everything"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function useSoundCues(view: RoomView | null, seconds: number | null) {
   const lastPhase = useRef<string | null>(null);
   const lastSecond = useRef<number | null>(null);
   const lastPlayers = useRef(0);
+  const lastVoted = useRef(0);
+  const lastKeepResolved = useRef(false);
+
+  const phase = view?.phase;
+  const paused = view ? view.pausedRemainingMs !== null : false;
+  useEffect(() => {
+    if (phase) setMood(moodForPhase(phase));
+  }, [phase]);
+  useEffect(() => setPaused(paused), [paused]);
+  useEffect(() => {
+    setUrgent(phase === "discussion" && seconds !== null && seconds <= 15 && !paused);
+  }, [phase, seconds, paused]);
+
   useEffect(() => {
     if (!view) return;
-    const key = `${view.phase}:${view.phaseId}`;
+    const key = `${view.phase}:${view.round?.card.id ?? ""}`;
     if (lastPhase.current && lastPhase.current !== key) {
-      if (view.phase === "opening_vote" || view.phase === "split") sfx.reveal();
+      if (view.phase === "opening_vote") {
+        sfx.card();
+        duck(1.2);
+      }
+      if (view.phase === "split") {
+        sfx.reveal();
+        duck();
+      }
       if (view.phase === "result") {
         const r = view.round?.result;
+        duck(1.2);
         if (r && r.movedToA + r.movedToB > 0) sfx.sting();
-        else sfx.reveal();
+        else sfx.thud();
       }
-      if (view.phase === "keep" && view.round?.keep?.resolved && view.round.keep.kept) sfx.sting();
+      if (view.phase === "recap") {
+        sfx.fanfare();
+        duck(1.5);
+      }
     }
     lastPhase.current = key;
+
+    const resolved = Boolean(view.round?.keep?.resolved);
+    if (view.phase === "keep" && resolved && !lastKeepResolved.current) {
+      if (view.round?.keep?.kept) sfx.sting();
+      else sfx.thud();
+      duck();
+    }
+    lastKeepResolved.current = resolved;
+
     if (view.players.length > lastPlayers.current && lastPlayers.current > 0) sfx.join();
     lastPlayers.current = view.players.length;
+
+    const voted = view.round?.voted ?? 0;
+    if ((view.phase === "opening_vote" || view.phase === "final_vote") && voted > lastVoted.current) sfx.pop();
+    lastVoted.current = voted;
   }, [view]);
+
   useEffect(() => {
     if (seconds === null || seconds === lastSecond.current) return;
     lastSecond.current = seconds;
     if (!view || view.pausedRemainingMs !== null) return;
     if (!["opening_vote", "discussion", "final_vote"].includes(view.phase)) return;
     if (seconds > 0 && seconds <= 5) sfx.urgent();
-    else if (view.phase === "discussion" && seconds === 10) sfx.tick();
+    else if (view.phase === "discussion" && seconds <= 10 && seconds > 5) sfx.tick();
   }, [seconds, view]);
 }
 
@@ -196,8 +327,10 @@ function Phase({ view, joinUrl, seconds, paused }: { view: RoomView; joinUrl: st
       const host = view.players.find((p) => p.isHost);
       return (
         <Middle>
-          <div className="anim-float text-8xl">🧐</div>
-          <h1 className="mt-6 font-display text-6xl font-extrabold">{host?.name ?? "The host"} is reviewing the cards</h1>
+          <div className="anim-bob text-8xl">🧐</div>
+          <h1 className="mt-6 font-display text-6xl font-extrabold">
+            <span className="waiting-dots">{host?.name ?? "The host"} is reviewing the cards</span>
+          </h1>
           <p className="mt-4 text-2xl text-muted">
             {view.reviewCount} card{view.reviewCount === 1 ? "" : "s"} submitted. Authors stay secret until the end.
           </p>
@@ -214,9 +347,9 @@ function Phase({ view, joinUrl, seconds, paused }: { view: RoomView; joinUrl: st
     const final = view.phase === "final_vote";
     return (
       <div className="grid min-h-0 flex-1 grid-cols-[1fr_auto] items-center gap-12">
-        <div className="anim-pop" key={round.card.id}>
+        <div>
           {round.number === 1 && !final && <ComfortNote />}
-          <CardFace card={round.card} />
+          <CardFace card={round.card} animate={!final} delay={INTRO_MS} />
         </div>
         <aside className="flex flex-col items-center gap-6 text-center">
           <h2 className="font-display text-4xl font-extrabold">{final ? "Final vote!" : "Vote in secret"}</h2>
@@ -224,8 +357,11 @@ function Phase({ view, joinUrl, seconds, paused }: { view: RoomView; joinUrl: st
             {final ? "Stay put or switch sides. It's on your phone." : "Pick a side on your phone."}
           </p>
           <TimerRing seconds={seconds} total={final ? t.final : t.opening} paused={paused} />
-          <p className="text-3xl font-bold tabular-nums">
-            {round.voted} / {round.voters} locked in
+          <p className="text-3xl font-bold">
+            <span key={round.voted} className="anim-bump inline-block text-good">
+              {round.voted}
+            </span>{" "}
+            / {round.voters} locked in
           </p>
         </aside>
       </div>
@@ -247,11 +383,15 @@ function Phase({ view, joinUrl, seconds, paused }: { view: RoomView; joinUrl: st
       <Middle>
         <div className="w-full max-w-6xl">
           <CardFace card={round.card} />
-          <h1 className="anim-pop mt-12 font-display text-7xl font-extrabold">{headline}</h1>
+          <h1 className="anim-stamp mt-12 font-display text-7xl font-extrabold" style={{ animationDelay: "900ms" }}>
+            {headline}
+          </h1>
           <div className="mt-10">
-            <SplitBar a={s.a} b={s.b} labels={labels} big />
+            <SplitBar a={s.a} b={s.b} labels={labels} big delay={350} />
           </div>
-          <p className="mt-8 text-2xl text-muted">Debate starts in {Math.max(0, seconds)}…</p>
+          <p className="mt-8 text-2xl text-muted">
+            Debate starts in <span className="font-bold text-ink tabular-nums">{Math.max(0, seconds)}</span>…
+          </p>
         </div>
       </Middle>
     );
@@ -264,11 +404,11 @@ function Phase({ view, joinUrl, seconds, paused }: { view: RoomView; joinUrl: st
         <div>
           <CardFace card={round.card} />
           <div className="mt-8">
-            <SplitBar a={s.a} b={s.b} labels={labels} big />
+            <SplitBar a={s.a} b={s.b} labels={labels} big from={s} />
           </div>
         </div>
         <aside className="flex flex-col items-center gap-6 text-center">
-          <h2 className="font-display text-5xl font-extrabold">Make your case!</h2>
+          <h2 className="anim-stamp font-display text-5xl font-extrabold">{seconds <= 10 && !paused ? "Final arguments!" : "Make your case!"}</h2>
           <TimerRing seconds={seconds} total={t.discussion} paused={paused} size={300} />
           <p className="max-w-xs text-xl text-muted">
             {paused ? "The host paused the clock." : "Talk it out. Final vote when the clock hits zero."}
@@ -289,7 +429,7 @@ function Middle({ children }: { children: React.ReactNode }) {
 
 function ComfortNote() {
   return (
-    <p className="mb-6 rounded-2xl bg-white/5 px-6 py-4 text-xl text-muted">
+    <p className="anim-rise mb-6 rounded-2xl bg-white/5 px-6 py-4 text-xl text-muted">
       💬 Friendly reminder: you can always change your vote, you never have to explain a personal reason, and anyone can
       quietly request a skip.
     </p>
@@ -308,7 +448,9 @@ function Lobby({ view, joinUrl }: { view: RoomView; joinUrl: string }) {
   return (
     <div className="grid flex-1 grid-cols-[auto_1fr] items-center gap-16">
       <div className="flex flex-col items-center gap-5 text-center">
-        <QR value={joinUrl} size={340} />
+        <div className="rounded-3xl p-2 shadow-[0_0_80px_-10px_var(--accent)]">
+          <QR value={joinUrl} size={340} />
+        </div>
         <p className="text-2xl font-bold">Scan to join</p>
         <p className="text-xl text-muted">
           or go to <span className="font-semibold text-ink">{joinUrl.replace(/^https?:\/\//, "").replace(/\/play\/.*/, "")}</span>
@@ -321,15 +463,24 @@ function Lobby({ view, joinUrl }: { view: RoomView; joinUrl: string }) {
       </div>
       <div className="flex min-h-0 flex-col gap-6">
         <h1 className="font-display text-6xl font-extrabold">
-          {view.players.length === 0 ? "Waiting for players…" : `${view.players.length} in the room`}
+          {view.players.length === 0 ? (
+            <span className="waiting-dots">Waiting for players</span>
+          ) : (
+            <>
+              <span key={view.players.length} className="anim-bump inline-block text-accent">
+                {view.players.length}
+              </span>{" "}
+              in the room
+            </>
+          )}
         </h1>
         {view.players.length === 0 ? (
           <p className="text-2xl text-muted">The first person to join becomes the host and runs the game from their phone.</p>
         ) : (
           <div className="grid grid-cols-2 gap-4 xl:grid-cols-3">
-            {view.players.map((p) => (
+            {view.players.map((p, i) => (
               <div key={p.id} className="anim-pop panel flex items-center gap-4 p-4">
-                <Avatar player={p} size={64} dim={!p.connected} />
+                <Avatar player={p} size={64} dim={!p.connected} className="anim-bob" style={{ animationDelay: `${(i % 5) * -0.6}s` }} />
                 <div className="min-w-0">
                   <div className="truncate text-2xl font-bold">{p.name}</div>
                   {p.isHost && <div className="text-lg text-side-a">👑 Host</div>}
@@ -360,21 +511,31 @@ function Submitting({ view }: { view: RoomView }) {
   const format = view.settings.crowd.format;
   return (
     <Middle>
-      <div className="anim-float text-8xl">✍️</div>
+      <div className="anim-bob text-8xl">✍️</div>
       <h1 className="mt-6 font-display text-6xl font-extrabold">Write your cards</h1>
       <p className="mt-4 text-2xl text-muted">
         {p.perPlayer} {format === "versus" ? "matchup" : format === "position" ? "statement" : "card"}
         {p.perPlayer > 1 ? "s" : ""} each{topic ? ` about “${topic}”` : ""}. They play anonymously.
       </p>
       <div className="mt-10 flex flex-wrap justify-center gap-6">
-        {view.players.map((pl) => (
+        {view.players.map((pl, i) => (
           <div key={pl.id} className="flex flex-col items-center gap-2">
-            <Avatar player={pl} size={80} dim={!pl.done} badge={pl.done ? <Check /> : null} />
+            <Avatar
+              player={pl}
+              size={80}
+              dim={!pl.done}
+              badge={pl.done ? <Check /> : null}
+              className={pl.done ? "" : "anim-bob"}
+              style={{ animationDelay: `${i * -0.5}s` }}
+            />
             <span className="text-lg font-semibold">{pl.name}</span>
           </div>
         ))}
       </div>
-      <p className="mt-8 text-3xl font-bold">
+      <div className="mt-8 h-3 w-full max-w-xl overflow-hidden rounded-full bg-black/40">
+        <div className="h-full rounded-full bg-good transition-[width] duration-700" style={{ width: `${(p.done / Math.max(1, p.total)) * 100}%` }} />
+      </div>
+      <p className="mt-4 text-3xl font-bold">
         {p.done} of {p.total} finished
       </p>
     </Middle>
@@ -383,7 +544,7 @@ function Submitting({ view }: { view: RoomView }) {
 
 function Check() {
   return (
-    <span className="flex h-7 w-7 items-center justify-center rounded-full bg-good text-sm font-black text-black" aria-label="done">
+    <span className="anim-pop flex h-7 w-7 items-center justify-center rounded-full bg-good text-sm font-black text-black" aria-label="done">
       ✓
     </span>
   );
@@ -399,47 +560,64 @@ function Result({ view }: { view: RoomView }) {
   else if (r.movedToA && r.movedToB) headline = `Split exchange! ${moved} minds changed`;
   else headline = `${moved} mind${moved > 1 ? "s" : ""} changed to ${labels[r.movedToA ? "A" : "B"]}!`;
   const byId = Object.fromEntries(view.players.map((p) => [p.id, p]));
-  const sorted = [...view.players].filter((p) => !p.spectator).sort((a, b) => b.score - a.score);
+  const gains = Object.fromEntries(round.awards.map((a) => [a.id, a.persuasion + a.openness]));
+
+  // Show the opening split first, then morph into the final split.
+  const [after, setAfter] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setAfter(true), 1300);
+    return () => clearTimeout(t);
+  }, []);
+
   return (
     <div className="grid min-h-0 flex-1 grid-cols-[1fr_380px] gap-10">
-      {moved > 0 && <Confetti />}
+      {moved > 0 && after && <Confetti />}
       <div className="flex min-h-0 flex-col justify-center gap-6">
-        <h1 className="anim-pop font-display text-[min(4.5vw,7vh)] leading-none font-extrabold">{headline}</h1>
-        {round.card.author && <p className="text-2xl text-muted">Card written by {round.card.author}</p>}
+        <h1 className="anim-stamp font-display text-[min(4.5vw,7vh)] leading-none font-extrabold">{headline}</h1>
+        {round.card.author && <p className="anim-rise text-2xl text-muted">Card written by {round.card.author}</p>}
         <div className="panel flex flex-col gap-4 p-6">
-          <div>
-            <div className="mb-2 text-lg font-semibold uppercase tracking-wider text-muted">Before</div>
-            <SplitBar a={r.openingA} b={r.openingB} labels={labels} big />
+          <div className="flex items-center gap-3 text-lg font-semibold uppercase tracking-wider">
+            <span className={after ? "text-muted" : "text-ink"}>Before</span>
+            <span className="text-muted">→</span>
+            <span className={after ? "text-ink" : "text-muted"}>After</span>
           </div>
-          <div>
-            <div className="mb-2 text-lg font-semibold uppercase tracking-wider text-muted">After</div>
-            <SplitBar a={r.finalA} b={r.finalB} labels={labels} big />
-          </div>
-          {moved > 0 && (
+          <SplitBar
+            a={after ? r.finalA : r.openingA}
+            b={after ? r.finalB : r.openingB}
+            from={{ a: r.openingA, b: r.openingB }}
+            labels={labels}
+            big
+            delay={0}
+          />
+          {moved > 0 && after && (
             <div className="flex gap-8 text-2xl font-bold">
               {r.movedToA > 0 && (
-                <span className="text-side-a">
+                <span className="anim-pop text-side-a">
                   <SideMark side="A" /> +{r.movedToA} to {labels.A}
                 </span>
               )}
               {r.movedToB > 0 && (
-                <span className="text-side-b">
+                <span className="anim-pop text-side-b" style={{ animationDelay: "150ms" }}>
                   <SideMark side="B" /> +{r.movedToB} to {labels.B}
                 </span>
               )}
             </div>
           )}
         </div>
-        {round.awards.length > 0 && (
+        {after && round.awards.length > 0 && (
           <div className="flex flex-wrap gap-3">
-            {round.awards.map((a) =>
+            {round.awards.map((a, i) =>
               byId[a.id] ? (
-                <div key={a.id} className="anim-rise flex items-center gap-3 rounded-2xl bg-white/5 px-3 py-2">
+                <div
+                  key={a.id}
+                  className="anim-pop flex items-center gap-3 rounded-2xl bg-white/5 px-3 py-2"
+                  style={{ animationDelay: `${300 + i * 120}ms` }}
+                >
                   <Avatar player={byId[a.id]} size={36} />
                   <div>
                     <div className="font-bold">{byId[a.id].name}</div>
                     <div className="text-muted">
-                      {a.persuasion > 0 && `+${a.persuasion} persuasion`}
+                      {a.persuasion > 0 && `+${a.persuasion} persuasion 🗣️`}
                       {a.openness > 0 && "+1 open mind 🧠"}
                     </div>
                   </div>
@@ -449,23 +627,42 @@ function Result({ view }: { view: RoomView }) {
           </div>
         )}
       </div>
-      <Scoreboard players={sorted} />
+      <Scoreboard players={view.players.filter((p) => !p.spectator)} gains={gains} revealed={after} />
     </div>
   );
 }
 
-function Scoreboard({ players }: { players: RoomView["players"] }) {
+/** Starts in the pre-round order, then glides into the new standings. */
+function Scoreboard({
+  players,
+  gains,
+  revealed,
+}: {
+  players: RoomView["players"];
+  gains: Record<string, number>;
+  revealed: boolean;
+}) {
+  const ref = useFlip<HTMLDivElement>();
+  const before = (p: RoomView["players"][number]) => p.score - (gains[p.id] ?? 0);
+  const sorted = [...players].sort((a, b) => (revealed ? b.score - a.score : before(b) - before(a)));
   return (
     <aside className="panel flex min-h-0 flex-col gap-3 overflow-hidden p-6">
       <h2 className="font-display text-3xl font-extrabold">Scores</h2>
-      {players.map((p, i) => (
-        <div key={p.id} className="flex items-center gap-3">
-          <span className="w-6 text-xl font-bold text-muted">{i + 1}</span>
-          <Avatar player={p} size={40} />
-          <span className="flex-1 truncate text-xl font-semibold">{p.name}</span>
-          <span className="font-display text-3xl font-extrabold tabular-nums">{p.score}</span>
-        </div>
-      ))}
+      <div ref={ref} className="flex flex-col gap-3">
+        {sorted.map((p, i) => (
+          <div key={p.id} data-flip={p.id} className="relative flex items-center gap-3">
+            <span className="w-6 text-xl font-bold text-muted">{i + 1}</span>
+            <Avatar player={p} size={40} />
+            <span className="flex-1 truncate text-xl font-semibold">{p.name}</span>
+            {revealed && gains[p.id] ? (
+              <span className="anim-float-up absolute right-12 font-bold text-good">+{gains[p.id]}</span>
+            ) : null}
+            <span className="font-display text-3xl font-extrabold">
+              <AnimatedNumber value={revealed ? p.score : before(p)} from={before(p)} delay={200} />
+            </span>
+          </div>
+        ))}
+      </div>
     </aside>
   );
 }
@@ -476,25 +673,34 @@ function Keep({ view, seconds }: { view: RoomView; seconds: number }) {
   return (
     <Middle>
       {k.resolved && k.kept && <Confetti />}
-      <div className="w-full max-w-5xl">
-        <CardFace card={round.card} />
+      <div className="relative w-full max-w-5xl">
+        <div className={k.resolved && !k.kept ? "anim-drop" : ""}>
+          <CardFace card={round.card} />
+        </div>
+        {k.resolved && k.kept && (
+          <div className="anim-stamp absolute -top-6 -right-6 rotate-6 rounded-2xl border-4 border-good bg-bg px-6 py-2 font-display text-4xl font-extrabold text-good shadow-2xl">
+            KEPT 💎
+          </div>
+        )}
         {!k.resolved ? (
           <>
             <h1 className="mt-10 font-display text-6xl font-extrabold">Keep this card for your house deck?</h1>
             <p className="mt-4 text-2xl text-muted">
-              {k.hostDecides
-                ? "The host decides this one."
-                : `${k.voted} of ${k.eligible} voted · ${Math.max(0, seconds)}s left of ${KEEP_MS / 1000}`}
+              {k.hostDecides ? (
+                <span className="waiting-dots">The host decides this one</span>
+              ) : (
+                `${k.voted} of ${k.eligible} voted · ${Math.max(0, seconds)}s left of ${KEEP_MS / 1000}`
+              )}
             </p>
           </>
         ) : k.kept ? (
-          <h1 className="anim-pop mt-10 font-display text-7xl font-extrabold text-good">Kept! Added to the house deck 🎉</h1>
+          <h1 className="anim-stamp mt-10 font-display text-7xl font-extrabold text-good">Added to the house deck 🎉</h1>
         ) : (
-          <h1 className="anim-pop mt-10 font-display text-6xl font-extrabold text-muted">Passed. Into the shredder it goes.</h1>
+          <h1 className="anim-shake mt-10 font-display text-6xl font-extrabold text-muted">Passed. Into the shredder it goes.</h1>
         )}
         {k.resolved && !k.hostDecides && k.yes + k.no > 0 && (
-          <p className="mt-4 text-2xl text-muted">
-            {Math.round((k.yes / (k.yes + k.no)) * 100)}% voted to keep
+          <p className="anim-rise mt-4 text-2xl text-muted">
+            <AnimatedNumber value={Math.round((k.yes / (k.yes + k.no)) * 100)} from={0} />% voted to keep
           </p>
         )}
       </div>
@@ -505,18 +711,28 @@ function Keep({ view, seconds }: { view: RoomView; seconds: number }) {
 function Recap({ view }: { view: RoomView }) {
   const r = view.recap!;
   const top = r.scores[0];
+  const winners = top && top.score > 0 ? r.scores.filter((p) => p.score === top.score) : [];
+  const names = (list: { name: string }[]) =>
+    list.length === r.scores.length && list.length > 2
+      ? "Everyone"
+      : list.length > 3
+        ? `${list
+            .slice(0, 3)
+            .map((x) => x.name)
+            .join(", ")} +${list.length - 3}`
+        : list.map((x) => x.name).join(" & ");
   const tiles: { icon: string; title: string; body: string }[] = [];
   if (r.mostPersuasive.length)
     tiles.push({
       icon: "🗣️",
       title: "Most persuasive",
-      body: `${r.mostPersuasive.map((x) => x.name).join(" & ")} · ${r.mostPersuasive[0].points} pts`,
+      body: `${names(r.mostPersuasive)} · ${r.mostPersuasive[0].points} pts`,
     });
   if (r.mostOpen.length)
     tiles.push({
       icon: "🧠",
       title: "Most open-minded",
-      body: `${r.mostOpen.map((x) => x.name).join(" & ")} · changed sides ${r.mostOpen[0].points}×`,
+      body: `${names(r.mostOpen)} · changed sides ${r.mostOpen[0].points}×`,
     });
   if (r.biggestSwing)
     tiles.push({ icon: "🌪️", title: "Biggest swing", body: `${cardTitle(r.biggestSwing.card)} · ${r.biggestSwing.moved} moved` });
@@ -525,19 +741,51 @@ function Recap({ view }: { view: RoomView }) {
   if (r.bestKept) tiles.push({ icon: "💎", title: "Room favorite", body: `${cardTitle(r.bestKept.card)} · ${r.bestKept.percent}% keep` });
   if (r.kept.length) tiles.push({ icon: "🗃️", title: "New house cards", body: `${r.kept.length} added to your house deck` });
 
+  const podium = r.scores.slice(0, 3);
+  // Display order: 2nd, 1st, 3rd.
+  const order = [podium[1], podium[0], podium[2]].filter(Boolean);
+  const heights: Record<number, string> = { 0: "h-40", 1: "h-28", 2: "h-20" };
+
   return (
     <div className="grid min-h-0 flex-1 grid-cols-[1fr_400px] gap-10 overflow-hidden">
       <Confetti count={90} />
-      <div className="flex min-h-0 flex-col gap-6 overflow-auto">
-        <h1 className="anim-pop font-display text-7xl font-extrabold">
-          {top && top.score > 0 ? `${top.avatar} ${top.name} wins!` : "That's a wrap!"}
+      <div className="flex min-h-0 flex-col gap-6 overflow-auto [scrollbar-width:none]">
+        <h1 className="anim-stamp font-display text-7xl font-extrabold">
+          {winners.length === 1 ? `${top.name} wins!` : winners.length > 1 ? `It's a ${winners.length}-way tie!` : "That's a wrap!"}
         </h1>
-        <p className="text-2xl text-muted">
-          {r.roundsPlayed} card{r.roundsPlayed === 1 ? "" : "s"} debated. The host can start another game from their phone, no rescanning needed.
-        </p>
-        <div className="grid grid-cols-2 gap-4">
+        {top && top.score > 0 && (
+          <div className="flex items-end justify-center gap-6 pt-2">
+            {order.map((p) => {
+              const place = podium.indexOf(p);
+              return (
+                <div key={p.id} className="flex w-44 flex-col items-center gap-2">
+                  <Avatar
+                    player={p}
+                    size={place === 0 ? 96 : 72}
+                    className="anim-pop"
+                    style={{ animationDelay: `${900 + (2 - place) * 300}ms` }}
+                  />
+                  <span className="anim-rise truncate text-xl font-bold" style={{ animationDelay: `${900 + (2 - place) * 300}ms` }}>
+                    {p.name}
+                  </span>
+                  <div
+                    className={`flex w-full origin-bottom items-start justify-center rounded-t-2xl pt-3 font-display text-4xl font-extrabold ${heights[place]}`}
+                    style={{
+                      background: place === 0 ? "var(--side-a)" : place === 1 ? "var(--side-b)" : "var(--accent)",
+                      color: "var(--bg)",
+                      animation: `podium-rise 700ms ${(2 - place) * 300}ms cubic-bezier(0.2,0.9,0.3,1.1) both`,
+                    }}
+                  >
+                    {place + 1}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        <div className="grid grid-cols-2 gap-4 2xl:grid-cols-3">
           {tiles.map((t, i) => (
-            <div key={t.title} className="anim-rise panel p-5" style={{ animationDelay: `${i * 120}ms` }}>
+            <div key={t.title} className="anim-rise panel p-5" style={{ animationDelay: `${1800 + i * 150}ms` }}>
               <div className="text-4xl">{t.icon}</div>
               <div className="mt-2 text-lg font-semibold uppercase tracking-wider text-muted">{t.title}</div>
               <div className="mt-1 text-2xl font-bold">{t.body}</div>
@@ -545,7 +793,7 @@ function Recap({ view }: { view: RoomView }) {
           ))}
         </div>
         {r.authors.length > 0 && (
-          <div className="panel p-5">
+          <div className="anim-rise panel p-5" style={{ animationDelay: `${1800 + tiles.length * 150}ms` }}>
             <h2 className="mb-3 font-display text-2xl font-bold">Who wrote what</h2>
             <ul className="space-y-2 text-xl">
               {r.authors.map((a) => (
@@ -556,11 +804,15 @@ function Recap({ view }: { view: RoomView }) {
             </ul>
           </div>
         )}
+        <p className="text-xl text-muted">
+          {r.roundsPlayed} card{r.roundsPlayed === 1 ? "" : "s"} debated. The host can start another game from their phone, no rescanning
+          needed.
+        </p>
       </div>
-      <aside className="panel flex min-h-0 flex-col gap-3 overflow-auto p-6">
+      <aside className="panel flex min-h-0 flex-col gap-3 overflow-auto p-6 [scrollbar-width:none]">
         <h2 className="font-display text-3xl font-extrabold">Final scores</h2>
         {r.scores.map((p, i) => (
-          <div key={p.id} className="flex items-center gap-3">
+          <div key={p.id} className="anim-rise flex items-center gap-3" style={{ animationDelay: `${i * 90}ms` }}>
             <span className="w-6 text-xl font-bold text-muted">{i + 1}</span>
             <Avatar player={p} size={44} />
             <div className="min-w-0 flex-1">
@@ -569,7 +821,9 @@ function Recap({ view }: { view: RoomView }) {
                 {p.persuasion} persuasion · {p.openness} open
               </div>
             </div>
-            <span className="font-display text-3xl font-extrabold tabular-nums">{p.score}</span>
+            <span className="font-display text-3xl font-extrabold">
+              <AnimatedNumber value={p.score} from={0} duration={1200} delay={400} />
+            </span>
           </div>
         ))}
       </aside>
@@ -585,16 +839,26 @@ function PlayerStrip({ view }: { view: RoomView }) {
   const showDone = ["submit", "opening_vote", "final_vote", "keep"].includes(view.phase);
   return (
     <footer className="flex items-center justify-center gap-5 border-t border-white/10 bg-black/20 px-10 py-4">
-      {view.players.map((p) => (
-        <div key={p.id} className="flex flex-col items-center gap-1" title={p.name}>
-          <Avatar player={p} size={52} dim={!p.connected || p.spectator} badge={showDone && p.done ? <Check /> : null} />
-          <span className="max-w-24 truncate text-sm font-semibold">
-            {p.isHost && "👑 "}
-            {p.name}
-          </span>
-          {view.phase !== "submit" && <span className="text-xs text-muted tabular-nums">{p.score} pts</span>}
-        </div>
-      ))}
+      {view.players.map((p) => {
+        const done = showDone && p.done;
+        return (
+          <div key={p.id} className="flex flex-col items-center gap-1" title={p.name}>
+            <Avatar
+              key={done ? "done" : "waiting"}
+              player={p}
+              size={52}
+              dim={!p.connected || p.spectator}
+              badge={done ? <Check /> : null}
+              className={done ? "anim-bump" : ""}
+            />
+            <span className="max-w-24 truncate text-sm font-semibold">
+              {p.isHost && "👑 "}
+              {p.name}
+            </span>
+            {view.phase !== "submit" && <span className="text-xs text-muted tabular-nums">{p.score} pts</span>}
+          </div>
+        );
+      })}
     </footer>
   );
 }

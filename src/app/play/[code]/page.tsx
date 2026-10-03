@@ -8,7 +8,7 @@ import type { RoomView } from "@/lib/game/view";
 import { useCountdown, useRoom } from "@/lib/client/useRoom";
 import { seats, useStored, type Seat } from "@/lib/client/storage";
 import { sfx, unlockAudio } from "@/lib/client/sound";
-import { Avatar, CardFace, SideMark, SplitBar, sideLabels } from "@/components/ui";
+import { AnimatedNumber, Avatar, CardFace, SideMark, SplitBar, sideLabels } from "@/components/ui";
 import { JoinForm } from "./JoinForm";
 import { HostLobby } from "./HostLobby";
 import { HostReview, SubmitCards } from "./Crowd";
@@ -99,7 +99,9 @@ function Controller({ code, seat, onLostSeat }: { code: string; seat: Seat; onLo
         </div>
       )}
       <div className="flex flex-1 flex-col gap-6 px-4 pt-4 pb-8" onPointerDown={unlockAudio}>
-        <PlayerScreen view={view} send={send} seconds={countdown?.seconds ?? null} />
+        <div key={`${view.phase}:${view.round?.card.id ?? ""}:${view.gameNumber}`} className="anim-phase flex flex-col gap-6">
+          <PlayerScreen view={view} send={send} seconds={countdown?.seconds ?? null} />
+        </div>
         {view.me.isHost && <HostPanel view={view} send={send} />}
       </div>
       {actionError && (
@@ -128,7 +130,10 @@ function TopBar({ view }: { view: RoomView }) {
         <div className="truncate font-bold">{me.name}</div>
         <div className="text-sm text-muted">
           {me.isHost ? "👑 Host · " : ""}
-          {me.score} pt{me.score === 1 ? "" : "s"}
+          <span key={me.score} className="anim-bump inline-block font-semibold text-ink">
+            <AnimatedNumber value={me.score} />
+          </span>{" "}
+          pt{me.score === 1 ? "" : "s"}
         </div>
       </div>
       {view.round && (
@@ -164,6 +169,7 @@ function PlayerScreen({ view, send, seconds }: { view: RoomView; send: Send; sec
           emoji={me.avatar}
           title="You're in!"
           body={`Waiting for ${host?.name ?? "the host"} to start. Watch the big screen.`}
+          waiting
         >
           <PlayerList view={view} />
         </Status>
@@ -174,7 +180,7 @@ function PlayerScreen({ view, send, seconds }: { view: RoomView; send: Send; sec
       return me.isHost ? (
         <HostReview view={view} send={send} />
       ) : (
-        <Status emoji="🧐" title="Cards are being reviewed" body={`${host?.name ?? "The host"} is checking everyone's cards. Get ready to debate!`} />
+        <Status emoji="🧐" waiting title="Cards are being reviewed" body={`${host?.name ?? "The host"} is checking everyone's cards. Get ready to debate!`} />
       );
     case "recap":
       return <RecapScreen view={view} />;
@@ -207,9 +213,13 @@ function PlayerScreen({ view, send, seconds }: { view: RoomView; send: Send; sec
           )}
           <VoteButtons labels={labels} current={current} onVote={(side) => send({ type: "vote", phaseId: view.phaseId, side })} />
           <p className="text-center text-sm text-muted" aria-live="polite">
-            {current
-              ? `🔒 Locked in. You can still change it${seconds !== null ? ` for ${seconds}s` : ""}.`
-              : `${round.voted}/${round.voters} have voted${seconds !== null ? ` · ${seconds}s` : ""}`}
+            {current ? (
+              <span key={current} className="anim-pop inline-block">
+                🔒 <strong className="text-ink">Locked in.</strong> You can still change it{seconds !== null ? ` for ${seconds}s` : ""}.
+              </span>
+            ) : (
+              `${round.voted}/${round.voters} have voted${seconds !== null ? ` · ${seconds}s` : ""}`
+            )}
           </p>
           {!final && <QuietControls view={view} send={send} />}
         </div>
@@ -251,13 +261,28 @@ function PlayerScreen({ view, send, seconds }: { view: RoomView; send: Send; sec
   return null;
 }
 
-function Status({ emoji, title, body, children }: { emoji: string; title: string; body: string; children?: React.ReactNode }) {
+function Status({
+  emoji,
+  title,
+  body,
+  waiting = false,
+  children,
+}: {
+  emoji: string;
+  title: string;
+  body: string;
+  /** Adds animated "…" to the title for waiting states. */
+  waiting?: boolean;
+  children?: React.ReactNode;
+}) {
   return (
-    <div className="anim-rise flex flex-col items-center gap-3 py-6 text-center">
-      <div className="text-6xl" aria-hidden>
-        {emoji}
+    <div className="flex flex-col items-center gap-3 py-6 text-center">
+      <div className="anim-pop" aria-hidden>
+        <div className="anim-bob text-6xl">{emoji}</div>
       </div>
-      <h1 className="font-display text-3xl font-extrabold">{title}</h1>
+      <h1 className="font-display text-3xl font-extrabold">
+        <span className={waiting ? "waiting-dots" : ""}>{title}</span>
+      </h1>
       <p className="text-lg text-muted">{body}</p>
       {children && <div className="mt-2 flex w-full flex-col gap-4">{children}</div>}
     </div>
@@ -306,22 +331,27 @@ function VoteButtons({
         const ink = side === "A" ? "var(--side-a-ink)" : "var(--side-b-ink)";
         return (
           <button
-            key={side}
+            key={`${side}:${chosen}`}
             onClick={() => choose(side)}
             aria-pressed={chosen}
-            className="flex min-h-24 items-center gap-4 rounded-3xl border-4 px-5 text-left text-2xl font-extrabold transition-transform active:scale-[0.98]"
+            className={`flex min-h-24 items-center gap-4 rounded-3xl border-4 px-5 text-left text-2xl font-extrabold transition-[transform,background-color,color,opacity] duration-200 active:scale-[0.97] ${chosen ? "anim-bump shadow-[0_10px_40px_-10px_var(--glow)]" : ""}`}
             style={{
               background: chosen ? bg : "transparent",
               color: chosen ? ink : bg,
               borderColor: bg,
-              opacity: shown && !chosen ? 0.55 : 1,
+              opacity: shown && !chosen ? 0.5 : 1,
+              ["--glow" as string]: bg,
             }}
           >
             <span className="text-3xl" aria-hidden>
               {side === "A" ? "▲" : "●"}
             </span>
             <span className="flex-1 font-display leading-tight">{labels[side]}</span>
-            {chosen && <span aria-label="selected">✓</span>}
+            {chosen && (
+              <span className="anim-stamp" aria-label="selected">
+                ✓
+              </span>
+            )}
           </button>
         );
       })}
@@ -358,17 +388,32 @@ function ResultScreen({ view }: { view: RoomView }) {
   const me = view.me!;
   const mine = round.awards.find((a) => a.id === me.id);
   const labels = sideLabels(round.card);
+  // Hold the personal result for a beat so it lands with the big-screen reveal.
+  const [revealed, setRevealed] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setRevealed(true);
+      if (mine && navigator.vibrate) navigator.vibrate([30, 60, 30]);
+    }, 1400);
+    return () => clearTimeout(t);
+  }, [mine]);
+
+  if (!revealed) return <Status emoji="🥁" title="The results are in" body="Look up at the big screen!" waiting />;
+
   let title = "No points this round";
   let body = "Nobody joined your side this time.";
   let emoji = "🤷";
+  let gained = 0;
   if (mine?.openness) {
-    title = "+1 for an open mind 🧠";
+    title = "Open mind!";
     body = "You changed sides. That takes guts.";
     emoji = "🧠";
+    gained = mine.openness;
   } else if (mine?.persuasion) {
-    title = `+${mine.persuasion} persuasion!`;
+    title = "Persuasion points!";
     body = `Your side won over ${mine.persuasion} ${mine.persuasion === 1 ? "person" : "people"}.`;
     emoji = "🎉";
+    gained = mine.persuasion;
   } else if (me.spectator) {
     title = "Ready for the next card";
     body = "You'll be voting from here on.";
@@ -379,12 +424,21 @@ function ResultScreen({ view }: { view: RoomView }) {
   }
   return (
     <Status emoji={emoji} title={title} body={body}>
+      {gained > 0 && (
+        <div className="anim-stamp font-display text-7xl font-extrabold text-good" style={{ animationDelay: "150ms" }}>
+          +{gained}
+        </div>
+      )}
       <div className="panel flex flex-col gap-3 p-4 text-left">
         <div className="text-sm font-semibold uppercase tracking-wider text-muted">Before → after</div>
-        <SplitBar a={r.openingA} b={r.openingB} labels={labels} />
-        <SplitBar a={r.finalA} b={r.finalB} labels={labels} />
+        <SplitBar a={r.finalA} b={r.finalB} from={{ a: r.openingA, b: r.openingB }} labels={labels} delay={400} />
       </div>
-      <p className="text-muted">Total score: {me.score}</p>
+      <p className="text-muted">
+        Total score:{" "}
+        <strong className="text-ink">
+          <AnimatedNumber value={me.score} from={me.score - gained} delay={500} />
+        </strong>
+      </p>
     </Status>
   );
 }
@@ -400,7 +454,7 @@ function KeepScreen({ view, send }: { view: RoomView; send: Send }) {
     );
   }
   if (me.isAuthor) {
-    return <Status emoji="🤫" title="This one's yours!" body="Keep a straight face. The room is deciding whether to keep it." />;
+    return <Status emoji="🤫" waiting title="This one's yours!" body="Keep a straight face. The room is deciding whether to keep it." />;
   }
   if (k.hostDecides) {
     return <Status emoji="⚖️" title="Host's call" body="The host decides whether this card joins the house deck." />;
@@ -416,8 +470,8 @@ function KeepScreen({ view, send }: { view: RoomView; send: Send }) {
           { keep: false, label: "👋 Pass" },
         ].map((o) => (
           <button
-            key={String(o.keep)}
-            className="btn min-h-20 text-xl"
+            key={`${o.keep}:${me.keepVote === o.keep}`}
+            className={`btn min-h-20 text-xl ${me.keepVote === o.keep ? "anim-bump" : ""}`}
             aria-pressed={me.keepVote === o.keep}
             style={me.keepVote === o.keep ? { background: "var(--accent)", color: "#23001a", borderColor: "var(--accent)" } : undefined}
             onClick={() => {
@@ -439,17 +493,29 @@ function KeepScreen({ view, send }: { view: RoomView; send: Send }) {
 function RecapScreen({ view }: { view: RoomView }) {
   const r = view.recap!;
   const me = view.me!;
-  const rank = r.scores.findIndex((s) => s.id === me.id) + 1;
   const mine = r.scores.find((s) => s.id === me.id);
+  const score = mine?.score ?? 0;
+  // Ties share a rank.
+  const rank = 1 + r.scores.filter((s) => s.score > score).length;
+  const tied = r.scores.filter((s) => s.score === score).length > 1;
+  const won = rank === 1 && score > 0;
   return (
     <Status
-      emoji={rank === 1 && (mine?.score ?? 0) > 0 ? "🏆" : "🎬"}
-      title={rank === 1 && (mine?.score ?? 0) > 0 ? "You won!" : `You finished #${rank}`}
-      body={`${mine?.score ?? 0} points · ${mine?.persuasion ?? 0} persuasion · ${mine?.openness ?? 0} open-minded`}
+      emoji={won ? (tied ? "🤝" : "🏆") : "🎬"}
+      title={won ? (tied ? "You tied for first!" : "You won!") : `You finished ${tied ? "tied for " : ""}#${rank}`}
+      body={`${score} points · ${mine?.persuasion ?? 0} persuasion · ${mine?.openness ?? 0} open-minded`}
     >
+      {won && !tied && <Buzz />}
       <p className="text-muted">Check the big screen for highlights.</p>
     </Status>
   );
+}
+
+function Buzz() {
+  useEffect(() => {
+    navigator.vibrate?.([40, 80, 40, 80, 120]);
+  }, []);
+  return null;
 }
 
 // ---------------------------------------------------------------------------

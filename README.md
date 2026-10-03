@@ -51,6 +51,15 @@ pnpm test                               # engine unit tests (scoring, privacy, s
 | House decks | Keyed by a secret on the device that hosts the shared display. It can be shared to a phone with the "Manage on phone" QR at `/deck`. |
 | Abuse limits | 10 rooms per IP per hour, 12 players per room, 1–3 cards per player, and length caps on all text. |
 
+### Music and sound
+
+All audio is original and synthesized live in the browser (`src/lib/client/music.ts`
+and `sound.ts`). There are no audio files and no licensing to worry about. Each
+phase has its own mood (lobby groove, voting suspense, a driving debate track that
+picks up in the last 15 seconds, bright reveals, and a celebratory finale). The TV's
+🔊 menu has separate music and effects volumes. Browsers need one tap on the TV
+before audio can play.
+
 ### Editing content
 
 Built-in decks live in `src/content/decks/*.json`. A card with `sideA`/`sideB` is a

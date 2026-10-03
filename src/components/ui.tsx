@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { DECKS } from "@/content";
 import type { PublicCard, PublicPlayer } from "@/lib/game/view";
@@ -22,6 +22,71 @@ export function sideLabels(card: Pick<PublicCard, "format" | "sideA" | "sideB">)
     : { A: "Agree", B: "Disagree" };
 }
 
+export function prefersReducedMotion() {
+  return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/** Counts from the previous value (or `from`) to `value`. Writes to the DOM directly. */
+export function AnimatedNumber({ value, from, duration = 700, delay = 0 }: { value: number; from?: number; duration?: number; delay?: number }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const prev = useRef(from ?? value);
+  // React renders only the first value; later changes are written by the effect,
+  // so React never fights the animation over the text node.
+  const [initial] = useState(from ?? value);
+  useEffect(() => {
+    const start = prev.current;
+    prev.current = value;
+    const el = ref.current;
+    if (!el) return;
+    if (start === value || prefersReducedMotion()) {
+      el.textContent = String(value);
+      return;
+    }
+    let raf = 0;
+    let t0 = 0;
+    const tick = (now: number) => {
+      t0 ||= now;
+      const k = Math.min(1, Math.max(0, (now - t0 - delay) / duration));
+      const eased = 1 - Math.pow(1 - k, 3);
+      el.textContent = String(Math.round(start + (value - start) * eased));
+      if (k < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [value, duration, delay]);
+  return (
+    <span ref={ref} className="tabular-nums">
+      {initial}
+    </span>
+  );
+}
+
+/**
+ * FLIP list animation: children marked with data-flip="id" glide to their new
+ * positions when the list reorders.
+ */
+export function useFlip<T extends HTMLElement>() {
+  const container = useRef<T>(null);
+  const positions = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    const el = container.current;
+    if (!el) return;
+    el.querySelectorAll<HTMLElement>("[data-flip]").forEach((item) => {
+      const id = item.dataset.flip!;
+      const top = item.getBoundingClientRect().top;
+      const before = positions.current.get(id);
+      if (before !== undefined && Math.abs(before - top) > 1 && !prefersReducedMotion()) {
+        item.animate([{ transform: `translateY(${before - top}px)` }, { transform: "none" }], {
+          duration: 650,
+          easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+        });
+      }
+      positions.current.set(id, top);
+    });
+  });
+  return container;
+}
+
 /** Shape + color, so sides never rely on color alone. */
 export function SideMark({ side, className = "" }: { side: Side; className?: string }) {
   return side === "A" ? (
@@ -40,13 +105,27 @@ export function HeatBadge({ heat }: { heat: 1 | 2 | 3 }) {
   );
 }
 
-export function CardFace({ card, size = "tv" }: { card: PublicCard; size?: "tv" | "phone" }) {
+export function CardFace({
+  card,
+  size = "tv",
+  animate = false,
+  delay = 0,
+  className = "",
+}: {
+  card: PublicCard;
+  size?: "tv" | "phone";
+  /** Play the deal-in animation (use with a `key` so it replays per card). */
+  animate?: boolean;
+  delay?: number;
+  className?: string;
+}) {
   const deck = deckInfo(card.source === "custom" ? "custom" : card.source === "house" ? "house" : card.deck);
   const tv = size === "tv";
+  const d = (ms: number) => (animate ? { animationDelay: `${delay + ms}ms` } : undefined);
   return (
     <div
-      className={`panel relative overflow-hidden ${tv ? "p-[min(3.5vw,5vh)]" : "p-5"}`}
-      style={{ borderColor: deck.accent, boxShadow: tv ? `0 30px 80px -30px ${deck.accent}88` : undefined }}
+      className={`panel relative overflow-hidden ${tv ? "p-[min(3.5vw,5vh)]" : "p-5"} ${animate ? "anim-card shine" : ""} ${className}`}
+      style={{ borderColor: deck.accent, boxShadow: tv ? `0 30px 80px -30px ${deck.accent}88` : undefined, ...d(0) }}
     >
       <div className={`flex flex-wrap items-center gap-3 ${tv ? "mb-[min(2.5vw,3.5vh)]" : "mb-3"}`}>
         <span
@@ -64,14 +143,22 @@ export function CardFace({ card, size = "tv" }: { card: PublicCard; size?: "tv" 
         </p>
       ) : (
         <div className={`grid grid-cols-[1fr_auto_1fr] items-center ${tv ? "gap-8" : "gap-3"}`}>
-          <p className={`font-display font-extrabold leading-tight text-side-a ${tv ? "text-[min(3.8vw,6.5vh)]" : "text-xl"}`}>
+          <p
+            className={`font-display font-extrabold leading-tight text-side-a ${tv ? "text-[min(3.8vw,6.5vh)]" : "text-xl"} ${animate ? "anim-from-left" : ""}`}
+            style={d(250)}
+          >
             <SideMark side="A" className={tv ? "mr-3 text-4xl" : "mr-1 text-base"} />
             {card.sideA}
           </p>
-          <span className={`font-display font-extrabold text-muted ${tv ? "text-4xl" : "text-lg"}`}>vs</span>
-          <p className={`text-right font-display font-extrabold leading-tight text-side-b ${tv ? "text-[min(3.8vw,6.5vh)]" : "text-xl"}`}>
+          <span className={`font-display font-extrabold text-muted ${tv ? "text-4xl" : "text-lg"} ${animate ? "anim-vs" : ""}`} style={d(550)}>
+            vs
+          </span>
+          <p
+            className={`text-right font-display font-extrabold leading-tight text-side-b ${tv ? "text-[min(3.8vw,6.5vh)]" : "text-xl"} ${animate ? "anim-from-right" : ""}`}
+            style={d(250)}
+          >
+            <SideMark side="B" className={tv ? "mr-3 text-4xl" : "mr-1 text-base"} />
             {card.sideB}
-            <SideMark side="B" className={tv ? "ml-3 text-4xl" : "ml-1 text-base"} />
           </p>
         </div>
       )}
@@ -87,33 +174,45 @@ export function SplitBar({
   b,
   labels,
   big = false,
+  from,
+  delay = 150,
 }: {
   a: number;
   b: number;
   labels: Record<Side, string>;
   big?: boolean;
+  /** Starting values to animate from on mount (defaults to an empty, even bar). */
+  from?: { a: number; b: number };
+  delay?: number;
 }) {
-  const total = a + b;
-  const pa = total ? Math.round((a / total) * 100) : 50;
+  const start = from ?? { a: 0, b: 0 };
+  const [shown, setShown] = useState(start);
+  useEffect(() => {
+    const t = setTimeout(() => setShown({ a, b }), delay);
+    return () => clearTimeout(t);
+  }, [a, b, delay]);
+  const total = shown.a + shown.b;
+  const pa = total ? (shown.a / total) * 100 : 50;
   return (
     <div className="w-full" role="img" aria-label={`${labels.A}: ${a}. ${labels.B}: ${b}.`}>
-      <div className={`flex justify-between font-bold ${big ? "mb-3 text-3xl" : "mb-1 text-base"}`}>
-        <span className="text-side-a">
-          <SideMark side="A" /> {labels.A} · {a}
+      <div className={`flex justify-between gap-4 font-bold ${big ? "mb-3 text-3xl" : "mb-1 text-base"}`}>
+        <span className="truncate text-side-a">
+          <SideMark side="A" /> {labels.A} · <AnimatedNumber value={a} from={start.a} delay={delay} />
         </span>
-        <span className="text-side-b">
-          {b} · {labels.B} <SideMark side="B" />
+        <span className="truncate text-right text-side-b">
+          <AnimatedNumber value={b} from={start.b} delay={delay} /> · {labels.B} <SideMark side="B" />
         </span>
       </div>
-      <div className={`flex w-full overflow-hidden rounded-full bg-black/40 ${big ? "h-10" : "h-4"}`}>
+      <div className={`relative flex w-full overflow-hidden rounded-full bg-black/40 ${big ? "h-10" : "h-4"}`}>
         <div
-          className="h-full bg-side-a transition-[width] duration-700 ease-out"
+          className="h-full bg-side-a transition-[width] duration-[900ms] ease-[cubic-bezier(0.2,0.9,0.25,1.05)]"
           style={{
-            width: `${total ? pa : 50}%`,
+            width: `${pa}%`,
             backgroundImage: "repeating-linear-gradient(45deg, transparent 0 10px, rgba(0,0,0,0.12) 10px 20px)",
           }}
         />
-        <div className="h-full flex-1 bg-side-b transition-[width] duration-700 ease-out" />
+        <div className="h-full flex-1 bg-side-b" />
+        <div className="absolute inset-y-0 w-1 bg-bg/80 transition-[left] duration-[900ms]" style={{ left: `calc(${pa}% - 2px)` }} />
       </div>
     </div>
   );
@@ -172,14 +271,21 @@ export function Avatar({
   size = 56,
   dim = false,
   badge,
+  className = "",
+  style,
 }: {
   player: Pick<PublicPlayer, "avatar" | "color" | "name">;
   size?: number;
   dim?: boolean;
   badge?: React.ReactNode;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
   return (
-    <div className="relative inline-flex shrink-0" style={{ width: size, height: size, opacity: dim ? 0.4 : 1 }}>
+    <div
+      className={`relative inline-flex shrink-0 transition-opacity duration-500 ${className}`}
+      style={{ width: size, height: size, opacity: dim ? 0.4 : 1, ...style }}
+    >
       <div
         className="flex h-full w-full items-center justify-center rounded-full"
         style={{ background: `${player.color}33`, border: `3px solid ${player.color}`, fontSize: size * 0.5 }}
@@ -237,13 +343,25 @@ export function Confetti({ count = 60 }: { count?: number }) {
   );
 }
 
-export function Logo({ className = "" }: { className?: string }) {
+export function Logo({ className = "", animate = false }: { className?: string; animate?: boolean }) {
+  const letters: [string, string][] = [
+    ["S", "text-side-a"],
+    ["w", ""],
+    ["a", "text-accent"],
+    ["y", "text-side-b"],
+  ];
   return (
-    <span className={`font-display font-extrabold tracking-tight ${className}`}>
-      <span className="text-side-a">S</span>
-      <span>w</span>
-      <span className="text-accent">a</span>
-      <span className="text-side-b">y</span>
+    <span className={`font-display font-extrabold tracking-tight ${className}`} aria-label="Sway">
+      {letters.map(([ch, color], i) => (
+        <span
+          key={i}
+          aria-hidden
+          className={`inline-block ${color} ${animate ? "anim-stamp" : ""}`}
+          style={animate ? { animationDelay: `${i * 110}ms` } : undefined}
+        >
+          {ch}
+        </span>
+      ))}
     </span>
   );
 }
