@@ -25,6 +25,9 @@ export interface Settings {
   seconds: number;
   packs: PackId[];
   speed: boolean;
+  autoNext: boolean;
+  revealSeconds: number;
+  readySeconds: number;
 }
 export interface Item {
   prompt: string;
@@ -49,7 +52,7 @@ export interface Bet {
 export interface State {
   id: RoundId;
   settings: Settings;
-  phase: "answer" | "vote" | "bet" | "reveal" | "recap";
+  phase: "ready" | "answer" | "vote" | "bet" | "reveal" | "recap";
   phaseId: number;
   timer: Timer;
   startedAt: number;
@@ -109,7 +112,12 @@ function next(s: State, ctx: GameCtx) {
           truth: label === s.item.answer,
         }))
       : [];
-  phase(s, "answer", s.settings.seconds, ctx);
+  phase(
+    s,
+    s.id === "trivia" ? "ready" : "answer",
+    s.id === "trivia" ? (s.settings.readySeconds ?? 3) : s.settings.seconds,
+    ctx,
+  );
 }
 function close(s: State, ctx: GameCtx) {
   if (s.id === "trivia") return reveal(s, ctx);
@@ -201,11 +209,18 @@ function reveal(s: State, ctx: GameCtx) {
     answer: s.item.answer,
     gains: { ...s.gains },
   });
-  phase(s, "reveal", null, ctx);
+  phase(
+    s,
+    "reveal",
+    s.id === "trivia" && s.settings.autoNext
+      ? (s.settings.revealSeconds ?? 7)
+      : null,
+    ctx,
+  );
 }
 function view(s: State, viewerId: string | null) {
   const revealed = s.phase === "reveal" || s.phase === "recap";
-  const options = s.options.map((o) => ({
+  const options = (s.phase === "ready" ? [] : s.options).map((o) => ({
     id: o.id,
     label: o.label,
     number: o.number,
@@ -227,15 +242,28 @@ function view(s: State, viewerId: string | null) {
           : null;
   const meta: GameMeta = {
     stageKey: `${s.phase}:${s.round}`,
-    mood: revealed ? (s.phase === "recap" ? "recap" : "reveal") : "vote",
+    mood:
+      s.phase === "ready"
+        ? "vote"
+        : revealed
+          ? s.phase === "recap"
+            ? "recap"
+            : "reveal"
+          : "vote",
     cue:
-      s.phase === "answer"
-        ? "card"
-        : s.phase === "reveal"
-          ? "reveal"
-          : s.phase === "recap"
-            ? "fanfare"
-            : null,
+      s.phase === "ready"
+        ? "ready"
+        : s.phase === "answer"
+          ? s.id === "trivia"
+            ? "go"
+            : "card"
+          : s.phase === "reveal"
+            ? "reveal"
+            : s.phase === "recap"
+              ? "fanfare"
+              : s.phase === "bet"
+                ? "chips"
+                : null,
     endsAt: s.timer.endsAt,
     pausedMs: s.timer.pausedMs,
     timerTotal: s.timer.total,
@@ -251,7 +279,7 @@ function view(s: State, viewerId: string | null) {
     phaseId: s.phaseId,
     round: s.round,
     settings: s.settings,
-    prompt: s.item.prompt,
+    prompt: s.phase === "ready" ? "" : s.item.prompt,
     pack: s.item.pack,
     unit: s.item.unit,
     options,
@@ -281,6 +309,9 @@ function makeGame(id: RoundId): GameModule<State, Settings> {
     seconds: id === "bluff" ? 90 : id === "trivia" ? 25 : 35,
     packs: ["general"],
     speed: true,
+    autoNext: true,
+    revealSeconds: 7,
+    readySeconds: 3,
   };
   return {
     id,
@@ -300,6 +331,18 @@ function makeGame(id: RoundId): GameModule<State, Settings> {
         ),
         packs: packs.length ? packs : ["general"],
         speed: typeof p.speed === "boolean" ? p.speed : defaults.speed,
+        autoNext:
+          typeof p.autoNext === "boolean" ? p.autoNext : defaults.autoNext,
+        revealSeconds: pick(
+          Number(p.revealSeconds),
+          [5, 7, 10, 15, 20],
+          defaults.revealSeconds,
+        ),
+        readySeconds: pick(
+          Number(p.readySeconds),
+          [3, 5, 7, 10],
+          defaults.readySeconds,
+        ),
       };
     },
     start(settings, ctx) {
@@ -325,6 +368,7 @@ function makeGame(id: RoundId): GameModule<State, Settings> {
       const s: State = {
         id,
         settings: {
+          ...defaults,
           ...settings,
           rounds: Math.min(settings.rounds, deck.length),
         },
@@ -363,11 +407,18 @@ function makeGame(id: RoundId): GameModule<State, Settings> {
       }
       if (a.type === "advance") {
         host(ctx, actor);
+        if (s.phase === "ready")
+          throw new GameError(
+            "Wait for the countdown so everyone starts together.",
+            409,
+          );
         if (s.phase === "answer") close(s, ctx);
         else if (s.phase === "vote" || s.phase === "bet") reveal(s, ctx);
         else if (s.phase === "reveal") next(s, ctx);
         return;
       }
+      if (timerExpired(s.timer, ctx.now))
+        throw new GameError("Time is up. Wait for the next screen.", 409);
       if (
         actor.kind !== "player" ||
         !s.participants.includes(actor.id) ||
@@ -446,6 +497,20 @@ function makeGame(id: RoundId): GameModule<State, Settings> {
       throw new GameError("That action isn't available right now.", 409);
     },
     maintain(s, ctx) {
+      if (s.phase === "ready") {
+        if (timerExpired(s.timer, ctx.now))
+          phase(s, "answer", s.settings.seconds, ctx);
+        return;
+      }
+      if (s.phase === "reveal") {
+        if (
+          s.id === "trivia" &&
+          s.settings.autoNext &&
+          timerExpired(s.timer, ctx.now)
+        )
+          next(s, ctx);
+        return;
+      }
       if (!["answer", "vote", "bet"].includes(s.phase)) return;
       const done =
         s.phase === "answer"

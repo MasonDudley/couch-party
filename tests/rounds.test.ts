@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { makeRoom, type TestRoom } from "./helpers";
 import type { RoundId, RoundView, State } from "@/games/rounds/module";
 import { QUESTIONS, WORDS, NUMBERS } from "@/games/rounds/content";
-import { PACKS } from "@/games/rounds/packs";
+import { PACKS, QUESTION_COUNTS } from "@/games/rounds/packs";
 const state = (r: TestRoom) => r.state<State>();
 function room(id: RoundId) {
   const r = makeRoom(4, (h) => {
@@ -12,9 +12,13 @@ function room(id: RoundId) {
       seconds: 35,
       packs: ["general"],
       speed: true,
+      autoNext: false,
+      readySeconds: 3,
+      revealSeconds: 7,
     };
   });
   r.act("p0", { type: "startGame" });
+  if (id === "trivia") r.tick(3000);
   return r;
 }
 const act = (r: TestRoom, id: string, a: object) =>
@@ -100,6 +104,7 @@ describe("Trivia Night", () => {
       act(r, "p0", { type: "vote", choice: correct.id });
       advance(r);
       advance(r);
+      if (n < 4) r.tick(3000);
     }
     expect(state(r).phase).toBe("recap");
     expect(r.hub.players[0].trophies).toBe(1);
@@ -124,7 +129,10 @@ describe("Trivia Night", () => {
   it("has a usable original question bank for every pack", () => {
     for (const pack of PACKS) {
       const qs = QUESTIONS.filter((q) => q.pack === pack.id);
-      expect(qs.length).toBeGreaterThanOrEqual(12);
+      expect(qs.length).toBe(QUESTION_COUNTS[pack.id]);
+      expect(qs.length).toBeGreaterThanOrEqual(
+        pack.id === "general" ? 100 : 40,
+      );
       for (const q of qs) {
         expect(new Set(q.options).size).toBe(4);
         expect(q.options[q.correct]).toBeTruthy();
@@ -132,7 +140,10 @@ describe("Trivia Night", () => {
       }
     }
     expect(new Set(QUESTIONS.map((q) => q.prompt)).size).toBe(QUESTIONS.length);
-    expect(WORDS.length).toBeGreaterThanOrEqual(25);
+    expect(WORDS.length).toBeGreaterThanOrEqual(60);
+    expect(NUMBERS.length).toBeGreaterThanOrEqual(60);
+    expect(new Set(WORDS.map((w) => w[0])).size).toBe(WORDS.length);
+    expect(new Set(NUMBERS.map((q) => q.prompt)).size).toBe(NUMBERS.length);
     expect(
       NUMBERS.every((q) => Number.isFinite(q.answer) && q.answer >= 0),
     ).toBe(true);
@@ -173,5 +184,104 @@ describe("Close Call", () => {
       expect(() => act(r, "p0", { type: "answer", text })).toThrow(/number/);
     act(r, "p0", { type: "answer", text: "123.5" });
     expect(JSON.stringify(r.view("p1"))).not.toContain("123.5");
+  });
+});
+
+describe("Trivia countdown and automatic pace", () => {
+  function automatic() {
+    const r = makeRoom(4, (h) => {
+      h.selectedGame = "trivia";
+    });
+    r.act("p0", { type: "startGame" });
+    return r;
+  }
+  it("hides all question content during the first countdown and starts the answer clock afterward", () => {
+    const r = automatic();
+    expect(state(r).phase).toBe("ready");
+    for (const viewer of ["display", "p0", "p1"]) {
+      const v = r.view(viewer).game!.view as RoundView;
+      expect(v.prompt).toBe("");
+      expect(v.options).toEqual([]);
+      expect(v.answer).toBeNull();
+      expect(JSON.stringify(v)).not.toContain(state(r).item.prompt);
+    }
+    expect(() => act(r, "p0", { type: "vote", choice: "0" })).toThrow(
+      /available/,
+    );
+    expect(() => advance(r)).toThrow(/countdown/);
+    r.tick(2999);
+    expect(state(r).phase).toBe("ready");
+    r.tick(1);
+    expect(state(r).phase).toBe("answer");
+    expect(state(r).timer.endsAt).toBe(r.clock.now + 25000);
+    const correct = state(r).options.find((o) => o.truth)!;
+    act(r, "p0", { type: "vote", choice: correct.id });
+    expect(state(r).earned.p0).toBe(200);
+  });
+  it("shows the answer for seven seconds, then counts down before each next question and ends at recap", () => {
+    const r = automatic();
+    for (let round = 1; round <= 5; round++) {
+      r.tick(3000);
+      expect(state(r).phase).toBe("answer");
+      const correct = state(r).options.find((o) => o.truth)!;
+      for (let i = 0; i < 4; i++)
+        act(r, `p${i}`, { type: "vote", choice: correct.id });
+      expect(state(r).phase).toBe("reveal");
+      expect(state(r).round).toBe(round);
+      const scores = { ...state(r).scores };
+      r.tick(6999);
+      expect(state(r).phase).toBe("reveal");
+      r.tick(1);
+      expect(state(r).phase).toBe(round === 5 ? "recap" : "ready");
+      expect(state(r).scores).toEqual(scores);
+    }
+    expect(r.hub.players.every((p) => p.trophies === 1)).toBe(true);
+  });
+  it("rejects answers after the server deadline even before the next polling request", () => {
+    const r = automatic();
+    r.tick(3000);
+    const correct = state(r).options.find((o) => o.truth)!;
+    r.clock.now = state(r).timer.endsAt!;
+    expect(() => act(r, "p0", { type: "vote", choice: correct.id })).toThrow(
+      /Time is up/,
+    );
+    expect(state(r).earned.p0).toBeUndefined();
+    r.tick(0);
+    expect(state(r).phase).toBe("reveal");
+  });
+  it("supports custom timings, paused reveals, stale votes, and manual pace", () => {
+    const r = makeRoom(4, (h) => {
+      h.selectedGame = "trivia";
+    });
+    r.act("p0", {
+      type: "gameSettings",
+      patch: { readySeconds: 5, revealSeconds: 10, seconds: 45 },
+    });
+    r.act("p0", { type: "startGame" });
+    r.tick(5000);
+    const previous = state(r).phaseId;
+    advance(r);
+    expect(state(r).phase).toBe("reveal");
+    act(r, "p0", { type: "pause" });
+    r.tick(60000);
+    expect(state(r).phase).toBe("reveal");
+    act(r, "p0", { type: "resume" });
+    r.tick(10000);
+    expect(state(r).phase).toBe("ready");
+    expect(() =>
+      r.game("p1", { type: "vote", phaseId: previous, choice: "0" }),
+    ).toThrow(/moved/);
+    act(r, "p0", { type: "pause" });
+    r.tick(60000);
+    expect(state(r).phase).toBe("ready");
+    act(r, "p0", { type: "resume" });
+    r.tick(5000);
+    expect(state(r).timer.total).toBe(45000);
+    const manual = room("trivia");
+    advance(manual);
+    manual.tick(60000);
+    expect(state(manual).phase).toBe("reveal");
+    advance(manual);
+    expect(state(manual).phase).toBe("ready");
   });
 });

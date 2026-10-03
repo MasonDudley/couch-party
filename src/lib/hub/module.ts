@@ -16,7 +16,7 @@ export interface GameCtx {
   saveHouse(cards: HouseSaveCard[]): void;
 }
 
-export type Cue = "card" | "reveal" | "sting" | "thud" | "fanfare" | "pop";
+export type Cue = "card" | "reveal" | "sting" | "thud" | "fanfare" | "pop" | "ready" | "go" | "mystery" | "scribble" | "chips" | "herd" | "truth";
 
 /** Presentation hints every game view carries; the hub uses them for music, sound, and the player strip. */
 export interface GameMeta {

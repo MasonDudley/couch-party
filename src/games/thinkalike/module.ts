@@ -174,7 +174,7 @@ function buildView(s: State, viewerId: string | null, ctx: GameCtx) {
       s.phase === "reveal" ? "reveal" : s.phase === "recap" ? "recap" : "vote",
     cue:
       s.phase === "answer"
-        ? "card"
+        ? "herd"
         : s.phase === "reveal"
           ? herd
             ? "sting"

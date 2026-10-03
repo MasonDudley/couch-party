@@ -12,7 +12,8 @@ import { useCountdown, useRoom } from "@/lib/client/useRoom";
 import { displays, lastDisplay, useStored } from "@/lib/client/storage";
 import { rememberTv } from "@/lib/client/device";
 import { audioReady, setSound, sfx, unlockAudio } from "@/lib/client/sound";
-import { duck, resumeMusic, setMood, setPaused, setUrgent } from "@/lib/client/music";
+import { duck, resumeMusic, setMusicScene, setMood, setPaused, setUrgent } from "@/lib/client/music";
+import { musicScene } from "@/lib/client/soundtracks";
 import { Avatar, Logo, QR } from "@/components/ui";
 
 export default function TvPage() {
@@ -349,26 +350,34 @@ function useSoundCues(view: HubView | null, seconds: number | null) {
   const lastSecond = useRef<number | null>(null);
   const lastPlayers = useRef(0);
   const lastDone = useRef(0);
+  const lastSelected = useRef<string | null>(null);
   const meta = view?.game?.view.meta;
 
   const mood = view ? (view.game ? (meta?.mood ?? "lobby") : "lobby") : null;
   const paused = meta?.pausedMs != null;
   const intense = Boolean(meta?.intense);
+  const scene = musicScene(view?.game?.id);
+  const musicSeed = view ? `${view.code}:${view.gameNumber}:${view.game?.id ?? view.selectedGame}` : "";
   useEffect(() => {
+    setMusicScene(scene, musicSeed);
     if (mood) setMood(mood);
-  }, [mood]);
+  }, [mood, scene, musicSeed]);
   useEffect(() => setPaused(paused), [paused]);
   useEffect(() => {
-    setUrgent(intense && seconds !== null && seconds <= 15 && !paused);
-  }, [intense, seconds, paused]);
+    setUrgent((intense || scene === "trivia" || scene === "closecall") && seconds !== null && seconds <= 15 && !paused);
+  }, [intense, seconds, paused, scene]);
 
   useEffect(() => {
     if (!view) return;
     const stage = view.game ? `${view.game.id}:${view.gameNumber}:${meta?.stageKey}` : "lobby";
-    if (lastStage.current && lastStage.current !== stage && meta?.cue) {
-      sfx[meta.cue]();
-      duck(meta.cue === "fanfare" ? 1.5 : 1.1);
+    if (lastStage.current && lastStage.current !== stage) {
+      if (meta?.cue) {
+        sfx[meta.cue]();
+        duck(meta.cue === "fanfare" ? 1.5 : 1.1);
+      } else if (!view.game) sfx.menu();
     }
+    if (!view.game && lastSelected.current && lastSelected.current !== view.selectedGame) sfx.menu();
+    lastSelected.current = view.selectedGame;
     lastStage.current = stage;
 
     if (view.players.length > lastPlayers.current && lastPlayers.current > 0) sfx.join();

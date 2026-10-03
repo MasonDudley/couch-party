@@ -58,7 +58,7 @@ try {
     await hub({ type: "selectGame", game: id });
     await hub({
       type: "gameSettings",
-      patch: { rounds: 5, target: 0, steps: 4 },
+      patch: { rounds: 5, target: 0, steps: 4, autoNext: false },
     });
     await hub({ type: "startGame" });
     let count = 0;
@@ -97,7 +97,14 @@ try {
           }
         else await advance();
       } else if (id === "bluff" || id === "trivia" || id === "closecall") {
-        if (g.phase === "answer")
+        if (g.phase === "ready") {
+          await new Promise((resolve) =>
+            setTimeout(
+              resolve,
+              Math.max(50, (g.meta.endsAt ?? Date.now()) - Date.now() + 100),
+            ),
+          );
+        } else if (g.phase === "answer")
           for (const [i, s] of seats.entries())
             await game(
               s,

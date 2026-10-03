@@ -127,3 +127,27 @@ need game-night validation. Motion respects the device's reduced-motion setting.
 Built-in Sway decks remain in `src/content/decks`; each other game's starter content
 is in its own game module or `src/games/rounds/content.ts`. Themed questions are original
 text with no official artwork or copied commercial card decks.
+
+## Trivia pace, question bank, and audio
+
+Trivia Night now has 406 authored questions: 112 general knowledge and 42 in each
+of the seven themed packs. Bluffinitions has 65 words; Close Call has 60 estimates.
+Question and answer text stays on the server until the corresponding phase.
+
+Trivia begins with a configurable get-ready countdown (3/5/7/10 seconds). Each
+answer reveal lasts 5/7/10/15/20 seconds in automatic mode, then the next countdown
+begins. Defaults are a 7-second reveal and a 3-second ready countdown. Host controls
+can pause or extend timers; manual pace preserves host-controlled reveals. Speed
+bonuses start with the actual answer clock, after the hidden countdown, and every
+new question gets a full answer window even after server or polling delays.
+
+The synthesized music library has 27 named arrangements across all eight games
+and menus, with distinct melodies, grooves, instruments, and phase changes. Tracks
+vary between rooms and game visits. Existing volume/mute controls remain on the
+host's phone; readiness, question opening, drawing, betting, and secret-role phases
+have additional cues. Music is generated locally with no audio download. Physical
+TV playback, volume balance, and group comfort still need a real game-night check.
+
+See [next game designs](docs/NEXT_GAMES.md) for Word Rush, the 9×9 Tile Tangle
+concept, and more competitive mobile game ideas. These are designs, not released
+games in the picker.

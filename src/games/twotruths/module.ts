@@ -146,9 +146,9 @@ function buildView(s: State, viewerId: string | null, ctx: GameCtx) {
             : "recap",
     cue:
       s.phase === "guess"
-        ? "card"
+        ? "truth"
         : s.phase === "reveal"
-          ? "reveal"
+          ? "truth"
           : s.phase === "recap"
             ? "fanfare"
             : null,

@@ -19,12 +19,21 @@ let settings: SoundSettings = { muted: false, music: 0.45, sfx: 0.7 };
 
 if (typeof window !== "undefined") {
   try {
-    const saved = JSON.parse(localStorage.getItem("dp.sound") ?? "null");
+    const saved = JSON.parse(
+      localStorage.getItem("cp.sound") ??
+        localStorage.getItem("dp.sound") ??
+        "null",
+    );
     if (saved) {
       settings = {
         muted: Boolean(saved.muted),
         // Older saves only had a single "volume".
-        sfx: typeof saved.sfx === "number" ? saved.sfx : typeof saved.volume === "number" ? saved.volume : settings.sfx,
+        sfx:
+          typeof saved.sfx === "number"
+            ? saved.sfx
+            : typeof saved.volume === "number"
+              ? saved.volume
+              : settings.sfx,
         music: typeof saved.music === "number" ? saved.music : settings.music,
       };
     }
@@ -37,7 +46,9 @@ export function soundSettings(): SoundSettings {
 
 export function setSound(next: Partial<SoundSettings>) {
   settings = { ...settings, ...next };
-  localStorage.setItem("dp.sound", JSON.stringify(settings));
+  try {
+    localStorage.setItem("cp.sound", JSON.stringify(settings));
+  } catch {}
   applyLevels();
 }
 
@@ -79,7 +90,13 @@ export function audioGraph() {
   return ctx && musicBus && noise ? { ctx, musicBus, noise } : null;
 }
 
-function tone(freq: number, start: number, dur: number, type: OscillatorType = "sine", gain = 0.3) {
+function tone(
+  freq: number,
+  start: number,
+  dur: number,
+  type: OscillatorType = "sine",
+  gain = 0.3,
+) {
   if (!ctx || !sfxBus) return;
   const t = ctx.currentTime + start;
   const osc = ctx.createOscillator();
@@ -114,6 +131,43 @@ function whoosh(start = 0, dur = 0.5, from = 400, to = 4000, gain = 0.12) {
 }
 
 export const sfx = {
+  menu: () => {
+    tone(659, 0, 0.08, "sine", 0.08);
+    tone(988, 0.07, 0.12, "sine", 0.07);
+  },
+  ready: () => {
+    tone(392, 0, 0.12, "sine", 0.1);
+    tone(523, 0.15, 0.15, "sine", 0.1);
+  },
+  go: () => {
+    [523, 784, 1047].forEach((f, i) =>
+      tone(f, i * 0.06, 0.18, "triangle", 0.12),
+    );
+  },
+  mystery: () => {
+    whoosh(0, 0.5, 1800, 180, 0.08);
+    tone(146.83, 0.1, 0.5, "sine", 0.13);
+    tone(155.56, 0.18, 0.4, "sine", 0.05);
+  },
+  scribble: () => {
+    [0, 0.08, 0.18].forEach((t) => whoosh(t, 0.09, 700, 2400, 0.06));
+    tone(880, 0.28, 0.12, "sine", 0.08);
+  },
+  chips: () => {
+    [0, 0.09, 0.2].forEach((t, i) =>
+      tone(1400 + i * 220, t, 0.07, "triangle", 0.09),
+    );
+  },
+  herd: () => {
+    [392, 494, 587, 784].forEach((f, i) =>
+      tone(f, i * 0.075, 0.2, "sine", 0.1),
+    );
+  },
+  truth: () => {
+    tone(349, 0, 0.15, "triangle", 0.1);
+    tone(440, 0.13, 0.15, "triangle", 0.1);
+    tone(698, 0.26, 0.4, "sine", 0.12);
+  },
   tick: () => tone(880, 0, 0.08, "square", 0.06),
   urgent: () => tone(1320, 0, 0.12, "square", 0.1),
   lock: () => {
@@ -133,7 +187,9 @@ export const sfx = {
     tone(659, 0.3, 0.35, "sawtooth", 0.1);
   },
   sting: () => {
-    [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.09, 0.4, "triangle", 0.2));
+    [523, 659, 784, 1047].forEach((f, i) =>
+      tone(f, i * 0.09, 0.4, "triangle", 0.2),
+    );
     tone(1568, 0.4, 0.6, "sine", 0.08);
   },
   thud: () => {
@@ -146,6 +202,8 @@ export const sfx = {
   },
   fanfare: () => {
     const notes = [523, 659, 784, 1047, 784, 1047];
-    notes.forEach((f, i) => tone(f, i * 0.12, i === notes.length - 1 ? 0.8 : 0.18, "triangle", 0.18));
+    notes.forEach((f, i) =>
+      tone(f, i * 0.12, i === notes.length - 1 ? 0.8 : 0.18, "triangle", 0.18),
+    );
   },
 };

@@ -13,7 +13,7 @@ import { Avatar, TimerRing } from "@/components/ui";
 import type { HubView } from "@/lib/hub/view";
 import type { SendFn } from "@/games/screens";
 import type { Bet, RoundView, Settings } from "./module";
-import { PACKS } from "./packs";
+import { PACKS, QUESTION_COUNTS } from "./packs";
 const name = (hub: HubView, id: string) =>
   hub.players.find((p) => p.id === id)?.name ?? "A player";
 const letter = (i: number) => String.fromCharCode(65 + i);
@@ -42,6 +42,8 @@ export function RoundTv({
         ]}
       />
     );
+  if (g.phase === "ready")
+    return <ReadyScreen round={g.round} seconds={seconds} paused={paused} />;
   const reveal = g.phase === "reveal";
   const kicker =
     g.id === "bluff"
@@ -153,11 +155,51 @@ export function RoundTv({
         <div className="flex flex-col gap-4 border-t border-line pt-4">
           <p className="text-xl text-muted">{g.explanation}</p>
           <RoundPoints hub={hub} gains={g.gains} />
+          {g.id === "trivia" && g.meta.timerTotal !== null && (
+            <p className="text-center text-xl font-bold text-ink">
+              {paused
+                ? "Next question paused"
+                : `${g.round >= g.settings.rounds ? "Final scores" : "Next countdown"} in ${seconds}s`}
+            </p>
+          )}
         </div>
       )}
     </div>
   );
 }
+function ReadyScreen({
+  round,
+  seconds,
+  paused,
+  phone = false,
+}: {
+  round: number;
+  seconds: number | null;
+  paused: boolean;
+  phone?: boolean;
+}) {
+  return (
+    <div
+      className={`flex min-h-0 flex-1 flex-col items-center justify-center gap-5 text-center ${phone ? "py-12" : ""}`}
+    >
+      <p className="game-kicker">Question {round} · Get ready</p>
+      <div
+        aria-live="polite"
+        className={`font-display font-extrabold tabular-nums text-accent ${phone ? "text-8xl" : "text-[clamp(6rem,18vh,14rem)]"}`}
+      >
+        {paused ? "⏸" : Math.max(1, seconds ?? 1)}
+      </div>
+      <h1 className={phone ? "text-2xl font-bold" : "game-title"}>
+        {paused ? "The host paused the countdown" : "Eyes up. Thumbs ready."}
+      </h1>
+      <p className="text-muted">
+        The question appears when the countdown ends.{" "}
+        {seconds === 0 && !paused ? "Opening the question…" : ""}
+      </p>
+    </div>
+  );
+}
+
 /** A full room should never need someone to scroll the shared TV by hand. */
 function TvOptions({
   children,
@@ -234,22 +276,31 @@ export function RoundPhone({
   const isHost = hub.me?.isHost;
   return (
     <>
-      <div>
-        <div className="flex items-center justify-between">
-          <span className="text-sm font-semibold uppercase tracking-wider text-muted">
-            {g.id === "bluff"
-              ? "The word"
-              : g.id === "closecall"
-                ? g.unit
-                : "Your question"}
-          </span>
-          <SecondsLeft seconds={seconds} paused={g.meta.pausedMs !== null} />
+      {g.phase === "ready" ? (
+        <ReadyScreen
+          round={g.round}
+          seconds={seconds}
+          paused={g.meta.pausedMs !== null}
+          phone
+        />
+      ) : (
+        <div>
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-semibold uppercase tracking-wider text-muted">
+              {g.id === "bluff"
+                ? "The word"
+                : g.id === "closecall"
+                  ? g.unit
+                  : "Your question"}
+            </span>
+            <SecondsLeft seconds={seconds} paused={g.meta.pausedMs !== null} />
+          </div>
+          <h1 className="mt-2 font-display text-3xl font-extrabold break-words">
+            {g.prompt}
+          </h1>
         </div>
-        <h1 className="mt-2 font-display text-3xl font-extrabold break-words">
-          {g.prompt}
-        </h1>
-      </div>
-      {!g.me?.canPlay && g.phase !== "reveal" ? (
+      )}
+      {g.phase === "ready" ? null : !g.me?.canPlay && g.phase !== "reveal" ? (
         <Status
           emoji="👋"
           title="You're in for the next round"
@@ -341,19 +392,32 @@ export function RoundPhone({
           }
         />
       )}
+      {g.id === "trivia" &&
+        g.phase === "reveal" &&
+        g.meta.timerTotal !== null && (
+          <p className="text-center font-bold">
+            {g.meta.pausedMs !== null
+              ? "Next question paused"
+              : `${g.round >= g.settings.rounds ? "Final scores" : "Next countdown"} in ${seconds ?? 0}s`}
+          </p>
+        )}
       {isHost && (
         <HostBar
-          primary={{
-            label:
-              g.phase === "reveal"
-                ? g.round >= g.settings.rounds
-                  ? "See final scores"
-                  : "Next round →"
-                : g.phase === "answer" && g.id !== "trivia"
-                  ? "Close answers →"
-                  : "Reveal answers →",
-            onClick: () => send({ type: "advance" }),
-          }}
+          primary={
+            g.phase === "ready"
+              ? null
+              : {
+                  label:
+                    g.phase === "reveal"
+                      ? g.round >= g.settings.rounds
+                        ? "See final scores"
+                        : "Next round →"
+                      : g.phase === "answer" && g.id !== "trivia"
+                        ? "Close answers →"
+                        : "Reveal answers →",
+                  onClick: () => send({ type: "advance" }),
+                }
+          }
           timed={g.meta.timerTotal !== null}
           paused={g.meta.pausedMs !== null}
           send={send}
@@ -497,11 +561,40 @@ export function RoundSettings({
                     })
                   }
                 >
-                  {p.icon} {p.name}
+                  {p.icon} {p.name} · {QUESTION_COUNTS[p.id]}
                 </button>
               ))}
             </div>
           </fieldset>
+          <Choice
+            label="Question pace"
+            value={s.autoNext ?? true}
+            options={[
+              { value: true, label: "Automatic" },
+              { value: false, label: "Host controls" },
+            ]}
+            onChange={(autoNext) => patch({ autoNext })}
+          />
+          {(s.autoNext ?? true) && (
+            <Choice
+              label="Show each answer for"
+              value={s.revealSeconds ?? 7}
+              options={[5, 7, 10, 15, 20].map((value) => ({
+                value,
+                label: `${value}s`,
+              }))}
+              onChange={(revealSeconds) => patch({ revealSeconds })}
+            />
+          )}
+          <Choice
+            label="Get-ready countdown"
+            value={s.readySeconds ?? 3}
+            options={[3, 5, 7, 10].map((value) => ({
+              value,
+              label: `${value}s`,
+            }))}
+            onChange={(readySeconds) => patch({ readySeconds })}
+          />
           <Choice
             label="Scoring"
             value={s.speed}

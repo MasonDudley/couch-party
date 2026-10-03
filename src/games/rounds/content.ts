@@ -1,5 +1,6 @@
 import "server-only";
 import type { PackId } from "./packs";
+import { EXPANDED, EXTRA_WORDS, EXTRA_NUMBERS } from "./expanded";
 export interface Question {
   prompt: string;
   options: string[];
@@ -797,15 +798,18 @@ const rows: Record<PackId, [string, string, string, string, string, string][]> =
   };
 export const QUESTIONS: Question[] = Object.entries(rows).flatMap(
   ([pack, list]) =>
-    list.map(([prompt, answer, b, c, d, explanation]) => ({
-      prompt,
-      options: [answer, b, c, d],
-      correct: 0,
-      explanation,
-      pack: pack as PackId,
-    })),
+    [...list, ...(EXPANDED[pack as PackId] ?? [])].map(
+      ([prompt, answer, b, c, d, explanation]) => ({
+        prompt,
+        options: [answer, b, c, d],
+        correct: 0,
+        explanation,
+        pack: pack as PackId,
+      }),
+    ),
 );
 export const WORDS = [
+  ...EXTRA_WORDS,
   ["snollygoster", "A shrewd, unprincipled person, especially a politician."],
   ["petrichor", "The pleasant smell produced when rain falls on dry ground."],
   ["aglet", "The small sheath at the end of a shoelace."],
@@ -858,6 +862,7 @@ export const NUMBERS: {
   unit: string;
   explanation: string;
 }[] = [
+  ...EXTRA_NUMBERS,
   {
     prompt: "How many keys are on a standard modern piano?",
     answer: 88,

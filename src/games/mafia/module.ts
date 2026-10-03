@@ -143,9 +143,9 @@ function view(s: State, viewerId: string | null) {
               : "lobby",
     cue:
       s.phase === "night"
-        ? "card"
+        ? "mystery"
         : s.phase === "dawn" || s.phase === "verdict"
-          ? "reveal"
+          ? "mystery"
           : s.phase === "recap"
             ? "fanfare"
             : null,

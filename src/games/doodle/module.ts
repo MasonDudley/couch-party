@@ -189,7 +189,7 @@ function view(s: State, viewerId: string | null) {
             : "recap",
     cue:
       s.phase === "replay"
-        ? "reveal"
+        ? "scribble"
         : s.phase === "recap"
           ? "fanfare"
           : "card",
