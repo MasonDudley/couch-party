@@ -19,7 +19,8 @@ const assert = (cond, msg) => {
   console.log(`  ✓ ${msg}`);
 };
 
-const room = await call("/api/rooms", { body: { houseKey: "simulation-house-key-0001" } });
+const HOUSE_KEY = `simulation-${crypto.randomUUID()}`;
+const room = await call("/api/rooms", { body: { houseKey: HOUSE_KEY } });
 console.log(`Room ${room.code}, join at ${room.joinOrigin}`);
 const players = [];
 for (let i = 0; i < N; i++) {
@@ -86,8 +87,11 @@ v = await tv();
 assert(v.phase === "recap", "game reaches the recap");
 assert(v.recap.scores.length === N, "recap lists every player");
 assert(keptAny && v.recap.kept.length > 0, "recap lists kept cards");
-const house = await call("/api/house", { token: "simulation-house-key-0001" });
+const house = await call("/api/house", { token: HOUSE_KEY });
 assert(house.cards.length === v.recap.kept.length, "kept cards persisted to the house deck");
 v = await act(0, { type: "playAgain" });
 assert(v.phase === "lobby" && v.players.length === N, "play again keeps everyone in the room");
 console.log("\nAll good ✔");
+
+// Clean up this run's house deck so test runs don't leave data behind.
+for (const c of house.cards) await call(`/api/house?id=${c.houseCardId}`, { token: HOUSE_KEY, method: "DELETE" });
