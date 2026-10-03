@@ -1,36 +1,64 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Sway — the party game of changing minds
 
-## Getting Started
+One shared screen, everyone's phone as a controller. Pick a side in secret, see the
+split, argue out loud, vote again, and score points for every mind you change
+(and for being open enough to change yours).
 
-First, run the development server:
+> "Sway" is a working title. The spec leaves the final name open.
+
+## Run it locally (no accounts needed)
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+pnpm install
+pnpm dev            # serves on 0.0.0.0:3000 so phones on your Wi-Fi can join
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+1. Open http://localhost:3000 on the TV or laptop and choose **Create room**.
+2. Phones scan the QR code. In dev it automatically points to your Mac's LAN IP.
+3. The first phone to join becomes the host and runs everything.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Without Supabase env vars the server keeps rooms **in memory**, which is ideal
+for local play. Restarting the dev server clears rooms and house decks.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### Solo testing with bots
 
-## Learn More
+```bash
+node scripts/bots.mjs ROOMCODE 4        # 4 bots join, write cards, and vote randomly
+node scripts/simulate.mjs               # full scripted Crowd-mode game via the HTTP API
+pnpm test                               # engine unit tests (scoring, privacy, succession…)
+```
 
-To learn more about Next.js, take a look at the following resources:
+## Deploy (Vercel + Supabase)
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+1. Create a Supabase project and run `supabase/migrations/*.sql`
+   (`supabase link` then `supabase db push`, or paste it into the SQL editor).
+2. In Vercel, import the repo and set the env vars from `.env.example`.
+3. Deploy. `vercel.json` schedules a daily cleanup of idle rooms (the Hobby plan
+   allows daily crons). Rooms are also cleaned opportunistically on creation.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## How it works
 
-## Deploy on Vercel
+| Concern | Approach |
+| --- | --- |
+| Source of truth | `src/lib/game/engine.ts`: a pure rules engine. The server applies every action. |
+| Storage | One JSONB row per room with a `version` column. Every write is compare-and-set with retries, so simultaneous votes and double-taps never clobber each other. |
+| Vote privacy | Votes live only on the server. `src/lib/game/view.ts` builds a separate snapshot per viewer (display, player, host). RLS blocks the anon key from every table. |
+| Live updates | The server pings a Supabase Realtime broadcast channel ("changed", no data). Clients refetch their own snapshot. Polling is the fallback (1.2s locally, 4s with Realtime). |
+| Timers | The server stores deadlines and clients count down against a server-clock offset. Whoever polls after a deadline triggers the transition, so a sleeping TV can't stall the game. |
+| Seats and reconnecting | Joining issues a random seat token stored on the phone. The server only keeps its SHA-256 hash. Refreshing or waking the phone reclaims the same seat. |
+| Host authority | Host actions are checked against `hostId`. Phase actions carry a `phaseId`, so stale or duplicate taps are no-ops. |
+| Host succession | After 15s without a heartbeat the host counts as away. After a 30s grace period, host passes to the longest-joined connected player. |
+| House decks | Keyed by a secret on the device that hosts the shared display. It can be shared to a phone with the "Manage on phone" QR at `/deck`. |
+| Abuse limits | 10 rooms per IP per hour, 12 players per room, 1–3 cards per player, and length caps on all text. |
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+### Editing content
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Built-in decks live in `src/content/decks/*.json`. A card with `sideA`/`sideB` is a
+versus card; otherwise it's a position card. Set `"retired": true` to hide a card
+without deleting it.
+
+### Scoring (first version)
+
+- If people moved to your side and you held that side, you get +1 per mover.
+- Changing sides earns +1 "open mind".
+- A missing final vote counts as staying put.

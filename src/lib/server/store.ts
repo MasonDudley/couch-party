@@ -1,0 +1,282 @@
+// Persistence. Two interchangeable backends:
+//  - Supabase (production): rooms are one JSONB row with an integer version for
+//    compare-and-set; presence and house cards live in their own tables.
+//  - Memory (local dev and tests): used whenever Supabase env vars are missing.
+
+import "server-only";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { Card, Presence, RoomState } from "@/lib/game/types";
+
+export interface StoredRoom {
+  state: RoomState;
+  version: number;
+}
+
+export interface HouseCard extends Card {
+  houseCardId: string;
+  createdAt: number;
+}
+
+export interface Store {
+  kind: "memory" | "supabase";
+  createRoom(state: RoomState, ipHash: string): Promise<boolean>;
+  getRoom(code: string): Promise<StoredRoom | null>;
+  /** Writes only if the stored version still equals `version`. */
+  updateRoom(code: string, version: number, state: RoomState): Promise<boolean>;
+  roomsCreatedSince(ipHash: string, since: number): Promise<number>;
+  cleanup(olderThan: number): Promise<number>;
+  touchPresence(code: string, playerId: string, now: number): Promise<void>;
+  getPresence(code: string): Promise<Presence>;
+  listHouse(keyHash: string): Promise<HouseCard[]>;
+  addHouse(keyHash: string, cards: Card[], roomCode: string): Promise<void>;
+  updateHouse(keyHash: string, id: string, card: Partial<Card>): Promise<boolean>;
+  deleteHouse(keyHash: string, id: string): Promise<boolean>;
+}
+
+// ---------------------------------------------------------------------------
+// Memory
+
+interface MemoryData {
+  rooms: Map<string, StoredRoom & { updatedAt: number; createdAt: number; ipHash: string }>;
+  presence: Map<string, Presence>;
+  house: Map<string, HouseCard[]>;
+}
+
+const globalForStore = globalThis as unknown as { __dpMemory?: MemoryData };
+
+function memoryStore(): Store {
+  const data = (globalForStore.__dpMemory ??= { rooms: new Map(), presence: new Map(), house: new Map() });
+  return {
+    kind: "memory",
+    async createRoom(state, ipHash) {
+      if (data.rooms.has(state.code)) return false;
+      const now = Date.now();
+      data.rooms.set(state.code, { state: structuredClone(state), version: 1, updatedAt: now, createdAt: now, ipHash });
+      return true;
+    },
+    async getRoom(code) {
+      const row = data.rooms.get(code);
+      return row ? { state: structuredClone(row.state), version: row.version } : null;
+    },
+    async updateRoom(code, version, state) {
+      const row = data.rooms.get(code);
+      if (!row || row.version !== version) return false;
+      row.state = structuredClone(state);
+      row.version += 1;
+      row.updatedAt = Date.now();
+      return true;
+    },
+    async roomsCreatedSince(ipHash, since) {
+      return [...data.rooms.values()].filter((r) => r.ipHash === ipHash && r.createdAt >= since).length;
+    },
+    async cleanup(olderThan) {
+      let n = 0;
+      for (const [code, row] of data.rooms) {
+        if (row.updatedAt < olderThan) {
+          data.rooms.delete(code);
+          data.presence.delete(code);
+          n++;
+        }
+      }
+      return n;
+    },
+    async touchPresence(code, playerId, now) {
+      const p = data.presence.get(code) ?? {};
+      p[playerId] = now;
+      data.presence.set(code, p);
+    },
+    async getPresence(code) {
+      return { ...(data.presence.get(code) ?? {}) };
+    },
+    async listHouse(keyHash) {
+      return structuredClone(data.house.get(keyHash) ?? []);
+    },
+    async addHouse(keyHash, cards) {
+      const list: HouseCard[] = data.house.get(keyHash) ?? [];
+      for (const c of cards) {
+        if (list.some((h) => h.id === c.id)) continue;
+        list.push({ ...c, source: "house", houseCardId: crypto.randomUUID(), createdAt: Date.now() });
+      }
+      data.house.set(keyHash, list);
+    },
+    async updateHouse(keyHash, id, card) {
+      const list: HouseCard[] = data.house.get(keyHash) ?? [];
+      const i = list.findIndex((h) => h.houseCardId === id);
+      if (i < 0) return false;
+      list[i] = { ...list[i], ...card, houseCardId: id };
+      return true;
+    },
+    async deleteHouse(keyHash, id) {
+      const list: HouseCard[] = data.house.get(keyHash) ?? [];
+      const next = list.filter((h) => h.houseCardId !== id);
+      data.house.set(keyHash, next);
+      return next.length !== list.length;
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Supabase
+
+interface HouseRow {
+  id: string;
+  card_id: string;
+  deck: string;
+  format: Card["format"];
+  text: string | null;
+  side_a: string | null;
+  side_b: string | null;
+  context: string | null;
+  heat: number;
+  created_at: string;
+}
+
+function rowToHouse(r: HouseRow): HouseCard {
+  return {
+    id: r.card_id,
+    houseCardId: r.id,
+    deck: r.deck,
+    format: r.format,
+    text: r.text ?? undefined,
+    sideA: r.side_a ?? undefined,
+    sideB: r.side_b ?? undefined,
+    context: r.context ?? undefined,
+    heat: (r.heat as Card["heat"]) ?? 1,
+    source: "house",
+    createdAt: Date.parse(r.created_at),
+  };
+}
+
+function supabaseStore(db: SupabaseClient): Store {
+  const fail = (error: { message: string } | null) => {
+    if (error) throw new Error(`Database error: ${error.message}`);
+  };
+  return {
+    kind: "supabase",
+    async createRoom(state, ipHash) {
+      const { error } = await db.from("rooms").insert({ code: state.code, state, version: 1, creator_ip_hash: ipHash });
+      if (error?.code === "23505") return false; // code already taken
+      fail(error);
+      return true;
+    },
+    async getRoom(code) {
+      const { data, error } = await db.from("rooms").select("state, version").eq("code", code).maybeSingle();
+      fail(error);
+      return data ? { state: data.state as RoomState, version: data.version as number } : null;
+    },
+    async updateRoom(code, version, state) {
+      const { data, error } = await db
+        .from("rooms")
+        .update({ state, version: version + 1, updated_at: new Date().toISOString() })
+        .eq("code", code)
+        .eq("version", version)
+        .select("version");
+      fail(error);
+      return (data?.length ?? 0) > 0;
+    },
+    async roomsCreatedSince(ipHash, since) {
+      const { count, error } = await db
+        .from("rooms")
+        .select("code", { count: "exact", head: true })
+        .eq("creator_ip_hash", ipHash)
+        .gte("created_at", new Date(since).toISOString());
+      fail(error);
+      return count ?? 0;
+    },
+    async cleanup(olderThan) {
+      const { data, error } = await db
+        .from("rooms")
+        .delete()
+        .lt("updated_at", new Date(olderThan).toISOString())
+        .select("code");
+      fail(error);
+      return data?.length ?? 0;
+    },
+    async touchPresence(code, playerId, now) {
+      const { error } = await db
+        .from("room_presence")
+        .upsert({ room_code: code, player_id: playerId, last_seen: new Date(now).toISOString() });
+      fail(error);
+    },
+    async getPresence(code) {
+      const { data, error } = await db.from("room_presence").select("player_id, last_seen").eq("room_code", code);
+      fail(error);
+      return Object.fromEntries((data ?? []).map((r) => [r.player_id, Date.parse(r.last_seen)]));
+    },
+    async listHouse(keyHash) {
+      const { data, error } = await db
+        .from("house_cards")
+        .select("*")
+        .eq("deck_key_hash", keyHash)
+        .order("created_at", { ascending: false });
+      fail(error);
+      return (data as HouseRow[]).map(rowToHouse);
+    },
+    async addHouse(keyHash, cards, roomCode) {
+      if (cards.length === 0) return;
+      const { error } = await db.from("house_cards").upsert(
+        cards.map((c) => ({
+          deck_key_hash: keyHash,
+          card_id: c.id,
+          deck: c.deck,
+          format: c.format,
+          text: c.text ?? null,
+          side_a: c.sideA ?? null,
+          side_b: c.sideB ?? null,
+          context: c.context ?? null,
+          heat: c.heat,
+          origin_room: roomCode,
+        })),
+        { onConflict: "deck_key_hash,card_id", ignoreDuplicates: true },
+      );
+      fail(error);
+    },
+    async updateHouse(keyHash, id, card) {
+      const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+      if (card.format) patch.format = card.format;
+      if (card.text !== undefined) patch.text = card.text || null;
+      if (card.sideA !== undefined) patch.side_a = card.sideA || null;
+      if (card.sideB !== undefined) patch.side_b = card.sideB || null;
+      if (card.context !== undefined) patch.context = card.context || null;
+      if (card.heat) patch.heat = card.heat;
+      if (card.deck) patch.deck = card.deck;
+      const { data, error } = await db
+        .from("house_cards")
+        .update(patch)
+        .eq("deck_key_hash", keyHash)
+        .eq("id", id)
+        .select("id");
+      fail(error);
+      return (data?.length ?? 0) > 0;
+    },
+    async deleteHouse(keyHash, id) {
+      const { data, error } = await db
+        .from("house_cards")
+        .delete()
+        .eq("deck_key_hash", keyHash)
+        .eq("id", id)
+        .select("id");
+      fail(error);
+      return (data?.length ?? 0) > 0;
+    },
+  };
+}
+
+let cached: Store | null = null;
+
+export function getStore(): Store {
+  if (cached) return cached;
+  const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  cached =
+    url && key
+      ? supabaseStore(createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }))
+      : memoryStore();
+  return cached;
+}
+
+/** Tests only. */
+export function resetMemoryStore() {
+  globalForStore.__dpMemory = undefined;
+  cached = null;
+}

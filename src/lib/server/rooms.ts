@@ -1,0 +1,183 @@
+// Room service used by the API routes: authentication, compare-and-set mutation,
+// house-deck syncing, and realtime notification.
+
+import "server-only";
+import { createHash, randomBytes } from "node:crypto";
+import { addPlayer, applyAction, createRoomState, GameError, maintain } from "@/lib/game/engine";
+import { buildView, type RoomView } from "@/lib/game/view";
+import type { Action, Actor, Card, RoomState } from "@/lib/game/types";
+import { getStore, type Store } from "./store";
+
+const CODE_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ"; // no vowels: avoids accidental words and I/O confusion
+export const ROOM_TTL_MS = 6 * 60 * 60 * 1000;
+const ROOM_CREATE_LIMIT = 10; // per IP per hour
+
+export function hashSecret(value: string) {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+export function newToken() {
+  return randomBytes(24).toString("base64url");
+}
+
+function newCode() {
+  const bytes = randomBytes(4);
+  return [...bytes].map((b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join("");
+}
+
+export function normalizeCode(code: string) {
+  return code.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4);
+}
+
+// ---------------------------------------------------------------------------
+// Realtime ping: tells subscribed clients to refetch. Carries no game data.
+
+async function notify(code: string, version: number) {
+  const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return;
+  try {
+    await fetch(`${url}/realtime/v1/api/broadcast`, {
+      method: "POST",
+      headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: [{ topic: `room-${code}`, event: "changed", payload: { version } }] }),
+      signal: AbortSignal.timeout(2000),
+    });
+  } catch {
+    // Clients also poll, so a missed ping only delays an update.
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+function authenticate(state: RoomState, token: string | null): Actor | null {
+  if (!token) return null;
+  const hash = hashSecret(token);
+  if (hash === state.displayTokenHash) return { kind: "display" };
+  const p = state.players.find((x) => x.tokenHash === hash);
+  return p ? { kind: "player", id: p.id } : null;
+}
+
+async function loadOrThrow(store: Store, code: string) {
+  const room = await store.getRoom(code);
+  if (!room) throw new GameError("Room not found. Check the code, or it may have expired.", 404);
+  return room;
+}
+
+/**
+ * Load → clone → mutate → compare-and-set, retrying on concurrent writes.
+ * `fn` may throw GameError; it runs against a fresh copy on every attempt.
+ */
+async function mutate<T>(
+  code: string,
+  fn: (state: RoomState, now: number) => Promise<T> | T,
+): Promise<{ state: RoomState; version: number; value: T }> {
+  const store = getStore();
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const room = await loadOrThrow(store, code);
+    const draft = structuredClone(room.state);
+    const now = Date.now();
+    const value = await fn(draft, now);
+    // Cards kept this step get written to the house deck before the state commits,
+    // so a failed write leaves them queued for the next attempt.
+    const saves = draft.pendingHouseSaves;
+    if (saves.length && draft.houseKeyHash) {
+      await store.addHouse(draft.houseKeyHash, saves, code);
+      draft.houseCount = (await store.listHouse(draft.houseKeyHash)).length;
+      draft.pendingHouseSaves = [];
+    }
+    if (JSON.stringify(draft) === JSON.stringify(room.state)) {
+      return { state: room.state, version: room.version, value };
+    }
+    if (await store.updateRoom(code, room.version, draft)) {
+      void notify(code, room.version + 1);
+      return { state: draft, version: room.version + 1, value };
+    }
+    await new Promise((r) => setTimeout(r, 15 + Math.random() * 40 * (attempt + 1)));
+  }
+  throw new GameError("The room is busy. Try again.", 503);
+}
+
+// ---------------------------------------------------------------------------
+// Public operations
+
+export async function createRoom(input: { houseKey: string | null; ip: string }) {
+  const store = getStore();
+  const ipHash = hashSecret(`ip:${input.ip}`);
+  const recent = await store.roomsCreatedSince(ipHash, Date.now() - 60 * 60 * 1000);
+  if (recent >= ROOM_CREATE_LIMIT) throw new GameError("Too many rooms created. Try again later.", 429);
+
+  // Opportunistic cleanup so abandoned rooms don't pile up between cron runs.
+  void store.cleanup(Date.now() - ROOM_TTL_MS).catch(() => {});
+
+  const houseKeyHash = input.houseKey ? hashSecret(`house:${input.houseKey}`) : null;
+  const houseCount = houseKeyHash ? (await store.listHouse(houseKeyHash)).length : 0;
+  const displayToken = newToken();
+  for (let i = 0; i < 10; i++) {
+    const code = newCode();
+    const state = createRoomState({
+      code,
+      displayTokenHash: hashSecret(displayToken),
+      houseKeyHash,
+      houseCount,
+      now: Date.now(),
+    });
+    if (await store.createRoom(state, ipHash)) return { code, displayToken };
+  }
+  throw new GameError("Couldn't create a room. Try again.", 503);
+}
+
+export async function joinRoom(
+  code: string,
+  input: { name: string; avatar: string; color: string },
+): Promise<{ playerId: string; token: string }> {
+  const token = newToken();
+  const playerId = randomBytes(6).toString("base64url");
+  await mutate(code, (state, now) => addPlayer(state, { ...input, id: playerId, tokenHash: hashSecret(token) }, now));
+  await getStore().touchPresence(code, playerId, Date.now());
+  return { playerId, token };
+}
+
+/** Fetch a viewer's snapshot. Also records presence and runs timed transitions. */
+export async function getView(code: string, token: string | null): Promise<RoomView> {
+  const store = getStore();
+  const room = await loadOrThrow(store, code);
+  const actor = authenticate(room.state, token);
+  if (!actor) throw new GameError("You're not in this room.", 401);
+  const now = Date.now();
+  if (actor.kind === "player") await store.touchPresence(code, actor.id, now);
+  const presence = await store.getPresence(code);
+  if (actor.kind === "player") presence[actor.id] = now;
+
+  let { state, version } = room;
+  const probe = structuredClone(state);
+  if (maintain(probe, presence, now)) {
+    ({ state, version } = await mutate(code, async (draft, t) => {
+      maintain(draft, await store.getPresence(code), t);
+    }));
+  }
+  return buildView(state, actor, presence, Date.now(), version);
+}
+
+const NEEDS_HOUSE: Action["type"][] = ["start", "finishReview"];
+
+export async function act(code: string, token: string | null, action: Action): Promise<RoomView> {
+  const store = getStore();
+  const { state, version } = await mutate(code, async (draft, now) => {
+    const actor = authenticate(draft, token);
+    if (!actor) throw new GameError("You're not in this room.", 401);
+    const presence = await store.getPresence(code);
+    if (actor.kind === "player") presence[actor.id] = now;
+    let houseCards: Card[] = [];
+    if (NEEDS_HOUSE.includes(action.type) && draft.houseKeyHash) {
+      houseCards = await store.listHouse(draft.houseKeyHash);
+    }
+    applyAction(draft, actor, action, { now, presence, houseCards });
+    maintain(draft, presence, now);
+  });
+  const room = { state, version };
+  const actor = authenticate(room.state, token)!;
+  if (actor.kind === "player") await store.touchPresence(code, actor.id, Date.now());
+  const presence = await store.getPresence(code);
+  return buildView(room.state, actor, presence, Date.now(), room.version);
+}

@@ -1,0 +1,33 @@
+{
+  "id": "starwars",
+  "name": "Star Wars Matchups",
+  "tagline": "Duels, fleets, and galaxy-sized what-ifs",
+  "format": "versus",
+  "accent": "#5ee0c9",
+  "cards": [
+    { "id": "sw-001", "sideA": "Darth Maul", "sideB": "Obi-Wan Kenobi", "context": "One more duel, both in their prime, on neutral ground.", "heat": 1 },
+    { "id": "sw-002", "sideA": "Yoda", "sideB": "Darth Sidious", "context": "Rematch with no Senate chamber to throw around.", "heat": 1 },
+    { "id": "sw-003", "sideA": "Boba Fett", "sideB": "Din Djarin", "context": "Bounty race. Same target, same starting point.", "heat": 1 },
+    { "id": "sw-004", "sideA": "Han Solo", "sideB": "Lando Calrissian", "context": "High-stakes sabacc game. Who walks away with the ship?", "heat": 1 },
+    { "id": "sw-005", "sideA": "Grand Admiral Thrawn", "sideB": "Admiral Ackbar", "context": "Equal fleets, open space, no surprises.", "heat": 1 },
+    { "id": "sw-006", "sideA": "Darth Vader (prime)", "sideB": "Luke Skywalker (Return of the Jedi)", "context": "A duel where neither is holding back.", "heat": 1 },
+    { "id": "sw-007", "sideA": "The Millennium Falcon", "sideB": "Slave I", "context": "Dogfight in an asteroid field. Best pilots for each ship.", "heat": 1 },
+    { "id": "sw-008", "sideA": "Ahsoka Tano", "sideB": "Asajj Ventress", "context": "Lightsaber duel on a rain-soaked landing pad.", "heat": 1 },
+    { "id": "sw-009", "sideA": "R2-D2", "sideB": "BB-8", "context": "Who's the more useful droid on a long mission?", "heat": 1 },
+    { "id": "sw-010", "sideA": "The Jedi Order", "sideB": "The Mandalorians", "context": "Who would do a better job protecting a single planet for a year?", "heat": 1 },
+    { "id": "sw-011", "sideA": "Rey", "sideB": "Kylo Ren", "context": "Final duel. Both at full strength with no bond restraint.", "heat": 1 },
+    { "id": "sw-012", "sideA": "Clone Troopers", "sideB": "Stormtroopers", "context": "One hundred versus one hundred in an open canyon.", "heat": 1 },
+    { "id": "sw-013", "sideA": "Mace Windu", "sideB": "Count Dooku", "context": "Lightsaber and Force only. First one disarmed loses.", "heat": 1 },
+    { "id": "sw-014", "sideA": "Cassian Andor", "sideB": "Han Solo", "context": "Infiltrate an Imperial base and get out with the plans.", "heat": 1 },
+    { "id": "sw-015", "sideA": "Chewbacca", "sideB": "Grogu", "context": "Who would you rather have on your side in a bar fight?", "heat": 1 },
+    { "id": "sw-016", "sideA": "Princess Leia", "sideB": "Padmé Amidala", "context": "Who's the better leader of a rebellion?", "heat": 1 },
+    { "id": "sw-017", "sideA": "General Grievous", "sideB": "Darth Maul", "context": "Four lightsabers versus one double-bladed one.", "heat": 1 },
+    { "id": "sw-018", "sideA": "Anakin (Clone Wars era)", "sideB": "Obi-Wan (Clone Wars era)", "context": "Sparring match. No high ground available.", "heat": 1 },
+    { "id": "sw-019", "sideA": "The Death Star", "sideB": "Starkiller Base", "context": "Which superweapon was the better investment for its side?", "heat": 1 },
+    { "id": "sw-020", "sideA": "Rogue Squadron", "sideB": "The 501st Legion", "context": "Hold one bridge for 24 hours.", "heat": 1 },
+    { "id": "sw-021", "sideA": "The Original Trilogy", "sideB": "The Prequel Trilogy", "context": "Which trilogy tells the better story?", "heat": 1 },
+    { "id": "sw-022", "sideA": "Qui-Gon Jinn", "sideB": "Kanan Jarrus", "context": "Who would be the better teacher for a young, hot-headed apprentice?", "heat": 1 },
+    { "id": "sw-023", "sideA": "Bo-Katan Kryze", "sideB": "Sabine Wren", "context": "Who should lead Mandalore into its next era?", "heat": 1 },
+    { "id": "sw-024", "sideA": "Jabba's Palace", "sideB": "Cloud City", "context": "Which one would you rather live in for a year?", "heat": 1 }
+  ]
+}

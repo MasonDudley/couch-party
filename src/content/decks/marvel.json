@@ -1,0 +1,33 @@
+{
+  "id": "marvel",
+  "name": "Marvel Matchups",
+  "tagline": "Heroes, villains, and the conditions that decide it",
+  "format": "versus",
+  "accent": "#ff5a5f",
+  "cards": [
+    { "id": "mar-001", "sideA": "Captain America", "sideB": "Black Panther", "context": "One-on-one in Wakanda's jungle. Standard gear, no help.", "heat": 1 },
+    { "id": "mar-002", "sideA": "Spider-Man", "sideB": "Wolverine", "context": "New York rooftops at night. First to pin the other wins.", "heat": 1 },
+    { "id": "mar-003", "sideA": "Iron Man", "sideB": "Doctor Strange", "context": "Both get one hour of prep. Neutral desert arena.", "heat": 1 },
+    { "id": "mar-004", "sideA": "Thor", "sideB": "Hulk", "context": "Fight in an empty stadium. Hulk is already angry.", "heat": 1 },
+    { "id": "mar-005", "sideA": "Black Widow", "sideB": "Hawkeye", "context": "Escape room race. First one out wins.", "heat": 1 },
+    { "id": "mar-006", "sideA": "Deadpool", "sideB": "Wolverine", "context": "Nobody can die, so the first to stop fighting loses.", "heat": 1 },
+    { "id": "mar-007", "sideA": "Magneto", "sideB": "Iron Man", "context": "Tony gets a suit with zero metal parts, but only 24 hours to build it.", "heat": 1 },
+    { "id": "mar-008", "sideA": "Scarlet Witch", "sideB": "Captain Marvel", "context": "Open field. Both at full power and fully trained.", "heat": 1 },
+    { "id": "mar-009", "sideA": "Loki", "sideB": "Mysterio", "context": "Who can fool an entire city into believing an alien invasion is real?", "heat": 1 },
+    { "id": "mar-010", "sideA": "The Avengers (original six)", "sideB": "The Guardians of the Galaxy", "context": "Mission: steal one artifact from a guarded space station.", "heat": 1 },
+    { "id": "mar-011", "sideA": "Ant-Man", "sideB": "Spider-Man", "context": "Capture-the-flag inside a suburban house.", "heat": 1 },
+    { "id": "mar-012", "sideA": "Thanos (no gauntlet)", "sideB": "Hulk, Thor, and Captain America", "context": "Rematch in a neutral arena. Everyone at their peak.", "heat": 1 },
+    { "id": "mar-013", "sideA": "Shang-Chi", "sideB": "Daredevil", "context": "Hand-to-hand only, in a dark warehouse.", "heat": 1 },
+    { "id": "mar-014", "sideA": "Vision", "sideB": "Ultron", "context": "Fight inside the internet. First to take full control wins.", "heat": 1 },
+    { "id": "mar-015", "sideA": "Rocket", "sideB": "Tony Stark", "context": "One week, a junkyard, and the goal of building the best weapon.", "heat": 1 },
+    { "id": "mar-016", "sideA": "Star-Lord", "sideB": "Captain America", "context": "Who's the better leader of a team of strangers on a first mission?", "heat": 1 },
+    { "id": "mar-017", "sideA": "Professor X", "sideB": "Doctor Strange", "context": "Mental battle on the astral plane. No physical bodies.", "heat": 1 },
+    { "id": "mar-018", "sideA": "Moon Knight", "sideB": "Black Panther", "context": "A night chase through Cairo. The pursued wins by escaping until dawn.", "heat": 1 },
+    { "id": "mar-019", "sideA": "The Fantastic Four", "sideB": "The X-Men (first class)", "context": "Stop a meteor headed for Earth in 48 hours.", "heat": 1 },
+    { "id": "mar-020", "sideA": "Venom", "sideB": "Carnage", "context": "Final fight with no outside help and no sonic weapons.", "heat": 1 },
+    { "id": "mar-021", "sideA": "Captain America's shield", "sideB": "Thor's hammer", "context": "Which object is more useful to an average person for one year?", "heat": 1 },
+    { "id": "mar-022", "sideA": "Peter Parker", "sideB": "Miles Morales", "context": "Who is the better Spider-Man overall?", "heat": 1 },
+    { "id": "mar-023", "sideA": "Nick Fury", "sideB": "Maria Hill", "context": "Who would run S.H.I.E.L.D. better for the next ten years?", "heat": 1 },
+    { "id": "mar-024", "sideA": "She-Hulk", "sideB": "Matt Murdock", "context": "Courtroom showdown. Who wins a jury trial?", "heat": 1 }
+  ]
+}

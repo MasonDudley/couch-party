@@ -1,0 +1,119 @@
+{
+  "id": "hottakes",
+  "name": "Everyday Hot Takes",
+  "tagline": "Low-stakes opinions everyone has strong feelings about",
+  "format": "mixed",
+  "accent": "#ff8fd1",
+  "cards": [
+    {
+      "id": "hot-001",
+      "text": "Pineapple belongs on pizza.",
+      "heat": 1
+    },
+    {
+      "id": "hot-002",
+      "text": "A hot dog is a sandwich.",
+      "heat": 1
+    },
+    {
+      "id": "hot-003",
+      "text": "Breakfast is the most important meal of the day.",
+      "heat": 1
+    },
+    {
+      "id": "hot-004",
+      "text": "It's rude to recline your seat on a plane.",
+      "heat": 1
+    },
+    {
+      "id": "hot-005",
+      "text": "Cereal is a soup.",
+      "heat": 1
+    },
+    {
+      "id": "hot-006",
+      "text": "Books are always better than the movie.",
+      "heat": 1
+    },
+    {
+      "id": "hot-007",
+      "text": "Texting is better than a phone call.",
+      "heat": 1
+    },
+    {
+      "id": "hot-008",
+      "text": "You should make your bed every morning.",
+      "heat": 1
+    },
+    {
+      "id": "hot-009",
+      "text": "Dogs are better pets than cats.",
+      "heat": 1
+    },
+    {
+      "id": "hot-010",
+      "text": "Christmas decorations can go up before Thanksgiving.",
+      "heat": 1
+    },
+    {
+      "id": "hot-011",
+      "text": "Being 10 minutes early is the same as being on time.",
+      "heat": 1
+    },
+    {
+      "id": "hot-012",
+      "text": "Board games are better than video games.",
+      "heat": 1
+    },
+    {
+      "id": "hot-013",
+      "text": "Socks with sandals is acceptable.",
+      "heat": 1
+    },
+    {
+      "id": "hot-014",
+      "text": "Leftovers are better the next day.",
+      "heat": 1
+    },
+    {
+      "id": "hot-015",
+      "text": "Everyone should learn to cook five real meals.",
+      "heat": 1
+    },
+    {
+      "id": "hot-v01",
+      "sideA": "Beach vacation",
+      "sideB": "Mountain vacation",
+      "context": "One week, all expenses paid.",
+      "heat": 1
+    },
+    {
+      "id": "hot-v02",
+      "sideA": "Tacos",
+      "sideB": "Pizza",
+      "context": "You can only eat one for the rest of your life.",
+      "heat": 1
+    },
+    {
+      "id": "hot-v03",
+      "sideA": "100 duck-sized horses",
+      "sideB": "One horse-sized duck",
+      "context": "Which would you rather fight?",
+      "heat": 1
+    },
+    {
+      "id": "hot-v04",
+      "sideA": "Ability to fly",
+      "sideB": "Ability to be invisible",
+      "context": "Which superpower would make your life better?",
+      "heat": 1
+    },
+    {
+      "id": "hot-v05",
+      "sideA": "Early bird",
+      "sideB": "Night owl",
+      "context": "Who gets more done?",
+      "heat": 1
+    }
+  ]
+}
