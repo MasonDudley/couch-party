@@ -116,7 +116,7 @@ export function SubmitCards({ view, send }: { view: RoomView; send: Send }) {
     e.preventDefault();
     if (!draftValid(draft)) return;
     setBusy(true);
-    const ok = await send({ type: "submit", id: crypto.randomUUID().slice(0, 12), card: draft });
+    const ok = await send({ type: "submit", id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, card: draft });
     setBusy(false);
     if (ok) {
       if (navigator.vibrate) navigator.vibrate(20);

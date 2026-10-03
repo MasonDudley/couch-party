@@ -24,6 +24,9 @@ export function useRoom(code: string, token: string | null) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [joinOrigin, setJoinOrigin] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
+  // Whether the realtime push channel is actually connected. Older TV browsers
+  // may never connect, so we poll quickly until it is.
+  const [live, setLive] = useState(false);
   const offset = useRef(0);
   const version = useRef(0);
   const inflight = useRef(false);
@@ -80,7 +83,7 @@ export function useRoom(code: string, token: string | null) {
   useEffect(() => {
     if (!token) return;
     void refresh();
-    const every = realtime ? 4000 : 1200;
+    const every = live ? 4000 : 1200;
     const id = setInterval(() => {
       if (document.visibilityState === "visible") void refresh();
     }, every);
@@ -94,7 +97,7 @@ export function useRoom(code: string, token: string | null) {
       window.removeEventListener("online", wake);
       window.removeEventListener("focus", wake);
     };
-  }, [token, refresh]);
+  }, [token, refresh, live]);
 
   // Realtime push.
   useEffect(() => {
@@ -102,7 +105,7 @@ export function useRoom(code: string, token: string | null) {
     const channel = realtime
       .channel(`room-${code}`)
       .on("broadcast", { event: "changed" }, () => void refresh())
-      .subscribe();
+      .subscribe((status) => setLive(status === "SUBSCRIBED"));
     return () => {
       void realtime.removeChannel(channel);
     };

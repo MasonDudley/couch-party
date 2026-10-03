@@ -67,6 +67,7 @@ function Display({ code, token }: { code: string; token: string }) {
   useEffect(() => {
     lastDisplay.set(code);
   }, [code]);
+  useKeepAwake();
 
   if (error?.status === 404 || error?.status === 401) {
     return <Restart message={`Room ${code} has closed.`} forget />;
@@ -150,6 +151,26 @@ function Header({ view, joinUrl, audioBlocked }: { view: RoomView; joinUrl: stri
       </div>
     </header>
   );
+}
+
+/** Ask the TV not to dim or start a screensaver while the game is on screen. */
+function useKeepAwake() {
+  useEffect(() => {
+    let lock: WakeLockSentinel | null = null;
+    const request = () => {
+      if (document.visibilityState !== "visible" || !("wakeLock" in navigator)) return;
+      navigator.wakeLock.request("screen").then((l) => (lock = l)).catch(() => {});
+    };
+    request();
+    document.addEventListener("visibilitychange", request);
+    // Some TVs release the lock silently; re-request periodically.
+    const t = setInterval(() => (!lock || lock.released) && request(), 60_000);
+    return () => {
+      document.removeEventListener("visibilitychange", request);
+      clearInterval(t);
+      void lock?.release();
+    };
+  }, []);
 }
 
 function siteOf(url: string) {
@@ -715,6 +736,8 @@ function Recap({ view }: { view: RoomView }) {
           <div className="flex items-end justify-center gap-6 pt-2">
             {order.map((p) => {
               const place = podium.indexOf(p);
+              // Tied players share a place number.
+              const rank = 1 + r.scores.filter((x) => x.score > p.score).length;
               return (
                 <div key={p.id} className="flex w-44 flex-col items-center gap-2">
                   <Avatar
@@ -734,7 +757,7 @@ function Recap({ view }: { view: RoomView }) {
                       animation: `podium-rise 700ms ${(2 - place) * 300}ms cubic-bezier(0.2,0.9,0.3,1.1) both`,
                     }}
                   >
-                    {place + 1}
+                    {rank}
                   </div>
                 </div>
               );

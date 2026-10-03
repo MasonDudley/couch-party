@@ -242,7 +242,7 @@ export function TimerRing({
       role="timer"
       aria-label={paused ? "Timer paused" : `${seconds} seconds left`}
     >
-      <svg width={size} height={size} className="-rotate-90">
+      <svg width={size} height={size} style={{ transform: "rotate(-90deg)" }}>
         <circle cx={size / 2} cy={size / 2} r={r} stroke="rgba(255,255,255,0.1)" strokeWidth={14} fill="none" />
         <circle
           cx={size / 2}
