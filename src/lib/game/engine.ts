@@ -685,6 +685,30 @@ export function applyAction(state: RoomState, actor: Actor, action: Action, ctx:
       return;
     }
 
+    case "removePlayer": {
+      // For people who left (or bots). Their phone falls back to the join screen.
+      requireHost(state, actor);
+      const id = action.playerId;
+      if (id === state.hostId) throw new GameError("Pass host to someone else before leaving.");
+      if (!player(state, id)) return; // already gone
+      state.players = state.players.filter((p) => p.id !== id);
+      if (state.phase === "submit" || state.phase === "review") {
+        state.submissions = state.submissions.filter((s) => s.authorId !== id);
+      }
+      if (round) {
+        round.participants = round.participants.filter((p) => p !== id);
+        delete round.openingVotes[id];
+        delete round.finalVotes[id];
+        round.skipRequests = round.skipRequests.filter((p) => p !== id);
+        round.reports = round.reports.filter((p) => p !== id);
+        if (round.keep) {
+          round.keep.eligible = round.keep.eligible.filter((p) => p !== id);
+          delete round.keep.votes[id];
+        }
+      }
+      return;
+    }
+
     case "endGame": {
       requireHost(state, actor);
       if (state.phase === "lobby" || state.phase === "recap") return;

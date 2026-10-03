@@ -327,3 +327,24 @@ describe("tv sound", () => {
     expect(buildView(s, { kind: "display" }, present(s), clock, 1).sound).toEqual({ music: 0.45, sfx: 0.7, muted: false });
   });
 });
+
+describe("removing players", () => {
+  it("lets the host remove someone mid-vote without blocking the round", () => {
+    const s = room(4);
+    act(s, "p0", { type: "start" });
+    voteAll(s, { p0: "A", p1: "B" });
+    act(s, "p3", { type: "vote", phaseId: s.phaseId, side: "A" });
+    act(s, "p0", { type: "removePlayer", playerId: "p2" });
+    expect(s.players.map((p) => p.id)).toEqual(["p0", "p1", "p3"]);
+    expect(s.round!.participants).not.toContain("p2");
+    // Everyone still here has voted, so the next maintenance tick closes the vote.
+    maintain(s, present(s), clock);
+    expect(s.phase).toBe("split");
+  });
+
+  it("only lets the host remove others, and never themselves", () => {
+    const s = room(3);
+    expect(() => act(s, "p1", { type: "removePlayer", playerId: "p2" })).toThrow(/host/i);
+    expect(() => act(s, "p0", { type: "removePlayer", playerId: "p0" })).toThrow();
+  });
+});

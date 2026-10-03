@@ -192,6 +192,7 @@ export type Action =
   | { type: "keepVote"; keep: boolean }
   | { type: "hostKeep"; keep: boolean }
   | { type: "passHost"; playerId: string }
+  | { type: "removePlayer"; playerId: string }
   | { type: "endGame" }
   | { type: "playAgain" }
   | { type: "rename"; name: string; avatar?: string; color?: string }

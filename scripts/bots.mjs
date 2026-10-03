@@ -16,19 +16,39 @@ async function call(path, token, body) {
   return res.json();
 }
 
+// Seats are saved so re-running the script reuses the same bots instead of adding more.
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+const SAVE = `/tmp/sway-bots-${code}.json`;
+const saved = existsSync(SAVE) ? JSON.parse(readFileSync(SAVE, "utf8")) : [];
 const bots = [];
 for (let i = 0; i < Number(count); i++) {
-  const seat = await call(`/api/rooms/${code}/join`, null, { name: NAMES[i], avatar: AVATARS[i], color: COLORS[i] });
-  if (seat.error) throw new Error(seat.error);
-  bots.push({ ...seat, name: NAMES[i], acted: new Set() });
-  console.log(`${NAMES[i]} joined`);
+  let seat = saved[i];
+  if (seat && (await call(`/api/rooms/${code}`, seat.token)).view) {
+    console.log(`${seat.name} is back`);
+  } else {
+    seat = await call(`/api/rooms/${code}/join`, null, { name: NAMES[i], avatar: AVATARS[i], color: COLORS[i] });
+    if (seat.error) throw new Error(seat.error);
+    seat.name = NAMES[i];
+    console.log(`${NAMES[i]} joined`);
+  }
+  bots.push({ ...seat, acted: new Set() });
 }
+writeFileSync(SAVE, JSON.stringify(bots.map(({ token, playerId, name }) => ({ token, playerId, name }))));
+const botIds = new Set(bots.map((b) => b.playerId));
 
 const pick = () => (Math.random() < 0.5 ? "A" : "B");
 setInterval(async () => {
   for (const bot of bots) {
     const { view } = await call(`/api/rooms/${code}`, bot.token);
     if (!view?.me) continue;
+    // Bots never keep the host role: hand it to the first real person.
+    if (view.me.isHost) {
+      const human = view.players.find((p) => !botIds.has(p.id) && p.connected);
+      if (human) {
+        await call(`/api/rooms/${code}/action`, bot.token, { type: "passHost", playerId: human.id });
+        console.log(`${bot.name} handed host to ${human.name}`);
+      }
+    }
     const key = `${view.phase}:${view.phaseId}`;
     if (bot.acted.has(key)) continue;
     const delay = Math.random() < 0.5;

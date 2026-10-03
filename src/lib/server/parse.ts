@@ -72,6 +72,8 @@ export function parseAction(body: unknown): Action {
       return { type: "hostKeep", keep: b.keep === true };
     case "passHost":
       return { type: "passHost", playerId: str(b.playerId) };
+    case "removePlayer":
+      return { type: "removePlayer", playerId: str(b.playerId) };
     case "sound": {
       const p = (b.patch ?? {}) as Json;
       const patch: { music?: number; sfx?: number; muted?: boolean } = {};

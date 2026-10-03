@@ -161,6 +161,7 @@ function PlayerScreen({ view, send, seconds, token }: { view: RoomView; send: Se
         return (
           <>
             <Status emoji="👑" title="You're the host" body="Set up the game below. You still play like everyone else." />
+            <ManagePlayers view={view} send={send} />
             <HostLobby view={view} send={send} token={token} />
           </>
         );
@@ -656,31 +657,7 @@ function HostPanel({ view, send }: { view: RoomView; send: Send }) {
               )}
             </div>
           )}
-          {others.length > 0 && (
-            <label className="flex flex-col gap-2">
-              <span className="text-sm font-semibold text-muted">Pass host to</span>
-              <select
-                className="field"
-                defaultValue=""
-                onChange={(e) => {
-                  if (e.target.value && confirm("Hand host controls to this player?")) {
-                    send({ type: "passHost", playerId: e.target.value });
-                  }
-                  e.target.value = "";
-                }}
-              >
-                <option value="" disabled>
-                  Choose a player…
-                </option>
-                {others.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.avatar} {p.name}
-                    {p.connected ? "" : " (offline)"}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+          {others.length > 0 && <ManagePlayers view={view} send={send} />}
           {view.phase !== "recap" && (
             <button
               className="btn btn-danger"
@@ -747,6 +724,43 @@ function SoundSliders({ initial, send }: { initial: RoomView["sound"]; send: Sen
         {sound.muted ? "🔊 Unmute the TV" : "🔇 Mute the TV"}
       </button>
     </div>
+  );
+}
+
+/** Host tools for people: hand over host, or remove someone who left. */
+function ManagePlayers({ view, send }: { view: RoomView; send: Send }) {
+  const others = view.players.filter((p) => !p.isHost);
+  if (others.length === 0) return null;
+  const offline = others.filter((p) => !p.connected).length;
+  return (
+    <section className="panel flex flex-col gap-3 p-4" aria-label="Players">
+      <div className="flex items-center justify-between">
+        <h2 className="font-display text-lg font-bold">👥 Players</h2>
+        {offline > 0 && <span className="text-sm text-muted">{offline} offline</span>}
+      </div>
+      {others.map((p) => (
+        <div key={p.id} className="flex items-center gap-3">
+          <Avatar player={p} size={36} dim={!p.connected} />
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-semibold">{p.name}</div>
+            <div className={`text-xs ${p.connected ? "text-good" : "text-muted"}`}>{p.connected ? "Connected" : "Offline"}</div>
+          </div>
+          <button
+            className="btn min-h-11 px-3 py-1 text-sm"
+            onClick={() => confirm(`Make ${p.name} the host? You'll become a regular player.`) && send({ type: "passHost", playerId: p.id })}
+          >
+            👑 Make host
+          </button>
+          <button
+            className="btn btn-danger min-h-11 px-3 py-1 text-sm"
+            aria-label={`Remove ${p.name}`}
+            onClick={() => confirm(`Remove ${p.name} from the room?`) && send({ type: "removePlayer", playerId: p.id })}
+          >
+            Remove
+          </button>
+        </div>
+      ))}
+    </section>
   );
 }
 
