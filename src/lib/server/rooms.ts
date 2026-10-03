@@ -135,6 +135,43 @@ export async function createRoom(input: { houseKey: string | null; ip: string })
   throw new GameError("Couldn't create a room. Try again.", 503);
 }
 
+/**
+ * "Start a fresh room" (from the TV or the host): a new code for the same TV (it keeps its
+ * display token and house deck) with the same settings. The old room points to
+ * the new one so the TV and phones can follow.
+ */
+export async function startFreshRoom(code: string, token: string | null, ip: string) {
+  const store = getStore();
+  const old = await loadOrThrow(store, code);
+  const actor = authenticate(old.state, token);
+  // The TV itself or the current host may start over.
+  const allowed = actor?.kind === "display" || (actor?.kind === "player" && actor.id === old.state.hostId);
+  if (!allowed) throw new GameError("Only the host or the TV can start a fresh room.", 403);
+  if (old.state.movedTo) return { code: old.state.movedTo };
+  const ipHash = hashSecret(`ip:${ip}`);
+  if ((await store.roomsCreatedSince(ipHash, Date.now() - 60 * 60 * 1000)) >= ROOM_CREATE_LIMIT) {
+    throw new GameError("Too many rooms created. Try again later.", 429);
+  }
+  for (let i = 0; i < 10; i++) {
+    const next = createRoomState({
+      code: newCode(),
+      displayTokenHash: old.state.displayTokenHash,
+      houseKeyHash: old.state.houseKeyHash,
+      houseCount: old.state.houseCount,
+      now: Date.now(),
+    });
+    next.settings = structuredClone(old.state.settings);
+    if (old.state.sound) next.sound = { ...old.state.sound };
+    if (await store.createRoom(next, ipHash)) {
+      const { state } = await mutate(code, (draft) => {
+        draft.movedTo ??= next.code;
+      });
+      return { code: state.movedTo! };
+    }
+  }
+  throw new GameError("Couldn't create a room. Try again.", 503);
+}
+
 export async function joinRoom(
   code: string,
   input: { name: string; avatar: string; color: string },

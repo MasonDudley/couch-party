@@ -153,6 +153,8 @@ export interface RoomState {
   gameNumber: number;
   /** TV audio levels, controlled from the host phone. Optional for rooms created before it existed. */
   sound?: SoundLevels;
+  /** Set when the host started a fresh room; everyone should follow to this code. */
+  movedTo?: string;
 }
 
 export interface SoundLevels {

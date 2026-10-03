@@ -65,6 +65,16 @@ function Display({ code, token }: { code: string; token: string }) {
   useSoundCues(view, countdown?.seconds ?? null);
   const audioBlocked = useTvAudio(view?.sound);
 
+  // When a fresh room is started (here or from the host's phone), follow it.
+  const router = useRouter();
+  const movedTo = view?.movedTo ?? null;
+  useEffect(() => {
+    if (!movedTo) return;
+    displays.set(movedTo, token);
+    lastDisplay.set(movedTo);
+    router.replace(`/tv/${movedTo}`);
+  }, [movedTo, token, router]);
+
   useEffect(() => {
     lastDisplay.set(code);
     // A device that's showing a room is the TV, so skip the join screen next time.
@@ -94,7 +104,7 @@ function Display({ code, token }: { code: string; token: string }) {
 
   return (
     <main className="stage stage-blobs flex h-dvh flex-col overflow-hidden" style={{ ["--deck-accent" as string]: accent }}>
-      <Header view={view} joinUrl={joinUrl} audioBlocked={audioBlocked} />
+      <Header view={view} joinUrl={joinUrl} audioBlocked={audioBlocked} token={token} />
       {offline && (
         <div role="status" className="anim-rise bg-accent/90 px-6 py-2 text-center font-bold text-black">
           Reconnecting to the room…
@@ -125,7 +135,7 @@ function CardIntro({ number, total }: { number: number; total: number }) {
 }
 const INTRO_MS = 900;
 
-function Header({ view, joinUrl, audioBlocked }: { view: RoomView; joinUrl: string; audioBlocked: boolean }) {
+function Header({ view, joinUrl, audioBlocked, token }: { view: RoomView; joinUrl: string; audioBlocked: boolean; token: string }) {
   const host = view.players.find((p) => p.isHost);
   return (
     <header className="flex items-center gap-6 px-10 py-5">
@@ -147,12 +157,56 @@ function Header({ view, joinUrl, audioBlocked }: { view: RoomView; joinUrl: stri
             {!host.connected && " (reconnecting)"}
           </span>
         )}
+        <NewRoomButton code={view.code} token={token} />
         <SoundStatus sound={view.sound} blocked={audioBlocked} />
         <span className="rounded-xl bg-white px-4 py-2 font-display text-3xl font-extrabold tracking-[0.2em] text-bg">
           {view.code}
         </span>
       </div>
     </header>
+  );
+}
+
+/**
+ * Optional, remote-friendly way to start over from the TV. Needs a second press
+ * so a stray click of the remote can't wipe a game.
+ */
+function NewRoomButton({ code, token }: { code: string; token: string }) {
+  const router = useRouter();
+  const [armed, setArmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const t = setTimeout(() => setArmed(false), 5000);
+    return () => clearTimeout(t);
+  }, [armed]);
+  const press = async () => {
+    if (!armed) {
+      setArmed(true);
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/rooms/${code}/fresh`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+      const body = await res.json();
+      if (res.ok && body.code) {
+        displays.set(body.code, token);
+        lastDisplay.set(body.code);
+        router.replace(`/tv/${body.code}`);
+      }
+    } finally {
+      setBusy(false);
+      setArmed(false);
+    }
+  };
+  return (
+    <button
+      className={`btn min-h-0 px-4 py-2 text-base ${armed ? "btn-primary anim-pop" : "btn-ghost text-muted"}`}
+      onClick={press}
+      disabled={busy}
+    >
+      {busy ? "Starting…" : armed ? "Press again for a new room" : "🔄 New room"}
+    </button>
   );
 }
 

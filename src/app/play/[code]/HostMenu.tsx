@@ -3,7 +3,9 @@
 // Everything a host needs occasionally lives here, behind the ⚙️ button, so
 // the main screen only shows the next action.
 
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { quickJoin } from "@/lib/client/quickJoin";
 import type { Action } from "@/lib/game/types";
 import type { RoomView } from "@/lib/game/view";
 import { HouseDeckList } from "@/components/HouseDeck";
@@ -20,6 +22,27 @@ export function hostNeedsAttention(view: RoomView) {
 export function HostMenu({ view, send, token, onClose }: { view: RoomView; send: Send; token: string; onClose: () => void }) {
   const [peek, setPeek] = useState(false);
   const [deckOpen, setDeckOpen] = useState(false);
+  const [freshBusy, setFreshBusy] = useState(false);
+  const router = useRouter();
+
+  // New code, same TV and settings. The host joins first so they stay host.
+  const startFresh = async () => {
+    if (!confirm("Start a brand-new room? Everyone gets a new code to join, and scores reset.")) return;
+    setFreshBusy(true);
+    try {
+      const res = await fetch(`/api/rooms/${view.code}/fresh`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+      const body = await res.json();
+      if (!res.ok) {
+        alert(body.error ?? "Couldn't start a new room.");
+        return;
+      }
+      await quickJoin(body.code);
+      onClose();
+      router.push(`/play/${body.code}`);
+    } finally {
+      setFreshBusy(false);
+    }
+  };
   const round = view.round;
   const inRound = Boolean(round) && ["opening_vote", "split", "discussion", "final_vote"].includes(view.phase);
   const inGame = !["lobby", "recap"].includes(view.phase);
@@ -94,8 +117,8 @@ export function HostMenu({ view, send, token, onClose }: { view: RoomView; send:
             {deckOpen && <HouseDeckList endpoint={`/api/rooms/${view.code}/house`} token={token} compact />}
           </Section>
 
-          {inGame && (
-            <Section title="Game">
+          <Section title="Game">
+            {inGame && (
               <button
                 className="btn btn-danger"
                 onClick={() => {
@@ -107,8 +130,12 @@ export function HostMenu({ view, send, token, onClose }: { view: RoomView; send:
               >
                 End game
               </button>
-            </Section>
-          )}
+            )}
+            <button className="btn" onClick={startFresh} disabled={freshBusy}>
+              {freshBusy ? "Starting…" : "🔄 Start a fresh room"}
+            </button>
+            <p className="text-sm text-muted">New code on the TV, same settings. Players and scores start over.</p>
+          </Section>
         </div>
       </div>
     </div>

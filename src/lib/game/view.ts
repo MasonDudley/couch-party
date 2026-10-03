@@ -59,6 +59,7 @@ export interface RoomView {
   houseCount: number;
   gameNumber: number;
   sound: SoundLevels;
+  movedTo: string | null;
   submitProgress: { done: number; total: number; perPlayer: number; submitted: number } | null;
   reviewCount: number;
   round: null | {
@@ -284,6 +285,7 @@ export function buildView(
     houseCount: state.houseCount,
     gameNumber: state.gameNumber,
     sound: state.sound ?? DEFAULT_SOUND,
+    movedTo: state.movedTo ?? null,
     submitProgress,
     reviewCount: state.submissions.length,
     round: roundView,

@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
+import { quickJoin } from "@/lib/client/quickJoin";
 import { useCallback, useEffect, useState } from "react";
 import type { Action, Side } from "@/lib/game/types";
 import type { RoomView } from "@/lib/game/view";
@@ -93,6 +94,8 @@ function Controller({ code, seat, onLostSeat }: { code: string; seat: Seat; onLo
     );
   }
 
+  if (view.movedTo) return <MovedScreen to={view.movedTo} />;
+
   return (
     <Shell>
       <TopBar view={view} onMenu={() => setMenuOpen(true)} />
@@ -117,6 +120,26 @@ function Controller({ code, seat, onLostSeat }: { code: string; seat: Seat; onLo
           {actionError}
         </div>
       )}
+    </Shell>
+  );
+}
+
+/** The TV or host started a fresh room: one tap to follow. */
+function MovedScreen({ to }: { to: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    await quickJoin(to); // falls back to the join form if there's no saved name
+    router.push(`/play/${to}`);
+  };
+  return (
+    <Shell>
+      <Status emoji="🆕" title="A fresh room is ready" body={`The game moved to room ${to}. Your old scores stay behind.`}>
+        <button className="btn btn-primary min-h-16 text-xl" onClick={go} disabled={busy}>
+          {busy ? "Joining…" : `Join room ${to}`}
+        </button>
+      </Status>
     </Shell>
   );
 }
