@@ -3,6 +3,7 @@
 
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
+import { after } from "next/server";
 import { addPlayer, applyAction, createRoomState, GameError, maintain } from "@/lib/game/engine";
 import { buildView, type RoomView } from "@/lib/game/view";
 import type { Action, Actor, Card, RoomState } from "@/lib/game/types";
@@ -39,7 +40,13 @@ async function notify(code: string, version: number) {
   try {
     await fetch(`${url}/realtime/v1/api/broadcast`, {
       method: "POST",
-      headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      // New-style secret keys (sb_secret_…) must only go in the apikey header;
+      // legacy JWT keys also need to be sent as a bearer token.
+      headers: {
+        apikey: key,
+        ...(key.startsWith("eyJ") ? { Authorization: `Bearer ${key}` } : {}),
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify({ messages: [{ topic: `room-${code}`, event: "changed", payload: { version } }] }),
       signal: AbortSignal.timeout(2000),
     });
@@ -90,7 +97,8 @@ async function mutate<T>(
       return { state: room.state, version: room.version, value };
     }
     if (await store.updateRoom(code, room.version, draft)) {
-      void notify(code, room.version + 1);
+      // after() keeps the ping alive on serverless once the response is sent.
+      after(() => notify(code, room.version + 1));
       return { state: draft, version: room.version + 1, value };
     }
     await new Promise((r) => setTimeout(r, 15 + Math.random() * 40 * (attempt + 1)));
@@ -108,7 +116,7 @@ export async function createRoom(input: { houseKey: string | null; ip: string })
   if (recent >= ROOM_CREATE_LIMIT) throw new GameError("Too many rooms created. Try again later.", 429);
 
   // Opportunistic cleanup so abandoned rooms don't pile up between cron runs.
-  void store.cleanup(Date.now() - ROOM_TTL_MS).catch(() => {});
+  after(() => store.cleanup(Date.now() - ROOM_TTL_MS).catch(() => {}));
 
   const houseKeyHash = input.houseKey ? hashSecret(`house:${input.houseKey}`) : null;
   const houseCount = houseKeyHash ? (await store.listHouse(houseKeyHash)).length : 0;
