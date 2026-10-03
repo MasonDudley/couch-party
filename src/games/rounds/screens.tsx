@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AnswerBox,
   Choice,
@@ -87,7 +87,7 @@ export function RoundTv({
         </div>
       )}
       {g.options.length > 0 && (
-        <div className="tv-options flex-1">
+        <TvOptions stage={g.phaseId} count={g.options.length}>
           {g.options.map((o, i) => (
             <div
               key={o.id}
@@ -133,7 +133,7 @@ export function RoundTv({
               )}
             </div>
           ))}
-        </div>
+        </TvOptions>
       )}
       {g.phase === "answer" && g.id !== "trivia" && (
         <div className="flex flex-1 flex-col justify-center border-t border-line pt-6">
@@ -158,6 +158,65 @@ export function RoundTv({
     </div>
   );
 }
+/** A full room should never need someone to scroll the shared TV by hand. */
+function TvOptions({
+  children,
+  stage,
+  count,
+}: {
+  children: React.ReactNode;
+  stage: number;
+  count: number;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [overflow, setOverflow] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.scrollTop = 0;
+    const measure = () => setOverflow(el.scrollHeight > el.clientHeight + 2);
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    for (const child of el.children) observer.observe(child);
+    measure();
+    return () => observer.disconnect();
+  }, [stage, count]);
+  useEffect(() => {
+    if (!overflow) return;
+    const timer = setInterval(() => {
+      const el = ref.current;
+      if (!el) return;
+      const bottom = el.scrollHeight - el.clientHeight;
+      const top =
+        el.scrollTop >= bottom - 2
+          ? 0
+          : Math.min(bottom, el.scrollTop + el.clientHeight * 0.8);
+      el.scrollTo({
+        top,
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "instant"
+          : "smooth",
+      });
+    }, 8000);
+    return () => clearInterval(timer);
+  }, [overflow, stage]);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <div
+        ref={ref}
+        className={`tv-options flex-1 ${count > 6 ? "tv-options-many" : ""}`}
+      >
+        {children}
+      </div>
+      {overflow && (
+        <p className="text-center text-sm text-muted">
+          More answers · This screen scrolls automatically
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function RoundPhone({
   hub,
   game: g,
