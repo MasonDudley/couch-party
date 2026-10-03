@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { LIMITS } from "@/lib/game/engine";
-import type { Action, Card, Format, Heat } from "@/lib/game/types";
-import type { PublicCard, RoomView } from "@/lib/game/view";
+import { LIMITS } from "./engine";
+import type { Card, Format, Heat, SwayAction as Action } from "./types";
+import type { PublicCard, RoomView } from "./adapter";
 import { CardFace } from "@/components/ui";
 
 type Send = (a: Action) => Promise<boolean>;

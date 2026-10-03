@@ -64,7 +64,7 @@ export function AutoHost() {
   return (
     <main className="stage stage-blobs flex min-h-dvh flex-col items-center justify-center px-6 text-center">
       <div className="anim-float">
-        <Logo animate className="block text-8xl md:text-[10rem]" />
+        <Logo text="Couch Party" animate className="block text-8xl md:text-[10rem]" />
       </div>
       <p className="mt-6 text-2xl text-muted">
         {problem ? (

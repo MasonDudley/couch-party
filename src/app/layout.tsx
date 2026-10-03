@@ -6,8 +6,8 @@ const display = Bricolage_Grotesque({ variable: "--font-display", subsets: ["lat
 const body = Inter({ variable: "--font-body", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Sway — the party game of changing minds",
-  description: "Pick a side, make your case, and see who you can sway. One shared screen, everyone's phone as a controller.",
+  title: "Couch Party: party games on your TV",
+  description: "One shared screen, everyone's phone as a controller. Debate, bluff, guess, and laugh together.",
 };
 
 export const viewport: Viewport = {

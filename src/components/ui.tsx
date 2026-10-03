@@ -3,8 +3,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { DECKS } from "@/content";
-import type { PublicCard, PublicPlayer } from "@/lib/game/view";
-import type { Side } from "@/lib/game/types";
+import type { PublicCard } from "@/games/sway/view";
+import type { Side } from "@/games/sway/types";
 
 export const AVATARS = ["🦊", "🐸", "🦉", "🐙", "🦄", "🐼", "🐯", "🦖", "🐝", "🦩", "🐢", "👾", "🤖", "🌵", "🍕", "🚀"];
 export const COLORS = ["#ffb020", "#ff5fa2", "#6e8bff", "#3ee0a1", "#b57bff", "#ff7a45", "#4fd1ff", "#f5e663"];
@@ -274,7 +274,7 @@ export function Avatar({
   className = "",
   style,
 }: {
-  player: Pick<PublicPlayer, "avatar" | "color" | "name">;
+  player: { avatar: string; color: string; name: string };
   size?: number;
   dim?: boolean;
   badge?: React.ReactNode;
@@ -343,25 +343,27 @@ export function Confetti({ count = 60 }: { count?: number }) {
   );
 }
 
-export function Logo({ className = "", animate = false }: { className?: string; animate?: boolean }) {
-  const letters: [string, string][] = [
-    ["S", "text-side-a"],
-    ["w", ""],
-    ["a", "text-accent"],
-    ["y", "text-side-b"],
-  ];
+const LOGO_COLORS = ["text-side-a", "", "text-accent", "text-side-b"];
+
+/** Wordmark with each letter in the brand colors. Defaults to the hub name. */
+export function Logo({ className = "", animate = false, text = "Couch Party" }: { className?: string; animate?: boolean; text?: string }) {
+  let i = 0;
   return (
-    <span className={`font-display font-extrabold tracking-tight ${className}`} aria-label="Sway">
-      {letters.map(([ch, color], i) => (
-        <span
-          key={i}
-          aria-hidden
-          className={`inline-block ${color} ${animate ? "anim-stamp" : ""}`}
-          style={animate ? { animationDelay: `${i * 110}ms` } : undefined}
-        >
-          {ch}
-        </span>
-      ))}
+    <span className={`font-display font-extrabold tracking-tight ${className}`} aria-label={text}>
+      {[...text].map((ch, k) => {
+        if (ch === " ") return <span key={k}> </span>;
+        const color = LOGO_COLORS[i++ % LOGO_COLORS.length];
+        return (
+          <span
+            key={k}
+            aria-hidden
+            className={`inline-block ${color} ${animate ? "anim-stamp" : ""}`}
+            style={animate ? { animationDelay: `${k * 70}ms` } : undefined}
+          >
+            {ch}
+          </span>
+        );
+      })}
     </span>
   );
 }

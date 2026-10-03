@@ -1,6 +1,7 @@
 // The room host's view of the house deck (same operations as /api/house, but
 // authorized by the host's seat instead of the deck key).
-import { cleanCard, GameError } from "@/lib/game/engine";
+import { GameError } from "@/lib/hub/kit";
+import { cleanCard } from "@/games/sway/engine";
 import { hostHouseDeck, normalizeCode, refreshHouseCount } from "@/lib/server/rooms";
 import { bearer, handle, readJson } from "@/lib/server/http";
 

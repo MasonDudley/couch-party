@@ -4,9 +4,10 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { after } from "next/server";
-import { addPlayer, applyAction, createRoomState, GameError, maintain } from "@/lib/game/engine";
-import { buildView, type RoomView } from "@/lib/game/view";
-import type { Action, Actor, Card, RoomState } from "@/lib/game/types";
+import { GameError } from "@/lib/hub/kit";
+import { addPlayer, applyHubAction, createHubState, maintainHub, moduleFor } from "@/lib/hub/engine";
+import { buildHubView, type HubView } from "@/lib/hub/view";
+import type { Actor, HouseSaveCard, HubState } from "@/lib/hub/types";
 import { getStore, type Store } from "./store";
 
 const CODE_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ"; // no vowels: avoids accidental words and I/O confusion
@@ -57,7 +58,7 @@ async function notify(code: string, version: number) {
 
 // ---------------------------------------------------------------------------
 
-function authenticate(state: RoomState, token: string | null): Actor | null {
+function authenticate(state: HubState, token: string | null): Actor | null {
   if (!token) return null;
   const hash = hashSecret(token);
   if (hash === state.displayTokenHash) return { kind: "display" };
@@ -67,7 +68,8 @@ function authenticate(state: RoomState, token: string | null): Actor | null {
 
 async function loadOrThrow(store: Store, code: string) {
   const room = await store.getRoom(code);
-  if (!room) throw new GameError("Room not found. Check the code, or it may have expired.", 404);
+  // Rooms saved by an older version of the app can't be played; treat them as expired.
+  if (!room || room.state.hubVersion !== 2) throw new GameError("Room not found. Check the code, or it may have expired.", 404);
   return room;
 }
 
@@ -77,8 +79,8 @@ async function loadOrThrow(store: Store, code: string) {
  */
 async function mutate<T>(
   code: string,
-  fn: (state: RoomState, now: number) => Promise<T> | T,
-): Promise<{ state: RoomState; version: number; value: T }> {
+  fn: (state: HubState, now: number) => Promise<T> | T,
+): Promise<{ state: HubState; version: number; value: T }> {
   const store = getStore();
   for (let attempt = 0; attempt < 8; attempt++) {
     const room = await loadOrThrow(store, code);
@@ -123,7 +125,7 @@ export async function createRoom(input: { houseKey: string | null; ip: string })
   const displayToken = newToken();
   for (let i = 0; i < 10; i++) {
     const code = newCode();
-    const state = createRoomState({
+    const state = createHubState({
       code,
       displayTokenHash: hashSecret(displayToken),
       houseKeyHash,
@@ -153,15 +155,14 @@ export async function startFreshRoom(code: string, token: string | null, ip: str
     throw new GameError("Too many rooms created. Try again later.", 429);
   }
   for (let i = 0; i < 10; i++) {
-    const next = createRoomState({
+    const next = createHubState({
       code: newCode(),
       displayTokenHash: old.state.displayTokenHash,
       houseKeyHash: old.state.houseKeyHash,
       houseCount: old.state.houseCount,
       now: Date.now(),
+      carryOver: old.state,
     });
-    next.settings = structuredClone(old.state.settings);
-    if (old.state.sound) next.sound = { ...old.state.sound };
     if (await store.createRoom(next, ipHash)) {
       const { state } = await mutate(code, (draft) => {
         draft.movedTo ??= next.code;
@@ -184,7 +185,7 @@ export async function joinRoom(
 }
 
 /** Fetch a viewer's snapshot. Also records presence and runs timed transitions. */
-export async function getView(code: string, token: string | null): Promise<RoomView> {
+export async function getView(code: string, token: string | null): Promise<HubView> {
   const store = getStore();
   const room = await loadOrThrow(store, code);
   const actor = authenticate(room.state, token);
@@ -196,35 +197,46 @@ export async function getView(code: string, token: string | null): Promise<RoomV
 
   let { state, version } = room;
   const probe = structuredClone(state);
-  if (maintain(probe, presence, now)) {
+  maintainHub(probe, presence, now);
+  if (JSON.stringify(probe) !== JSON.stringify(state)) {
     ({ state, version } = await mutate(code, async (draft, t) => {
-      maintain(draft, await store.getPresence(code), t);
+      maintainHub(draft, await store.getPresence(code), t);
     }));
   }
-  return buildView(state, actor, presence, Date.now(), version);
+  return buildHubView(state, actor, presence, Date.now(), version);
 }
 
-const NEEDS_HOUSE: Action["type"][] = ["start", "finishReview"];
+/** Whether this action might start a game that draws from the house deck. */
+function needsHouse(hub: HubState, action: unknown): boolean {
+  const a = (action ?? {}) as { type?: string; action?: { type?: string } };
+  const id = hub.game?.id ?? hub.selectedGame;
+  try {
+    if (!moduleFor(id).usesHouseDeck) return false;
+  } catch {
+    return false;
+  }
+  return a.type === "startGame" || (a.type === "game" && a.action?.type === "finishReview");
+}
 
-export async function act(code: string, token: string | null, action: Action): Promise<RoomView> {
+export async function act(code: string, token: string | null, action: unknown): Promise<HubView> {
   const store = getStore();
   const { state, version } = await mutate(code, async (draft, now) => {
     const actor = authenticate(draft, token);
     if (!actor) throw new GameError("You're not in this room.", 401);
     const presence = await store.getPresence(code);
     if (actor.kind === "player") presence[actor.id] = now;
-    let houseCards: Card[] = [];
-    if (NEEDS_HOUSE.includes(action.type) && draft.houseKeyHash) {
+    let houseCards: HouseSaveCard[] = [];
+    if (draft.houseKeyHash && needsHouse(draft, action)) {
       houseCards = await store.listHouse(draft.houseKeyHash);
     }
-    applyAction(draft, actor, action, { now, presence, houseCards });
-    maintain(draft, presence, now);
+    applyHubAction(draft, actor, action, { now, presence, houseCards });
+    maintainHub(draft, presence, now);
   });
   const room = { state, version };
   const actor = authenticate(room.state, token)!;
   if (actor.kind === "player") await store.touchPresence(code, actor.id, Date.now());
   const presence = await store.getPresence(code);
-  return buildView(room.state, actor, presence, Date.now(), room.version);
+  return buildHubView(room.state, actor, presence, Date.now(), room.version);
 }
 
 // ---------------------------------------------------------------------------

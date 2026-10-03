@@ -1,6 +1,7 @@
 // House deck management. The deck is identified by a secret key kept on the
 // device that hosts the shared display (and anyone that device shares a link with).
-import { cleanCard, GameError } from "@/lib/game/engine";
+import { GameError } from "@/lib/hub/kit";
+import { cleanCard } from "@/games/sway/engine";
 import { hashSecret } from "@/lib/server/rooms";
 import { getStore } from "@/lib/server/store";
 import { bearer, handle, readJson } from "@/lib/server/http";

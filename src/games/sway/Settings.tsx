@@ -2,47 +2,19 @@
 
 import { useState } from "react";
 import { DECKS } from "@/content";
-import type { Action, SettingsPatch } from "@/lib/game/types";
-import type { RoomView } from "@/lib/game/view";
+import type { HubView } from "@/lib/hub/view";
+import { Choice } from "@/components/game";
+import type { Settings, SettingsPatch } from "./types";
 
-type Send = (a: Action) => Promise<boolean>;
+type SendHub = (a: unknown) => Promise<boolean>;
 
-function Choice<T extends string | number | boolean>({
-  value,
-  options,
-  onChange,
-  label,
-}: {
-  value: T;
-  options: { value: T; label: string; disabled?: boolean }[];
-  onChange: (v: T) => void;
-  label: string;
-}) {
-  return (
-    <fieldset>
-      <legend className="mb-2 text-sm font-semibold uppercase tracking-wider text-muted">{label}</legend>
-      <div className="flex flex-wrap gap-2">
-        {options.map((o) => (
-          <button
-            key={String(o.value)}
-            type="button"
-            className="chip"
-            aria-pressed={o.value === value}
-            disabled={o.disabled}
-            onClick={() => onChange(o.value)}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
-    </fieldset>
-  );
-}
-
-export function HostLobby({ view, send }: { view: RoomView; send: Send }) {
-  const s = view.settings;
+/** Host's lobby setup for Sway. */
+export function SwaySettings({ hub, settings, sendHub }: { hub: HubView; settings: unknown; sendHub: SendHub }) {
+  const s = settings as Settings;
+  const view = hub;
+  const send = sendHub;
   const [topic, setTopic] = useState(s.crowd.topic);
-  const patch = (p: SettingsPatch) => send({ type: "settings", patch: p });
+  const patch = (p: SettingsPatch) => send({ type: "gameSettings", patch: p });
   const toggleDeck = (id: string) =>
     patch({ decks: s.decks.includes(id) ? s.decks.filter((d) => d !== id) : [...s.decks, id] });
   const usesBuiltIn = s.mode === "classic" || s.mode === "house" || (s.mode === "crowd" && s.crowd.pool === "mixed");
@@ -52,7 +24,7 @@ export function HostLobby({ view, send }: { view: RoomView; send: Send }) {
 
   async function quickPlay(deck: string) {
     if (await patch({ mode: "classic", decks: [deck], rounds: 5, timerPreset: "standard" })) {
-      await send({ type: "start" });
+      await send({ type: "startGame" });
     }
   }
 
@@ -249,26 +221,10 @@ export function HostLobby({ view, send }: { view: RoomView; send: Send }) {
                 { value: 3, label: "3" },
               ]}
             />
-            <Choice
-              label="Late joiners"
-              value={s.allowLateJoin}
-              onChange={(allowLateJoin) => patch({ allowLateJoin })}
-              options={[
-                { value: true, label: "Allowed" },
-                { value: false, label: "Locked" },
-              ]}
-            />
           </div>
         </details>
 
-        <button className="btn btn-primary text-xl" disabled={!canStart} onClick={() => send({ type: "start" })}>
-          {s.mode === "crowd" ? "Start writing cards" : "Start game"}
-        </button>
-        {!canStart && (
-          <p className="-mt-3 text-center text-sm text-muted">
-            {view.players.length < 2 ? "Need at least 2 players." : "Pick at least one deck."}
-          </p>
-        )}
+        {!canStart && view.players.length >= 2 && <p className="text-center text-sm text-accent">Pick at least one deck to play.</p>}
       </section>
     </div>
   );

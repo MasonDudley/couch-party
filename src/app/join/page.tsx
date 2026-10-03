@@ -19,9 +19,9 @@ export default function Join() {
     <main className="stage stage-blobs flex min-h-dvh flex-col items-center justify-center px-6 py-12">
       <div className="w-full max-w-md text-center">
         <div className="anim-float">
-          <Logo animate className="block text-7xl md:text-8xl" />
+          <Logo text="Couch Party" animate className="block text-7xl md:text-8xl" />
         </div>
-        <p className="mt-3 text-lg text-muted">Pick a side. Make your case. See who you can sway.</p>
+        <p className="mt-3 text-lg text-muted">Party games on the big screen. Your phone is the controller.</p>
 
         <form onSubmit={join} className="anim-rise panel mt-10 flex flex-col gap-4 p-6 text-left" style={{ animationDelay: "300ms" }}>
           <label htmlFor="code" className="font-display text-2xl font-bold">
@@ -44,10 +44,10 @@ export default function Join() {
 
         <div className="mt-8 grid grid-cols-2 gap-3 text-left">
           {[
-            ["1", "Vote in secret", "Pick a side on your phone."],
-            ["2", "See the split", "The big screen shows how the room leans."],
-            ["3", "Make your case", "Debate out loud before time runs out."],
-            ["4", "Vote again", "Points for changing minds, and for changing yours."],
+            ["1", "Join the room", "Scan the QR code or type the code."],
+            ["2", "Pick a name", "And an icon so people know it's you."],
+            ["3", "Host picks a game", "Debates, bluffing, trivia, and more."],
+            ["4", "Play together", "Your phone is the controller. Watch the TV."],
           ].map(([n, title, text]) => (
             <div key={n} className="anim-rise rounded-2xl bg-white/5 p-4" style={{ animationDelay: `${400 + Number(n) * 100}ms` }}>
               <div className="font-display text-2xl font-extrabold text-accent">{n}</div>

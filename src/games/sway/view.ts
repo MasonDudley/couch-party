@@ -1,8 +1,11 @@
-// Builds the per-viewer snapshot sent to clients. This is the privacy boundary:
-// nothing here may leak another player's vote, a hidden author, or moderation detail.
+// Sway's per-viewer snapshot. This is its privacy boundary: nothing here may
+// leak another player's vote, a hidden author, or moderation detail.
 
-import { DEFAULT_SOUND, isConnected, skipThreshold } from "./engine";
-import type { Actor, Card, Phase, Presence, RoomState, RoundResult, Settings, Side, SoundLevels, Submission } from "./types";
+import type { GameCtx, GameMeta } from "@/lib/hub/module";
+import type { Mood } from "@/lib/client/music";
+import { DECKS } from "@/content";
+import { skipThreshold } from "./engine";
+import type { Card, Phase, RoundResult, Settings, Side, Submission, SwayState } from "./types";
 
 export interface PublicCard {
   id: string;
@@ -17,18 +20,14 @@ export interface PublicCard {
   author?: string;
 }
 
-export interface PublicPlayer {
+export interface SwayPlayer {
   id: string;
-  name: string;
-  avatar: string;
-  color: string;
   score: number;
   persuasion: number;
   openness: number;
-  connected: boolean;
-  isHost: boolean;
+  /** Joined mid-round; votes from the next card. */
   spectator: boolean;
-  /** Has finished the current input step (vote, submissions, keep vote). */
+  /** Has finished the current input step. */
   done: boolean;
 }
 
@@ -44,22 +43,12 @@ export interface RecapView {
   roundsPlayed: number;
 }
 
-export interface RoomView {
-  code: string;
-  now: number;
-  version: number;
-  viewer: "display" | "player";
+export interface SwayView {
+  meta: GameMeta;
   phase: Phase;
   phaseId: number;
-  phaseEndsAt: number | null;
-  pausedRemainingMs: number | null;
   settings: Settings;
-  players: PublicPlayer[];
-  hostId: string | null;
-  houseCount: number;
-  gameNumber: number;
-  sound: SoundLevels;
-  movedTo: string | null;
+  stats: SwayPlayer[];
   submitProgress: { done: number; total: number; perPlayer: number; submitted: number } | null;
   reviewCount: number;
   round: null | {
@@ -84,11 +73,6 @@ export interface RoomView {
   };
   recap: RecapView | null;
   me: null | {
-    id: string;
-    name: string;
-    avatar: string;
-    color: string;
-    isHost: boolean;
     spectator: boolean;
     score: number;
     openingVote: Side | null;
@@ -110,13 +94,7 @@ export interface RoomView {
 }
 
 export function publicCard(card: Card, author?: string): PublicCard {
-  const out: PublicCard = {
-    id: card.id,
-    deck: card.deck,
-    format: card.format,
-    heat: card.heat,
-    source: card.source,
-  };
+  const out: PublicCard = { id: card.id, deck: card.deck, format: card.format, heat: card.heat, source: card.source };
   if (card.text) out.text = card.text;
   if (card.sideA) out.sideA = card.sideA;
   if (card.sideB) out.sideB = card.sideB;
@@ -127,17 +105,23 @@ export function publicCard(card: Card, author?: string): PublicCard {
 
 const VOTE_PHASES_WITH_SPLIT: Phase[] = ["split", "discussion", "final_vote", "result", "keep"];
 
-export function buildView(
-  state: RoomState,
-  actor: Actor,
-  presence: Presence,
-  now: number,
-  version: number,
-): RoomView {
+const MOODS: Record<Phase, Mood> = {
+  submit: "lobby",
+  review: "lobby",
+  opening_vote: "vote",
+  split: "vote",
+  final_vote: "vote",
+  discussion: "debate",
+  result: "reveal",
+  keep: "reveal",
+  recap: "recap",
+};
+
+export function buildSwayView(state: SwayState, viewerId: string | null, ctx: GameCtx): SwayView {
   const round = state.round;
-  const nameOf = (id?: string) => state.players.find((p) => p.id === id)?.name ?? "A former player";
-  const meId = actor.kind === "player" ? actor.id : null;
-  const isHost = meId !== null && meId === state.hostId;
+  const nameOf = (id?: string) => ctx.players.find((p) => p.id === id)?.name ?? "A former player";
+  const isHost = viewerId !== null && viewerId === ctx.hostId;
+  const stat = (id: string) => state.stats[id] ?? { score: 0, persuasion: 0, openness: 0 };
 
   const doneFor = (id: string): boolean => {
     switch (state.phase) {
@@ -154,25 +138,17 @@ export function buildView(
     }
   };
 
-  const players: PublicPlayer[] = state.players.map((p) => ({
+  const stats: SwayPlayer[] = ctx.players.map((p) => ({
     id: p.id,
-    name: p.name,
-    avatar: p.avatar,
-    color: p.color,
-    score: p.score,
-    persuasion: p.persuasion,
-    openness: p.openness,
-    connected: isConnected(presence, p.id, now),
-    isHost: p.id === state.hostId,
-    spectator: p.spectator,
+    ...stat(p.id),
+    spectator: Boolean(round) && !round!.participants.includes(p.id),
     done: doneFor(p.id),
   }));
 
-  const revealEach = state.settings.authorReveal === "each";
-  let roundView: RoomView["round"] = null;
+  let roundView: SwayView["round"] = null;
   if (round) {
     const showAuthor =
-      round.card.source === "custom" && revealEach && (state.phase === "result" || state.phase === "keep");
+      round.card.source === "custom" && state.settings.authorReveal === "each" && (state.phase === "result" || state.phase === "keep");
     const votes = state.phase === "final_vote" ? round.finalVotes : round.openingVotes;
     const opening = Object.values(round.openingVotes);
     roundView = {
@@ -194,10 +170,8 @@ export function buildView(
             movedToB: round.result.movedToB,
           }
         : null,
-      awards: round.result
-        ? Object.entries(round.result.awards).map(([id, a]) => ({ id, ...a }))
-        : [],
-      skipThreshold: skipThreshold(state, presence, now),
+      awards: round.result ? Object.entries(round.result.awards).map(([id, a]) => ({ id, ...a })) : [],
+      skipThreshold: skipThreshold(state, ctx),
       keep: round.keep
         ? {
             eligible: round.keep.eligible.length,
@@ -212,57 +186,40 @@ export function buildView(
     };
   }
 
-  let submitProgress: RoomView["submitProgress"] = null;
+  let submitProgress: SwayView["submitProgress"] = null;
   if (state.phase === "submit" || state.phase === "review") {
-    const required = state.settings.crowd.cardsPerPlayer;
     submitProgress = {
-      done: state.players.filter((p) => doneFor(p.id) || state.phase === "review").length,
-      total: state.players.length,
-      perPlayer: required,
+      done: ctx.players.filter((p) => doneFor(p.id) || state.phase === "review").length,
+      total: ctx.players.length,
+      perPlayer: state.settings.crowd.cardsPerPlayer,
       submitted: state.submissions.length,
     };
   }
 
-  let me: RoomView["me"] = null;
-  if (meId) {
-    const p = state.players.find((x) => x.id === meId);
-    if (p) {
-      const participant = Boolean(round?.participants.includes(p.id));
-      const isAuthor = round?.card.authorId === p.id;
-      me = {
-        id: p.id,
-        name: p.name,
-        avatar: p.avatar,
-        color: p.color,
-        isHost,
-        spectator: p.spectator || (Boolean(round) && !participant),
-        score: p.score,
-        openingVote: round?.openingVotes[p.id] ?? null,
-        finalVote: round?.finalVotes[p.id] ?? null,
-        canVote: participant,
-        skipRequested: Boolean(round?.skipRequests.includes(p.id)),
-        reported: Boolean(round?.reports.includes(p.id)),
-        keepVote: round?.keep && p.id in round.keep.votes ? round.keep.votes[p.id] : null,
-        canKeepVote: Boolean(round?.keep?.eligible.includes(p.id)) && state.settings.keepThreshold !== "host",
-        isAuthor: Boolean(isAuthor),
-        submissions: state.submissions
-          .filter((s) => s.authorId === p.id)
-          .map((s) => ({ id: s.id, card: publicCard(s.card) })),
-      };
-    }
+  let me: SwayView["me"] = null;
+  if (viewerId && ctx.players.some((p) => p.id === viewerId)) {
+    const participant = Boolean(round?.participants.includes(viewerId));
+    me = {
+      spectator: Boolean(round) && !participant,
+      score: stat(viewerId).score,
+      openingVote: round?.openingVotes[viewerId] ?? null,
+      finalVote: round?.finalVotes[viewerId] ?? null,
+      canVote: participant,
+      skipRequested: Boolean(round?.skipRequests.includes(viewerId)),
+      reported: Boolean(round?.reports.includes(viewerId)),
+      keepVote: round?.keep && viewerId in round.keep.votes ? round.keep.votes[viewerId] : null,
+      canKeepVote: Boolean(round?.keep?.eligible.includes(viewerId)) && state.settings.keepThreshold !== "host",
+      isAuthor: round?.card.authorId === viewerId,
+      submissions: state.submissions.filter((s) => s.authorId === viewerId).map((s) => ({ id: s.id, card: publicCard(s.card) })),
+    };
   }
 
-  let host: RoomView["host"] = null;
+  let host: SwayView["host"] = null;
   if (isHost) {
     host = {
       review:
         state.phase === "review" || state.phase === "submit"
-          ? state.submissions.map((s) => ({
-              id: s.id,
-              status: s.status,
-              author: nameOf(s.authorId),
-              card: publicCard(s.card),
-            }))
+          ? state.submissions.map((s) => ({ id: s.id, status: s.status, author: nameOf(s.authorId), card: publicCard(s.card) }))
           : [],
       nextCard: state.queue[0] ? publicCard(state.queue[0]) : null,
       skipRequests: round?.skipRequests.length ?? 0,
@@ -270,38 +227,67 @@ export function buildView(
     };
   }
 
+  const timed = ["opening_vote", "discussion", "final_vote"].includes(state.phase);
+  const progressPhase = ["submit", "opening_vote", "final_vote", "keep"].includes(state.phase);
+  const result = round?.result;
+  const meta: GameMeta = {
+    // Keep-vote resolution changes the screen too, so include it.
+    stageKey: `${state.phase}:${round?.card.id ?? ""}:${round?.keep?.resolved ? "kept" : ""}`,
+    mood: MOODS[state.phase],
+    cue:
+      state.phase === "opening_vote"
+        ? "card"
+        : state.phase === "split"
+          ? "reveal"
+          : state.phase === "result"
+            ? result && result.movedToA + result.movedToB > 0
+              ? "sting"
+              : "thud"
+            : state.phase === "keep" && round?.keep?.resolved
+              ? round.keep.kept
+                ? "sting"
+                : "thud"
+              : state.phase === "recap"
+                ? "fanfare"
+                : null,
+    endsAt: state.timer.endsAt,
+    pausedMs: state.timer.pausedMs,
+    timerTotal: timed || state.phase === "split" || state.phase === "keep" ? state.timer.total : null,
+    doneIds: progressPhase ? stats.filter((s) => s.done).map((s) => s.id) : null,
+    scores: state.phase === "submit" ? null : Object.fromEntries(stats.map((s) => [s.id, s.score])),
+    intense: state.phase === "discussion",
+    hideStrip: state.phase === "result" || state.phase === "recap",
+    badge: roundView ? `Card ${roundView.number} of ${roundView.total}` : undefined,
+    accent: round
+      ? round.card.source === "custom"
+        ? "#ff5fa2"
+        : round.card.source === "house"
+          ? "#3ee0a1"
+          : DECKS.find((d) => d.id === round.card.deck)?.accent
+      : undefined,
+  };
+
   return {
-    code: state.code,
-    now,
-    version,
-    viewer: actor.kind,
+    meta,
     phase: state.phase,
     phaseId: state.phaseId,
-    phaseEndsAt: state.phaseEndsAt,
-    pausedRemainingMs: state.pausedRemainingMs,
     settings: state.settings,
-    players,
-    hostId: state.hostId,
-    houseCount: state.houseCount,
-    gameNumber: state.gameNumber,
-    sound: state.sound ?? DEFAULT_SOUND,
-    movedTo: state.movedTo ?? null,
+    stats,
     submitProgress,
     reviewCount: state.submissions.length,
     round: roundView,
-    recap: state.phase === "recap" ? buildRecap(state, nameOf) : null,
+    recap: state.phase === "recap" ? buildRecap(state, ctx, nameOf) : null,
     me,
     host,
   };
 }
 
-function buildRecap(state: RoomState, nameOf: (id?: string) => string): RecapView {
+function buildRecap(state: SwayState, ctx: GameCtx, nameOf: (id?: string) => string): RecapView {
   const played = state.history.filter((h) => !h.skipped && h.result);
+  const stat = (id: string) => state.stats[id] ?? { score: 0, persuasion: 0, openness: 0 };
   const leaders = (key: "persuasion" | "openness") => {
-    const best = Math.max(0, ...state.players.map((p) => p[key]));
-    return best === 0
-      ? []
-      : state.players.filter((p) => p[key] === best).map((p) => ({ name: p.name, points: best }));
+    const best = Math.max(0, ...ctx.players.map((p) => stat(p.id)[key]));
+    return best === 0 ? [] : ctx.players.filter((p) => stat(p.id)[key] === best).map((p) => ({ name: p.name, points: best }));
   };
 
   let biggestSwing: RecapView["biggestSwing"] = null;
@@ -310,9 +296,7 @@ function buildRecap(state: RoomState, nameOf: (id?: string) => string): RecapVie
   for (const h of played) {
     const r = h.result!;
     const moved = r.movedToA + r.movedToB;
-    if (moved > 0 && (!biggestSwing || moved > biggestSwing.moved)) {
-      biggestSwing = { card: publicCard(h.card), moved };
-    }
+    if (moved > 0 && (!biggestSwing || moved > biggestSwing.moved)) biggestSwing = { card: publicCard(h.card), moved };
     const total = r.openingA + r.openingB;
     if (total >= 2) {
       const gap = Math.abs(r.openingA - r.openingB);
@@ -325,25 +309,15 @@ function buildRecap(state: RoomState, nameOf: (id?: string) => string): RecapVie
     }
   }
 
-  const revealAuthors = state.settings.authorReveal !== "never";
-  const authors = revealAuthors
-    ? played
-        .filter((h) => h.card.source === "custom")
-        .map((h) => ({ card: publicCard(h.card), author: nameOf(h.card.authorId) }))
-    : [];
+  const authors =
+    state.settings.authorReveal !== "never"
+      ? played.filter((h) => h.card.source === "custom").map((h) => ({ card: publicCard(h.card), author: nameOf(h.card.authorId) }))
+      : [];
 
   return {
-    scores: [...state.players]
-      .sort((a, b) => b.score - a.score)
-      .map((p) => ({
-        id: p.id,
-        name: p.name,
-        avatar: p.avatar,
-        color: p.color,
-        score: p.score,
-        persuasion: p.persuasion,
-        openness: p.openness,
-      })),
+    scores: [...ctx.players]
+      .sort((a, b) => stat(b.id).score - stat(a.id).score)
+      .map((p) => ({ id: p.id, name: p.name, avatar: p.avatar, color: p.color, ...stat(p.id) })),
     mostPersuasive: leaders("persuasion"),
     mostOpen: leaders("openness"),
     biggestSwing,

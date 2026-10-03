@@ -6,8 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
-import type { RoomView } from "@/lib/game/view";
-import type { Action } from "@/lib/game/types";
+import type { HubView as RoomView } from "@/lib/hub/view";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SUPABASE_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -112,7 +111,7 @@ export function useRoom(code: string, token: string | null) {
   }, [code, token, refresh]);
 
   // Refetch right after the current phase deadline.
-  const endsAt = view?.phaseEndsAt ?? null;
+  const endsAt = view?.game?.view.meta.endsAt ?? null;
   useEffect(() => {
     if (!endsAt) return;
     const wait = Math.max(0, endsAt - (Date.now() + offset.current)) + 350;
@@ -121,7 +120,7 @@ export function useRoom(code: string, token: string | null) {
   }, [endsAt, refresh]);
 
   const send = useCallback(
-    async (action: Action): Promise<boolean> => {
+    async (action: unknown): Promise<boolean> => {
       if (!token) return false;
       const sentAt = Date.now();
       try {
@@ -153,17 +152,18 @@ export function useRoom(code: string, token: string | null) {
   return { view, error, actionError, clearActionError: () => setActionError(null), offline, send, refresh, serverNow, joinOrigin };
 }
 
-/** Seconds remaining in the current phase, ticking locally against server time. */
+/** Seconds remaining in the current game timer, ticking locally against server time. */
 export function useCountdown(view: RoomView | null, serverNow: () => number) {
+  const meta = view?.game?.view.meta;
+  const endsAt = meta?.endsAt ?? null;
+  const pausedMs = meta?.pausedMs ?? null;
   const [, force] = useState(0);
   useEffect(() => {
-    if (!view?.phaseEndsAt) return;
+    if (!endsAt) return;
     const id = setInterval(() => force((n) => n + 1), 250);
     return () => clearInterval(id);
-  }, [view?.phaseEndsAt]);
-  if (!view) return null;
-  if (view.pausedRemainingMs !== null) return { seconds: Math.ceil(view.pausedRemainingMs / 1000), paused: true };
-  if (!view.phaseEndsAt) return null;
-  const ms = Math.max(0, view.phaseEndsAt - serverNow());
-  return { seconds: Math.ceil(ms / 1000), paused: false };
+  }, [endsAt]);
+  if (pausedMs !== null) return { seconds: Math.ceil(pausedMs / 1000), paused: true };
+  if (!endsAt) return null;
+  return { seconds: Math.ceil(Math.max(0, endsAt - serverNow()) / 1000), paused: false };
 }

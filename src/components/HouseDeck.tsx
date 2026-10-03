@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { DECKS } from "@/content";
-import type { Card, Heat } from "@/lib/game/types";
+import type { Card, Heat } from "@/games/sway/types";
 import { CardFace } from "@/components/ui";
 
 type HouseCard = Card & { houseCardId: string; createdAt: number };

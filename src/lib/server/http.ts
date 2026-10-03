@@ -1,6 +1,6 @@
 import "server-only";
 import { networkInterfaces } from "node:os";
-import { GameError } from "@/lib/game/engine";
+import { GameError } from "@/lib/hub/kit";
 
 export function bearer(req: Request): string | null {
   const h = req.headers.get("authorization");

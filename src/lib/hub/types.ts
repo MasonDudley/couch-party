@@ -1,0 +1,79 @@
+// Hub-level types: the room, its players, and the plug-in game slot.
+// Each game keeps its own state inside `game.state`, shaped however it likes.
+
+export type GameId = "sway" | "thinkalike" | "twotruths" | "bluff" | "trivia" | "closecall" | "mafia" | "doodle";
+
+export interface SoundLevels {
+  music: number;
+  sfx: number;
+  muted: boolean;
+}
+
+export interface HubPlayer {
+  id: string;
+  name: string;
+  avatar: string;
+  color: string;
+  tokenHash: string;
+  joinedAt: number;
+  /** Games won tonight. */
+  trophies: number;
+}
+
+export interface HubState {
+  /** Bumped when the stored shape changes; older rooms are treated as expired. */
+  hubVersion: 2;
+  code: string;
+  createdAt: number;
+  displayTokenHash: string;
+  houseKeyHash: string | null;
+  houseCount: number;
+  players: HubPlayer[];
+  hostId: string | null;
+  hostAwaySince: number | null;
+  sound: SoundLevels;
+  /** Set when a fresh room was started; everyone follows to this code. */
+  movedTo?: string;
+  allowLateJoin: boolean;
+  selectedGame: GameId;
+  /** Last-used settings per game, so switching games doesn't lose them. */
+  gameSettings: Partial<Record<GameId, unknown>>;
+  game: null | {
+    id: GameId;
+    state: unknown;
+    /** Trophies are handed out once, when the game first finishes. */
+    awarded: boolean;
+  };
+  gameNumber: number;
+  /** Cards to write to the house deck (drained by the server after each change). */
+  pendingHouseSaves: HouseSaveCard[];
+}
+
+/** The minimal card shape the house deck stores (see Sway's Card). */
+export interface HouseSaveCard {
+  id: string;
+  deck: string;
+  format: "position" | "versus";
+  text?: string;
+  sideA?: string;
+  sideB?: string;
+  context?: string;
+  heat: 1 | 2 | 3;
+}
+
+export type Presence = Record<string, number>;
+
+export type Actor = { kind: "player"; id: string } | { kind: "display" };
+
+export type HubAction =
+  | { type: "selectGame"; game: GameId }
+  | { type: "gameSettings"; patch: unknown }
+  | { type: "startGame" }
+  | { type: "backToLobby" }
+  | { type: "endGame" }
+  | { type: "game"; action: unknown }
+  | { type: "passHost"; playerId: string }
+  | { type: "removePlayer"; playerId: string }
+  | { type: "sound"; patch: Partial<SoundLevels> }
+  | { type: "lateJoin"; allow: boolean }
+  | { type: "rename"; name: string; avatar?: string; color?: string };

@@ -5,7 +5,8 @@
 
 import "server-only";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import type { Card, Presence, RoomState } from "@/lib/game/types";
+import type { Card } from "@/games/sway/types";
+import type { HouseSaveCard, HubState as RoomState, Presence } from "@/lib/hub/types";
 
 export interface StoredRoom {
   state: RoomState;
@@ -28,7 +29,7 @@ export interface Store {
   touchPresence(code: string, playerId: string, now: number): Promise<void>;
   getPresence(code: string): Promise<Presence>;
   listHouse(keyHash: string): Promise<HouseCard[]>;
-  addHouse(keyHash: string, cards: Card[], roomCode: string): Promise<void>;
+  addHouse(keyHash: string, cards: HouseSaveCard[], roomCode: string): Promise<void>;
   updateHouse(keyHash: string, id: string, card: Partial<Card>): Promise<boolean>;
   deleteHouse(keyHash: string, id: string): Promise<boolean>;
 }

@@ -6,21 +6,35 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { quickJoin } from "@/lib/client/quickJoin";
-import type { Action } from "@/lib/game/types";
-import type { RoomView } from "@/lib/game/view";
+import type { HubView as RoomView } from "@/lib/hub/view";
+import { GAME_INFO } from "@/games/catalog";
+import { SCREENS } from "@/games/screens";
 import { HouseDeckList } from "@/components/HouseDeck";
-import { Avatar, CardFace } from "@/components/ui";
+import { Avatar } from "@/components/ui";
+import { Choice } from "@/components/game";
 
-type Send = (a: Action) => Promise<boolean>;
+type Send = (a: unknown) => Promise<boolean>;
 
 /** Whether something in the host menu deserves a look (shown as a dot on ⚙️). */
 export function hostNeedsAttention(view: RoomView) {
   const offline = view.players.some((p) => !p.isHost && !p.connected);
-  return Boolean(view.host && (view.host.reports > 0 || view.host.skipRequests > 0)) || offline;
+  const game = view.game ? SCREENS[view.game.id]?.needsAttention?.(view.game.view as never) : false;
+  return Boolean(game) || offline;
 }
 
-export function HostMenu({ view, send, token, onClose }: { view: RoomView; send: Send; token: string; onClose: () => void }) {
-  const [peek, setPeek] = useState(false);
+export function HostMenu({
+  view,
+  send,
+  sendGame,
+  token,
+  onClose,
+}: {
+  view: RoomView;
+  send: Send;
+  sendGame: Send;
+  token: string;
+  onClose: () => void;
+}) {
   const [deckOpen, setDeckOpen] = useState(false);
   const [freshBusy, setFreshBusy] = useState(false);
   const router = useRouter();
@@ -43,9 +57,8 @@ export function HostMenu({ view, send, token, onClose }: { view: RoomView; send:
       setFreshBusy(false);
     }
   };
-  const round = view.round;
-  const inRound = Boolean(round) && ["opening_vote", "split", "discussion", "final_vote"].includes(view.phase);
-  const inGame = !["lobby", "recap"].includes(view.phase);
+  const inGame = Boolean(view.game && !view.game.finished);
+  const GameSection = view.game ? SCREENS[view.game.id]?.HostMenuSection : undefined;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -68,41 +81,20 @@ export function HostMenu({ view, send, token, onClose }: { view: RoomView; send:
           </button>
         </div>
         <div className="flex flex-col gap-6 overflow-y-auto px-5 pb-8">
-          {view.host && (view.host.reports > 0 || view.host.skipRequests > 0) && (
-            <p className="rounded-2xl bg-accent/15 px-4 py-3 text-accent">
-              {view.host.reports > 0 && `🚩 ${view.host.reports} player${view.host.reports > 1 ? "s" : ""} reported this card. `}
-              {view.host.skipRequests > 0 && `⏭️ ${view.host.skipRequests} of ${round?.skipThreshold} skip requests. `}
-              You can skip it below.
-            </p>
-          )}
-
-          {inGame && (
-            <Section title="This card">
-              {inRound && (
-                <button
-                  className="btn"
-                  onClick={() => {
-                    void send({ type: "skip", phaseId: view.phaseId });
-                    onClose();
-                  }}
-                >
-                  ⏭️ Skip this card (no penalty)
-                </button>
-              )}
-              {view.host?.nextCard && (
-                <>
-                  <button className="btn" onClick={() => setPeek(!peek)}>
-                    {peek ? "Hide next card" : "👁️ Peek at the next card"}
-                  </button>
-                  {peek && <CardFace card={view.host.nextCard} size="phone" />}
-                </>
-              )}
-            </Section>
-          )}
+          {view.game && GameSection && <GameSection hub={view} game={view.game.view as never} sendGame={sendGame} onClose={onClose} />}
 
           <Section title="👥 Players">
             <ManagePlayers view={view} send={send} />
             {view.players.length <= 1 && <p className="text-muted">Nobody else has joined yet.</p>}
+            <Choice
+              label="New players during a game"
+              value={view.allowLateJoin}
+              onChange={(allow) => send({ type: "lateJoin", allow })}
+              options={[
+                { value: true, label: "Let them in" },
+                { value: false, label: "Lock the room" },
+              ]}
+            />
           </Section>
 
           <Section title={`${view.sound.muted ? "🔇" : "🔊"} TV sound`}>
@@ -122,13 +114,26 @@ export function HostMenu({ view, send, token, onClose }: { view: RoomView; send:
               <button
                 className="btn btn-danger"
                 onClick={() => {
-                  if (confirm("End the game now and show the recap?")) {
+                  if (confirm(`End ${GAME_INFO[view.game!.id].name} now and show the results?`)) {
                     void send({ type: "endGame" });
                     onClose();
                   }
                 }}
               >
-                End game
+                End this game
+              </button>
+            )}
+            {view.game && (
+              <button
+                className="btn"
+                onClick={() => {
+                  if (!inGame || confirm("Leave this game and go back to the game picker?")) {
+                    void send({ type: "backToLobby" });
+                    onClose();
+                  }
+                }}
+              >
+                🎮 Back to the game picker
               </button>
             )}
             <button className="btn" onClick={startFresh} disabled={freshBusy}>

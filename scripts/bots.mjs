@@ -38,40 +38,49 @@ for (let i = 0; i < Number(count); i++) {
 writeFileSync(SAVE, JSON.stringify(bots.map(({ token, playerId, name }) => ({ token, playerId, name }))));
 const botIds = new Set(bots.map((b) => b.playerId));
 
-const pick = () => (Math.random() < 0.5 ? "A" : "B");
+const coin = (p = 0.5) => Math.random() < p;
+const pick = () => (coin() ? "A" : "B");
+const any = (list) => list[Math.floor(Math.random() * list.length)];
+
+// How a bot plays each game. `g` is the game's own view; `act` sends a game action.
+const PLAY = {
+  sway: async (bot, hub, g, act) => {
+    if (g.phase === "opening_vote" && g.me?.canVote) await act({ type: "vote", phaseId: g.phaseId, side: pick() });
+    else if (g.phase === "final_vote" && g.me?.canVote) {
+      const was = g.me.openingVote ?? pick();
+      await act({ type: "vote", phaseId: g.phaseId, side: coin(0.3) ? (was === "A" ? "B" : "A") : was });
+    } else if (g.phase === "keep" && g.me?.canKeepVote) await act({ type: "keepVote", keep: coin(0.7) });
+    else if (g.phase === "submit") {
+      for (let n = g.me.submissions.length; n < g.settings.crowd.cardsPerPlayer; n++) {
+        const versus = g.settings.crowd.format === "versus" || (g.settings.crowd.format === "any" && coin());
+        const card = versus
+          ? { format: "versus", sideA: `${bot.name}'s pet goldfish`, sideB: "A very determined toddler", context: "Three-round staring contest." }
+          : { format: "position", text: `${bot.name} thinks naps should be mandatory for adults.` };
+        await act({ type: "submit", id: `${bot.name}-${n}-${hub.gameNumber}`, card });
+      }
+    }
+  },
+};
+
 setInterval(async () => {
   for (const bot of bots) {
-    const { view } = await call(`/api/rooms/${code}`, bot.token);
-    if (!view?.me) continue;
+    const { view: hub } = await call(`/api/rooms/${code}`, bot.token);
+    if (!hub?.me) continue;
     // Bots never keep the host role: hand it to the first real person.
-    if (view.me.isHost) {
-      const human = view.players.find((p) => !botIds.has(p.id) && p.connected);
+    if (hub.me.isHost) {
+      const human = hub.players.find((p) => !botIds.has(p.id) && p.connected);
       if (human) {
         await call(`/api/rooms/${code}/action`, bot.token, { type: "passHost", playerId: human.id });
         console.log(`${bot.name} handed host to ${human.name}`);
       }
     }
-    const key = `${view.phase}:${view.phaseId}`;
+    const g = hub.game?.view;
+    if (!g || hub.game.finished) continue;
+    const key = `${hub.gameNumber}:${g.meta.stageKey}`;
     if (bot.acted.has(key)) continue;
-    const delay = Math.random() < 0.5;
-    if (delay) continue; // stagger bots across polls
-    if (view.phase === "opening_vote" && view.me.canVote) {
-      await call(`/api/rooms/${code}/action`, bot.token, { type: "vote", phaseId: view.phaseId, side: pick() });
-    } else if (view.phase === "final_vote" && view.me.canVote) {
-      const keep = view.me.openingVote ?? pick();
-      const side = Math.random() < 0.3 ? (keep === "A" ? "B" : "A") : keep;
-      await call(`/api/rooms/${code}/action`, bot.token, { type: "vote", phaseId: view.phaseId, side });
-    } else if (view.phase === "keep" && view.me.canKeepVote) {
-      await call(`/api/rooms/${code}/action`, bot.token, { type: "keepVote", keep: Math.random() < 0.7 });
-    } else if (view.phase === "submit") {
-      for (let n = view.me.submissions.length; n < view.settings.crowd.cardsPerPlayer; n++) {
-        const versus = view.settings.crowd.format === "versus" || (view.settings.crowd.format === "any" && Math.random() < 0.5);
-        const card = versus
-          ? { format: "versus", sideA: `${bot.name}'s pet goldfish`, sideB: "A very determined toddler", context: "Three-round staring contest." }
-          : { format: "position", text: `${bot.name} thinks naps should be mandatory for adults.` };
-        await call(`/api/rooms/${code}/action`, bot.token, { type: "submit", id: `${bot.name}-${n}-${view.gameNumber}`, card });
-      }
-    }
+    if (coin()) continue; // stagger bots across polls
+    const act = (action) => call(`/api/rooms/${code}/action`, bot.token, { type: "game", action });
+    await PLAY[hub.game.id]?.(bot, hub, g, act, any);
     bot.acted.add(key);
   }
 }, 1500);
