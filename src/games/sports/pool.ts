@@ -346,6 +346,8 @@ export const pool: GameModule<PoolState, PoolSettings> = {
     return {
       meta: {
         stageKey: `${s.phase}:${s.rack}:${s.phaseId}`,
+        // Shots and replays stay on the same table: don't re-run the screen entrance.
+        sceneKey: `${s.phase === "turn" || s.phase === "rolling" ? "table" : s.phase}:${s.rack}`,
         mood: s.phase === "recap" ? ("recap" as const) : ("lobby" as const),
         cue:
           s.phase === "ready"

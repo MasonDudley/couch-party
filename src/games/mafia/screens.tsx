@@ -150,34 +150,34 @@ export function MafiaTv({
               )}
             </div>
           )}
-          <div className="grid min-h-0 flex-1 grid-cols-3 content-start gap-3 overflow-y-auto xl:grid-cols-4">
-            {hub.players.map((p) => (
-              <div
-                key={p.id}
-                className={`flex items-center gap-3 border-b border-line py-4 ${g.alive.includes(p.id) ? "" : "opacity-45"}`}
-              >
-                <Avatar player={p} size={52} />
-                <div className="min-w-0">
-                  <p className="truncate text-xl font-bold">{p.name}</p>
+          <div className="mafia-town min-h-0 flex-1 overflow-y-auto">
+            {hub.players.map((p) => {
+              const alive = g.alive.includes(p.id),
+                votes = g.votes
+                  ? Object.values(g.votes).filter((id) => id === p.id).length
+                  : 0;
+              return (
+                <div key={p.id} className={`mafia-card ${alive ? "" : "out"}`}>
+                  <div className="relative">
+                    <Avatar player={p} size={hub.players.length > 8 ? 64 : 84} />
+                    {!alive && <span className="mafia-out">OUT</span>}
+                  </div>
+                  <p className="w-full truncate text-xl font-bold">{p.name}</p>
                   <p className="text-base text-muted">
-                    {g.alive.includes(p.id)
+                    {alive
                       ? "Still in town"
                       : g.publicRoles[p.id]
                         ? `${ROLES[g.publicRoles[p.id]].icon} ${ROLES[g.publicRoles[p.id]].name}`
                         : "Watching quietly"}
                   </p>
-                  {g.votes && (
-                    <p className="text-sm text-side-a">
-                      {
-                        Object.values(g.votes).filter((id) => id === p.id)
-                          .length
-                      }{" "}
-                      votes
+                  {g.votes && alive && (
+                    <p className={`font-bold ${votes ? "text-side-a" : "text-muted"}`}>
+                      {votes} {votes === 1 ? "vote" : "votes"}
                     </p>
                   )}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </>
       )}

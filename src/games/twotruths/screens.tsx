@@ -248,6 +248,7 @@ export function TwoTruthsPhone({
               label: `Start guessing (${g.written}/${g.total} ready)`,
               onClick: () => sendGame({ type: "advance", phaseId: g.phaseId }),
               disabled: g.written === 0,
+              quiet: g.written < g.total,
             }}
           />
         )}
@@ -308,6 +309,7 @@ export function TwoTruthsPhone({
             primary={{
               label: `Reveal the lie (${g.voted}/${g.voters})`,
               onClick: () => sendGame({ type: "advance", phaseId: g.phaseId }),
+              quiet: g.voted < g.voters,
             }}
           />
         )}

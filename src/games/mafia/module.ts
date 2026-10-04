@@ -78,6 +78,13 @@ export function plurality(votes: Record<string, string>): string | null {
     ? sorted[0][0]
     : null;
 }
+/** True when "spare everyone" won the day vote outright. */
+function sparedByVote(votes: Record<string, string>) {
+  const counts = new Map<string, number>();
+  for (const id of Object.values(votes)) counts.set(id, (counts.get(id) ?? 0) + 1);
+  const skip = counts.get("skip") ?? 0;
+  return skip > 0 && [...counts].every(([id, n]) => id === "skip" || n < skip);
+}
 function dawn(s: State, ctx: GameCtx) {
   const target = plurality(
     Object.fromEntries(
@@ -106,7 +113,11 @@ function verdict(s: State, ctx: GameCtx) {
   if (s.eliminated) s.alive = s.alive.filter((id) => id !== s.eliminated);
   s.message = s.eliminated
     ? "The town has made its choice."
-    : "The vote was tied, or the town chose to spare everyone.";
+    : !Object.keys(s.votes).length
+      ? "Nobody voted, so everyone stays."
+      : sparedByVote(s.votes)
+        ? "The town chose to spare everyone."
+        : "It's a tie. Nobody leaves today.";
   s.history.push({ day: s.day, when: "day", eliminated: s.eliminated });
   phase(s, "verdict", null, ctx);
 }

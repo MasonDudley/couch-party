@@ -773,8 +773,9 @@ export function GolfPhone({
                 }
               : g.phase === "play"
                 ? {
-                    label: "Close this hole →",
+                    label: "Close this hole early",
                     onClick: () => void send({ type: "advance" }),
+                    quiet: true,
                   }
                 : null
           }
@@ -815,7 +816,7 @@ export function GolfTv({
         <p className="game-kicker">
           {g.phase === "recap"
             ? "Final scorecard"
-            : `Hole ${g.hole} · Par ${g.course.par} · ${seconds}s`}
+            : `Hole ${g.hole} · Par ${g.course.par} · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} left`}
         </p>
         <h1 className="game-title">
           {g.phase === "recap"
@@ -834,7 +835,7 @@ export function GolfTv({
         </p>
       </section>
       <aside>
-        <p className="game-kicker">Scorecard · Lowest wins</p>
+        <p className="text-sm font-bold uppercase tracking-[0.16em] text-muted">Scorecard · lowest wins</p>
         <GolfScores hub={hub} g={g} />
       </aside>
       {g.phase === "recap" && <Confetti count={60} />}
@@ -974,8 +975,9 @@ export function PoolPhone({
                 }
               : g.phase === "turn"
                 ? {
-                    label: "Pass this turn →",
+                    label: "Skip this turn",
                     onClick: () => void send({ type: "advance" }),
+                    quiet: true,
                   }
                 : null
           }
@@ -1009,7 +1011,7 @@ export function PoolTv({
           {g.phase === "rolling"
             ? "Balls rolling"
             : g.phase === "turn"
-              ? `${seconds}s to shoot`
+              ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} to shoot`
               : "The result"}
         </p>
         <h1 className="game-title">

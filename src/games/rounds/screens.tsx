@@ -17,6 +17,9 @@ import { PACKS, QUESTION_COUNTS } from "./packs";
 const name = (hub: HubView, id: string) =>
   hub.players.find((p) => p.id === id)?.name ?? "A player";
 const letter = (i: number) => String.fromCharCode(65 + i);
+/** Answer colors so a phone's "B" matches the TV's "B" at a glance. */
+const OPTION_COLORS = ["#ff5fa2", "#6e8bff", "#ffb020", "#3ee0a1", "#b57bff", "#4fd1ff"];
+const optColor = (i: number) => OPTION_COLORS[i % OPTION_COLORS.length];
 export function RoundTv({
   hub,
   game: g,
@@ -62,7 +65,9 @@ export function RoundTv({
       <div className="flex items-start justify-between gap-8">
         <div className="min-w-0 flex-1">
           <p className="game-kicker mb-3">{kicker}</p>
-          <h1 className={`game-title ${g.id === "bluff" ? "italic" : ""}`}>
+          <h1
+            className={`game-title ${g.id === "bluff" ? "italic" : ""} ${g.id === "bluff" && g.phase === "answer" ? "tv-hero-word" : ""}`}
+          >
             {g.prompt}
           </h1>
         </div>
@@ -89,17 +94,23 @@ export function RoundTv({
         </div>
       )}
       {g.options.length > 0 && (
-        <TvOptions stage={g.phaseId} count={g.options.length}>
+        <TvOptions
+          stage={g.phaseId}
+          count={g.options.length}
+          big={g.id === "trivia"}
+        >
           {g.options.map((o, i) => (
             <div
               key={o.id}
-              className={`tv-option anim-rise ${reveal && (o.truth || o.id === g.winningOption) ? "correct" : ""}`}
-              style={{ animationDelay: `${i * 70}ms` }}
+              className={`tv-option anim-rise ${reveal && (o.truth || o.id === g.winningOption) ? "correct" : ""} ${reveal && g.id === "trivia" && !o.truth ? "dim" : ""}`}
+              style={{ animationDelay: `${i * 70}ms`, ["--opt" as string]: optColor(i) }}
             >
               <div className="mb-2 flex items-center justify-between gap-3">
-                <span className="game-kicker">
-                  {g.id === "closecall" ? `${o.odds}:1 payout` : letter(i)}
-                </span>
+                {g.id === "closecall" ? (
+                  <span className="game-kicker">{o.odds}:1 payout</span>
+                ) : (
+                  <span className="opt-badge">{letter(i)}</span>
+                )}
                 {reveal && (
                   <span className="text-sm font-bold text-good">
                     {o.truth
@@ -128,6 +139,21 @@ export function RoundTv({
                       >
                         <Avatar player={p} size={28} />
                         {p.name}
+                      </span>
+                    ) : null;
+                  })}
+                </div>
+              )}
+              {reveal && g.id !== "closecall" && o.pickedBy.length > 0 && (
+                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                  <span className="mr-1 text-sm font-semibold uppercase tracking-wider text-muted">
+                    {g.id === "bluff" && !o.truth ? "Fooled" : "Picked by"}
+                  </span>
+                  {o.pickedBy.map((id) => {
+                    const p = hub.players.find((p) => p.id === id);
+                    return p ? (
+                      <span key={id} className="anim-pop" title={p.name}>
+                        <Avatar player={p} size={34} />
                       </span>
                     ) : null;
                   })}
@@ -205,10 +231,13 @@ function TvOptions({
   children,
   stage,
   count,
+  big = false,
 }: {
   children: React.ReactNode;
   stage: number;
   count: number;
+  /** Few short answers: let the cards fill the screen. */
+  big?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [overflow, setOverflow] = useState(false);
@@ -246,7 +275,7 @@ function TvOptions({
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       <div
         ref={ref}
-        className={`tv-options flex-1 ${count > 6 ? "tv-options-many" : ""}`}
+        className={`tv-options flex-1 ${count > 6 ? "tv-options-many" : ""} ${big ? "tv-options-big" : ""}`}
       >
         {children}
       </div>
@@ -314,7 +343,9 @@ export function RoundPhone({
                 value: o.id,
                 label: (
                   <>
-                    <span className="mr-2 text-muted">{letter(i)}.</span>
+                    <span className="opt-badge sm" style={{ ["--opt" as string]: optColor(i) }}>
+                      {letter(i)}
+                    </span>
                     {o.label}
                   </>
                 ),
@@ -357,7 +388,9 @@ export function RoundPhone({
               value: o.id,
               label: (
                 <>
-                  <span className="mr-2 text-muted">{letter(i)}.</span>
+                  <span className="opt-badge sm" style={{ ["--opt" as string]: optColor(i) }}>
+                    {letter(i)}
+                  </span>
                   {o.label}
                 </>
               ),
@@ -416,6 +449,7 @@ export function RoundPhone({
                         ? "Close answers →"
                         : "Reveal answers →",
                   onClick: () => send({ type: "advance" }),
+                  quiet: g.phase !== "reveal",
                 }
           }
           timed={g.meta.timerTotal !== null}

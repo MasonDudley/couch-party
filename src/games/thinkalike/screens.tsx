@@ -270,6 +270,7 @@ export function ThinkPhone({
               label: `Close answers (${g.answered}/${g.total})`,
               onClick: () => sendGame({ type: "advance", phaseId: g.phaseId }),
               disabled: g.answered === 0,
+              quiet: g.answered < g.total,
             }}
           />
         )}

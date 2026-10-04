@@ -226,24 +226,32 @@ export function AnswerBox({
   );
 }
 
-/** Host's always-visible controls: the next step, plus pause and +time while a timer runs. */
+/**
+ * Host's always-visible controls: the next step, plus pause and +time while a timer runs.
+ * Set `quiet` on a step that cuts players short (closing answers early), so it doesn't
+ * compete with the player's own primary action above it.
+ */
 export function HostBar({
   primary,
   timed,
   paused,
   send,
 }: {
-  primary: { label: string; onClick: () => void; disabled?: boolean } | null;
+  primary: { label: string; onClick: () => void; disabled?: boolean; quiet?: boolean } | null;
   timed?: boolean;
   paused?: boolean;
   send: (a: unknown) => Promise<boolean>;
 }) {
   if (!primary && !timed) return null;
   return (
-    <section className="flex flex-col gap-2" aria-label="Host controls">
+    <section
+      className="mt-2 flex flex-col gap-2 rounded-2xl border border-line/70 bg-bg-2/80 p-3"
+      aria-label="Host controls"
+    >
+      <p className="px-1 text-xs font-bold uppercase tracking-[0.18em] text-muted">👑 Host controls</p>
       {primary && (
         <button
-          className="btn btn-primary min-h-16 text-lg"
+          className={`btn ${primary.quiet ? "" : "btn-primary min-h-16 text-lg"}`}
           onClick={primary.onClick}
           disabled={primary.disabled}
         >
@@ -253,13 +261,13 @@ export function HostBar({
       {timed && (
         <div className="grid grid-cols-2 gap-2">
           <button
-            className="btn"
+            className="btn btn-ghost min-h-11 text-base"
             onClick={() => send({ type: paused ? "resume" : "pause" })}
           >
             {paused ? "▶️ Resume" : "⏸️ Pause"}
           </button>
           <button
-            className="btn"
+            className="btn btn-ghost min-h-11 text-base"
             onClick={() => send({ type: "addTime", seconds: 15 })}
           >
             ⏱️ +15s

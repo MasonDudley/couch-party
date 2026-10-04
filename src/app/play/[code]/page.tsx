@@ -5,7 +5,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { GAMES, GAME_INFO } from "@/games/catalog";
 import { SCREENS } from "@/games/screens";
 import type { HubView } from "@/lib/hub/view";
@@ -101,7 +101,7 @@ function Controller({ code, seat, onLostSeat }: { code: string; seat: Seat; onLo
   if (view.movedTo) return <MovedScreen to={view.movedTo} />;
 
   const screens = view.game ? SCREENS[view.game.id] : null;
-  const stageKey = view.game ? `${view.game.id}:${view.gameNumber}:${view.game.view.meta.stageKey}` : `lobby:${view.selectedGame}`;
+  const stageKey = view.game ? `${view.game.id}:${view.gameNumber}:${view.game.view.meta.sceneKey ?? view.game.view.meta.stageKey}` : `lobby:${view.selectedGame}`;
 
   return (
     <Shell>
@@ -166,11 +166,23 @@ function HostLobby({ view, send }: { view: HubView; send: Send }) {
   const [filter, setFilter] = useState("All");
   const groups: Record<string, string[]> = {
     Party: ["sway", "thinkalike", "twotruths", "bluff", "mafia", "doodle"],
+    Quiz: ["trivia", "closecall", "riskit"],
     Words: ["wordrush", "tiletangle", "categorysprint", "oneletter"],
-    Puzzles: ["memorydash", "codebreak", "quicksort", "patternpanic"],
+    Puzzles: ["codebreak", "quicksort", "memorydash"],
+    Speed: ["taptarget", "patternpanic"],
     Sports: ["minigolf", "pool"],
-    Arcade: ["taptarget", "riskit", "trivia", "closecall"],
   };
+  // Picking a game brings its rules and settings into view; the grid is long.
+  const details = useRef<HTMLElement>(null);
+  const firstSelection = useRef<string>(view.selectedGame);
+  useEffect(() => {
+    if (view.selectedGame === firstSelection.current) return;
+    firstSelection.current = "";
+    details.current?.scrollIntoView({
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+      block: "start",
+    });
+  }, [view.selectedGame]);
   const selected = view.selectedGame;
   const info = GAME_INFO[selected];
   const screens = SCREENS[selected];
@@ -207,7 +219,7 @@ function HostLobby({ view, send }: { view: HubView; send: Send }) {
         })}
       </div>
 
-      <section key={selected} className="anim-rise panel flex flex-col gap-3 p-4" style={{ borderColor: info.accent }}>
+      <section ref={details} key={selected} className="anim-rise panel flex scroll-mt-24 flex-col gap-3 p-4" style={{ borderColor: info.accent }}>
         <div className="flex items-center gap-3">
           <span className="text-4xl">{info.emoji}</span>
           <div>

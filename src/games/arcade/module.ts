@@ -307,6 +307,8 @@ function item(s: State, ctx: GameCtx): Item {
   }
   return v;
 }
+const plural = (n: number, one: string, many = `${one}s`) =>
+  `${n} ${n === 1 ? one : many}`;
 function next(s: State, ctx: GameCtx) {
   if (s.round >= s.settings.rounds) return stage(s, "recap", null, ctx);
   s.round++;
@@ -348,7 +350,7 @@ function results(s: State, id: string) {
           .length === 1,
     );
     points = words.reduce((n, w) => n + wordPoints(w.length), 0);
-    detail = `${words.length} scoring words`;
+    detail = plural(words.length, "scoring word");
   }
   if (s.id === "tiletangle") {
     const check = checkTiles(s.item.letters, p.layout);
@@ -357,7 +359,7 @@ function results(s: State, id: string) {
     detail = check.connected
       ? check.invalid.length
         ? `Invalid crossings: ${check.invalid.join(", ")}`
-        : `${words.length} distinct words`
+        : plural(words.length, "distinct word")
       : "Tiles must form one connected crossword";
   }
   if (s.id === "categorysprint") {
@@ -373,7 +375,7 @@ function results(s: State, id: string) {
           : 0),
       0,
     );
-    detail = `${words.length} accepted answers · unique answers count double`;
+    detail = `${plural(words.length, "accepted answer")} · unique answers count double`;
   }
   if (s.id === "memorydash") {
     correct = s.item.board.filter((w, i) => p.memory[i] === w).length;
@@ -416,7 +418,7 @@ function results(s: State, id: string) {
   if (s.id === "taptarget") {
     points = p.tapPoints;
     correct = Object.values(p.tapAttempts).filter(Boolean).length;
-    detail = `${correct} correct · ${Object.values(p.tapAttempts).filter((x) => !x).length} misses`;
+    detail = `${correct} correct · ${plural(Object.values(p.tapAttempts).filter((x) => !x).length, "miss", "misses")}`;
   }
   if (s.id === "riskit") {
     points = p.banked;
@@ -507,6 +509,86 @@ export function categoryGroups(s: State) {
     }
   return [...groups.values()].sort((a, b) => a.text.localeCompare(b.text));
 }
+/**
+ * Public per-player progress for the TV while a round is live. Counts only: no
+ * words, codes, placements or answers leave the server before the reveal.
+ */
+export interface Progress {
+  id: string;
+  /** 0–1 bar length. */
+  frac: number;
+  label: string;
+  done: boolean;
+}
+function progress(s: State): Progress[] {
+  const rows = s.participants
+    .filter((id) => s.players[id])
+    .map((id) => {
+      const p = s.players[id];
+      let value = 0,
+        max = 1,
+        label = "";
+      switch (s.id) {
+        case "wordrush":
+        case "categorysprint":
+          value = p.words.length;
+          label = plural(value, s.id === "wordrush" ? "word" : "answer");
+          max = -1;
+          break;
+        case "tiletangle":
+          value = p.layout.filter((c) => c >= 0).length;
+          max = s.item.letters.length;
+          label = `${value}/${max} tiles`;
+          break;
+        case "memorydash":
+          value = p.memory.filter((x) => x !== null).length;
+          max = s.item.board.length;
+          label = `${value}/${max} placed`;
+          break;
+        case "codebreak":
+          value = p.solved ? 10 : p.guesses.length;
+          max = 10;
+          label = p.solved
+            ? `Cracked in ${plural(p.guesses.length, "guess", "guesses")}`
+            : `${plural(p.guesses.length, "guess", "guesses")}`;
+          break;
+        case "quicksort":
+          value = p.done ? 1 : 0;
+          label = p.done ? "Locked" : "Sorting…";
+          break;
+        case "patternpanic":
+          value = p.best;
+          max = 10;
+          label = `Level ${p.best}${p.done ? "" : ` · ${"♥".repeat(Math.max(0, p.lives))}`}`;
+          break;
+        case "oneletter":
+          value = p.solved ? 1 : 0;
+          label = p.solved
+            ? `Done in ${plural(p.chain.length - 1, "step")}`
+            : plural(Math.max(0, p.chain.length - 1), "step");
+          break;
+        case "taptarget":
+          value = p.tapPoints;
+          label = `${value} pts`;
+          max = -1;
+          break;
+        case "riskit":
+          value = p.riskIndex;
+          max = s.item.risk.length;
+          label = `Q${Math.min(p.riskIndex + 1, max)} · pot ${p.pot} · banked ${p.banked}`;
+          break;
+      }
+      return { id, value, max, label, done: p.done };
+    });
+  // Open-ended counts are drawn relative to the current leader.
+  const top = Math.max(1, ...rows.map((r) => r.value));
+  return rows.map(({ id, value, max, label, done }) => ({
+    id,
+    label,
+    done,
+    frac: Math.min(1, value / (max < 0 ? top : max)),
+  }));
+}
 function view(s: State, viewerId: string | null, ctx: GameCtx) {
   const revealed = s.phase === "reveal" || s.phase === "recap",
     now = logicalNow(s, ctx),
@@ -541,7 +623,7 @@ function view(s: State, viewerId: string | null, ctx: GameCtx) {
     timerTotal: s.timer.total,
     scores: s.scores,
     doneIds: s.participants.filter((id) => s.players[id]?.done),
-    hideStrip: revealed || s.phase === "judge",
+    hideStrip: revealed || s.phase === "judge" || s.phase === "play",
     badge: `Round ${s.round} of ${s.settings.rounds}`,
     intense: s.phase === "play",
   };
@@ -591,6 +673,7 @@ function view(s: State, viewerId: string | null, ctx: GameCtx) {
           .slice(0, 30)
           .map(([word, path]) => ({ word, path }))
       : [],
+    progress: s.phase === "play" ? progress(s) : [],
     done: s.participants.filter((id) => s.players[id]?.done).length,
     total: s.participants.length,
     gains: s.gains,
@@ -714,6 +797,14 @@ export function arcadeGame(id: ArcadeId): GameModule<State, Settings> {
     },
     apply(s, actor, raw, ctx) {
       const a = obj(raw);
+      // A background autosave that lands just after the round closed is
+      // harmless; drop it quietly instead of flashing an error on the phone.
+      if (
+        Number(a.phaseId) !== s.phaseId &&
+        ["layout", "memory", "order"].includes(str(a.type)) &&
+        a.final !== true
+      )
+        return;
       if (Number(a.phaseId) !== s.phaseId)
         throw new GameError(
           "That round has moved on. Try the current screen.",

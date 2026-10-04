@@ -22,6 +22,11 @@ export type Cue = "card" | "reveal" | "sting" | "thud" | "fanfare" | "pop" | "re
 export interface GameMeta {
   /** Changes whenever the screen meaningfully changes (drives transitions and cues). */
   stageKey: string;
+  /**
+   * Optional coarser key for the screen's entrance transition, when stageKey
+   * changes too often to re-animate the whole screen (e.g. every pool shot).
+   */
+  sceneKey?: string;
   mood: Mood;
   /** Sound to play when stageKey changes. */
   cue: Cue | null;

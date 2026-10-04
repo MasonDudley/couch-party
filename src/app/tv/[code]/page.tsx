@@ -93,7 +93,7 @@ function Display({ code, token }: { code: string; token: string }) {
   const urgent = Boolean(meta?.timerTotal) && !paused && countdown !== null && seconds > 0 && seconds <= 10;
   const accent = meta?.accent ?? GAME_INFO[view.game?.id ?? view.selectedGame].accent;
   // Re-key on each stage so new screens play their entrance.
-  const stageKey = view.game ? `${view.game.id}:${view.gameNumber}:${meta?.stageKey}` : `lobby:${view.selectedGame}`;
+  const stageKey = view.game ? `${view.game.id}:${view.gameNumber}:${meta?.sceneKey ?? meta?.stageKey}` : `lobby:${view.selectedGame}`;
 
   return (
     <main className="stage stage-blobs flex h-dvh flex-col overflow-hidden" style={{ ["--deck-accent" as string]: accent }}>

@@ -7,7 +7,7 @@ import {
   SecondsLeft,
   Status,
 } from "@/components/game";
-import { PhoneRecap, RoundPoints, TvRecap } from "@/components/recap";
+import { PhoneRecap, TvRecap } from "@/components/recap";
 import { Avatar, TimerRing } from "@/components/ui";
 import type { HubView } from "@/lib/hub/view";
 import type { SendFn } from "@/games/screens";
@@ -106,6 +106,8 @@ function Ready({
     </div>
   );
 }
+const ordinal = (n: number) =>
+  `${n}${n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th"}`;
 function useLocalDraft<T>(
   key: string,
   fallback: T,
@@ -227,59 +229,198 @@ export function ArcadeTv({
     );
   const study = g.phase === "study";
   return (
-    <div className="arcade-tv-play grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_300px] gap-10">
-      <section className="flex min-h-0 flex-col gap-5">
+    <div className="arcade-tv-play grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(340px,28vw)] gap-10">
+      <section className="flex min-h-0 flex-col gap-4">
         <p className="game-kicker">
           {study ? "Study the same board" : "Play on your phone"}
         </p>
         <h1 className="game-title">
           {study ? "Remember every position." : g.prompt}
         </h1>
-        {(g.id === "wordrush" || study) && (
-          <Board
-            letters={g.board}
-            size={
-              g.id === "wordrush"
-                ? 5
-                : g.board.length === 6
-                  ? 3
-                  : Math.ceil(Math.sqrt(g.board.length))
-            }
-            className="tv-letter-board"
-            disabled
-          />
-        )}
-        {g.id === "categorysprint" && (
-          <div className="font-display text-[16vh] font-extrabold text-accent">
-            {g.letter}
-          </div>
-        )}
-        {g.id === "oneletter" && (
-          <p className="text-3xl text-muted">
-            Change one letter at a time. Every step must be a real word.
-          </p>
-        )}
-        {g.id !== "wordrush" && !study && (
-          <p className="max-w-3xl text-2xl leading-relaxed text-muted">
-            {GAME_INFO[g.id].howTo.join(" · ")}
-          </p>
-        )}
+        <div className="flex min-h-0 flex-1 items-center justify-center">
+          <TvStage g={g} study={study} />
+        </div>
       </section>
-      <aside className="flex flex-col items-center gap-5">
-        <Clock seconds={seconds} paused={paused} total={g.meta.timerTotal} />
-        <p className="text-xl font-bold">
-          {study ? "Look carefully" : `${g.done} / ${g.total} locked in`}
-        </p>
-        <p className="text-center text-lg text-muted">
-          {g.id === "riskit"
-            ? "Bank before time runs out."
-            : g.id === "patternpanic"
-              ? "Everyone has the same pattern."
-              : "Same challenge. Your own strategy."}
-        </p>
+      <aside className="flex min-h-0 flex-col gap-5">
+        <div className="flex items-center gap-5">
+          <Clock seconds={seconds} paused={paused} total={g.meta.timerTotal} />
+          <div>
+            <p className="text-2xl font-bold">
+              {study ? "Look carefully" : `${g.done} of ${g.total} done`}
+            </p>
+            <p className="text-lg text-muted">
+              {study
+                ? "The board hides when the clock runs out."
+                : g.id === "riskit"
+                  ? "Bank before time runs out."
+                  : "Same challenge for everyone."}
+            </p>
+          </div>
+        </div>
+        {!study && <RaceBoard hub={hub} g={g} />}
       </aside>
     </div>
   );
+}
+/** The shared centerpiece on the TV while phones play. Never shows answers. */
+function TvStage({ g, study }: { g: ArcadeView; study: boolean }) {
+  const boardSize =
+    g.id === "wordrush"
+      ? 5
+      : g.board.length === 6
+        ? 3
+        : Math.ceil(Math.sqrt(g.board.length));
+  if (g.id === "wordrush" || study)
+    return (
+      <Board
+        letters={g.board}
+        size={boardSize}
+        className="tv-letter-board"
+        disabled
+      />
+    );
+  if (g.id === "categorysprint")
+    return (
+      <div className="flex flex-col items-center gap-6 text-center">
+        <div className="tv-big-tile">{g.letter}</div>
+        <p className="text-3xl font-bold text-muted">{g.category}</p>
+      </div>
+    );
+  if (g.id === "oneletter")
+    return (
+      <div className="flex flex-col items-center gap-8">
+        <WordTiles word={g.start} />
+        <p className="text-4xl text-muted" aria-hidden>
+          ↓ one letter at a time ↓
+        </p>
+        <WordTiles word={g.goal} accent />
+      </div>
+    );
+  if (g.id === "codebreak")
+    return (
+      <div className="flex flex-col items-center gap-8">
+        <div className="flex gap-4">
+          {Array.from({ length: g.codeLength }, (_, i) => (
+            <span key={i} className="tv-code-slot">
+              ?
+            </span>
+          ))}
+        </div>
+        <p className="text-2xl text-muted">
+          Digits 1–6 · repeats allowed · ten guesses each
+        </p>
+      </div>
+    );
+  if (g.id === "tiletangle" && g.letters.length)
+    return (
+      <div className="flex max-w-4xl flex-wrap justify-center gap-3">
+        {g.letters.map((l, i) => (
+          <span key={i} className="tv-tray-tile">
+            {l.toUpperCase()}
+          </span>
+        ))}
+      </div>
+    );
+  if (g.id === "quicksort" && g.items.length)
+    return (
+      <div className="grid w-full max-w-4xl grid-cols-2 gap-4">
+        {g.items.map((x) => (
+          <span
+            key={x.id}
+            className="rounded-2xl border border-line bg-panel px-6 py-5 text-2xl font-bold"
+          >
+            {x.label}
+          </span>
+        ))}
+      </div>
+    );
+  if (g.id === "riskit")
+    return (
+      <div className="flex flex-wrap items-end justify-center gap-4">
+        {[10, 20, 40, 80, 160, 320].map((n, i) => (
+          <span
+            key={n}
+            className="tv-pot-step"
+            style={{ height: `${6 + i * 2.2}rem` }}
+          >
+            {n}
+          </span>
+        ))}
+      </div>
+    );
+  return (
+    <div className="flex flex-col items-center gap-8 text-center">
+      <div className="anim-float text-[14vh] leading-none" aria-hidden>
+        {GAME_INFO[g.id].emoji}
+      </div>
+      <ol className="flex flex-col gap-3 text-left text-3xl">
+        {GAME_INFO[g.id].howTo.map((step, i) => (
+          <li key={step} className="flex items-baseline gap-4">
+            <span className="font-display font-extrabold text-accent">
+              {i + 1}
+            </span>
+            <span>{step}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+function WordTiles({ word, accent = false }: { word: string; accent?: boolean }) {
+  return (
+    <div className="flex gap-3">
+      {[...word.toUpperCase()].map((c, i) => (
+        <span key={i} className={`tv-word-tile ${accent ? "accent" : ""}`}>
+          {c}
+        </span>
+      ))}
+    </div>
+  );
+}
+/** Live race: everyone's progress as bars. Counts only, no answers. */
+function RaceBoard({ hub, g }: { hub: HubView; g: ArcadeView }) {
+  const rows = g.progress
+    .map((r) => ({ ...r, player: hub.players.find((p) => p.id === r.id) }))
+    .filter((r) => r.player);
+  if (!rows.length) return null;
+  const compact = rows.length > 6;
+  return (
+    <ol className={`flex min-h-0 flex-col overflow-hidden ${compact ? "gap-2" : "gap-4"}`}>
+      {rows.map(({ id, frac, label, done, player }) => (
+        <li key={id} className="flex items-center gap-3">
+          <Avatar player={player!} size={compact ? 34 : 44} />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className={`truncate font-bold ${compact ? "text-base" : "text-xl"}`}>
+                {player!.name}
+              </span>
+              <span className={`shrink-0 tabular-nums text-muted ${compact ? "text-sm" : "text-base"}`}>
+                {done ? "✓ " : ""}
+                {label}
+              </span>
+            </div>
+            <div className="race-track">
+              <div
+                className={`race-fill ${done ? "done" : ""}`}
+                style={{ width: `${Math.max(3, frac * 100)}%`, background: player!.color }}
+              />
+            </div>
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+/** "Ava takes round 2" / "Ava and Ben tie round 2" from this round's gains. */
+function roundHeadline(hub: HubView, g: ArcadeView) {
+  const best = Math.max(0, ...Object.values(g.gains));
+  if (best <= 0) return `Round ${g.round}: nobody scored`;
+  const names = hub.players
+    .filter((p) => (g.gains[p.id] ?? 0) === best)
+    .map((p) => p.name);
+  if (names.length === 1) return `${names[0]} takes round ${g.round}`;
+  if (names.length === 2) return `${names[0]} and ${names[1]} tie round ${g.round}`;
+  return `${names.length}-way tie for round ${g.round}`;
 }
 function ArcadeReveal({
   hub,
@@ -292,149 +433,183 @@ function ArcadeReveal({
   seconds: number;
   paused: boolean;
 }) {
-  const [index, setIndex] = useState(0);
-  useEffect(() => {
-    const t = setInterval(
-      () => setIndex((i) => (i + 1) % Math.max(1, g.results.length)),
-      4000,
-    );
-    return () => clearInterval(t);
-  }, [g.results.length]);
-  const result = g.results[index % Math.max(1, g.results.length)],
-    person = hub.players.find((p) => p.id === result?.id);
+  const results = g.results
+    .map((r) => ({ ...r, person: hub.players.find((p) => p.id === r.id) }))
+    .filter((r) => r.person)
+    .sort((a, b) => b.points - a.points);
+  const many = results.length > 6;
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-5">
-      <div className="flex justify-between gap-6">
-        <div>
+      <div className="flex items-end justify-between gap-6">
+        <div className="min-w-0">
           <p className="game-kicker">Round {g.round} · The results</p>
           <h1 className="game-title">
             {g.id === "codebreak"
               ? `The code was ${g.code.join(" · ")}`
-              : g.id === "categorysprint"
-                ? `${g.category} · ${g.letter}`
-                : g.id === "oneletter"
-                  ? g.prompt
-                  : "Good round, great company."}
+              : roundHeadline(hub, g)}
           </h1>
         </div>
         {g.meta.timerTotal !== null && (
-          <p className="shrink-0 self-end text-xl font-bold">
-            {paused ? "Paused" : `Next countdown in ${seconds}s`}
+          <p className="shrink-0 text-xl font-bold text-muted">
+            {paused ? "Paused" : `Next round in ${seconds}s`}
           </p>
         )}
       </div>
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_320px] gap-8">
-        <section
-          key={result?.id}
-          className="anim-pop flex min-h-0 flex-col gap-4 overflow-auto"
-        >
-          <div className="flex items-center gap-3">
-            {person && <Avatar player={person} size={48} />}
-            <p className="text-2xl font-bold">
-              {person?.name}{" "}
-              <span className="text-good">+{result?.points ?? 0}</span>
-            </p>
-            <p className="ml-auto text-sm text-muted">
-              {index + 1}/{g.results.length} · rotates automatically
-            </p>
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_300px] gap-8">
+        <section className="flex min-h-0 flex-col gap-5 overflow-y-auto pr-2">
+          <SharedAnswer g={g} />
+          <div className={`grid gap-3 ${many ? "grid-cols-3" : "grid-cols-2"}`}>
+            {results.map((r, i) => (
+              <article
+                key={r.id}
+                className="anim-rise flex min-w-0 flex-col gap-2 rounded-2xl border border-line bg-panel/80 p-4"
+                style={{ animationDelay: `${i * 80}ms` }}
+              >
+                <div className="flex items-center gap-3">
+                  <Avatar player={r.person!} size={many ? 36 : 44} />
+                  <p className="min-w-0 flex-1 truncate text-xl font-bold">{r.person!.name}</p>
+                  <span className="font-display text-3xl font-extrabold text-good">+{r.points}</span>
+                </div>
+                <p className="text-base text-muted">{r.detail}</p>
+                {g.id === "tiletangle" && r.layout.some((c) => c >= 0) && (
+                  <CroppedTiles layout={r.layout} letters={g.letters} />
+                )}
+                {g.id === "oneletter" && r.chain.length > 1 && (
+                  <p className="font-display text-lg font-bold break-words">
+                    {r.chain.join(" → ").toUpperCase()}
+                  </p>
+                )}
+                {r.words.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {r.words.slice(0, many ? 8 : 14).map((w) => (
+                      <span key={w} className="chip text-base">
+                        {w}
+                      </span>
+                    ))}
+                    {r.words.length > (many ? 8 : 14) && (
+                      <span className="chip text-base text-muted">
+                        +{r.words.length - (many ? 8 : 14)} more
+                      </span>
+                    )}
+                  </div>
+                )}
+              </article>
+            ))}
           </div>
-          <p className="text-xl text-muted">{result?.detail}</p>
-          {result && g.id === "tiletangle" && (
-            <Board
-              letters={Array.from({ length: 81 }, (_, cell) => {
-                const n = result.layout.indexOf(cell);
-                return n >= 0 ? g.letters[n] : "";
-              })}
-              size={9}
-              className="tv-tile-board"
-              disabled
-            />
-          )}
-          {g.id === "memorydash" && (
-            <Board
-              letters={g.board}
-              size={
-                g.board.length === 6 ? 3 : Math.ceil(Math.sqrt(g.board.length))
-              }
-              className="tv-letter-board"
-              disabled
-            />
-          )}
-          {g.id === "quicksort" && (
-            <ol className="flex flex-col gap-2">
-              {g.sortAnswer.map((id, i) => {
-                const item = g.items.find((x) => x.id === id)!;
-                return (
-                  <li
-                    key={id}
-                    className="flex items-center gap-4 border-b border-line py-2 text-xl"
-                  >
-                    <span className="text-muted">{i + 1}</span>
-                    <span className="flex-1">{item.label}</span>
-                    <strong>{item.value?.toLocaleString()}</strong>
-                  </li>
-                );
-              })}
-            </ol>
-          )}
-          {g.id === "oneletter" && (
-            <>
-              <p className="text-3xl font-bold break-words">
-                {result?.chain.join(" → ").toUpperCase()}
-              </p>
-              <p className="text-lg text-muted">
-                Shortest route: {g.ladder.join(" → ").toUpperCase()}
-              </p>
-            </>
-          )}
-          {result?.words.length ? (
-            <div className="flex flex-wrap content-start gap-3">
-              {result.words.map((w) => (
-                <span key={w} className="chip text-xl">
-                  {w}
-                </span>
-              ))}
-            </div>
-          ) : null}
-          {g.id === "wordrush" && (
-            <p className="text-lg text-muted">
-              Some longer words on this board:{" "}
-              {g.solutions
-                .slice(0, 8)
-                .map((x) => x.word)
-                .join(", ")}
-            </p>
-          )}
-          {g.id === "riskit" && (
-            <div className="space-y-3">
-              {g.riskAnswers.map((q) => (
-                <p key={q.prompt} className="text-lg">
-                  <span className="text-muted">{q.prompt}</span>
-                  <br />
-                  <strong>{q.answer}</strong>
-                </p>
-              ))}
-            </div>
-          )}
         </section>
-        <aside className="min-h-0 overflow-y-auto border-l border-line pl-6">
-          <p className="game-kicker mb-4">Tonight&apos;s scores</p>
+        <aside className="flex min-h-0 flex-col gap-3 overflow-y-auto border-l border-line pl-6">
+          <p className="text-sm font-bold uppercase tracking-[0.16em] text-muted">Total so far</p>
           {[...hub.players]
             .sort((a, b) => (g.scores[b.id] ?? 0) - (g.scores[a.id] ?? 0))
-            .map((p) => (
-              <div key={p.id} className="mb-4 flex items-center gap-3">
+            .map((p, i) => (
+              <div key={p.id} className="flex items-center gap-3">
+                <span className="w-5 text-right font-bold text-muted">{i + 1}</span>
                 <Avatar player={p} size={36} />
-                <span className="min-w-0 flex-1 truncate font-bold">
-                  {p.name}
-                </span>
-                <strong className="text-xl">{g.scores[p.id] ?? 0}</strong>
+                <span className="min-w-0 flex-1 truncate text-lg font-bold">{p.name}</span>
+                {!!g.gains[p.id] && (
+                  <span className="text-sm font-bold text-good">+{g.gains[p.id]}</span>
+                )}
+                <strong className="w-12 text-right text-xl tabular-nums">{g.scores[p.id] ?? 0}</strong>
               </div>
             ))}
         </aside>
       </div>
-      <RoundPoints hub={hub} gains={g.gains} />
     </div>
   );
+}
+/** A finished crossword, cropped to the tiles actually placed on the 9×9 board. */
+function CroppedTiles({ layout, letters }: { layout: number[]; letters: string[] }) {
+  const cells = layout.filter((c) => c >= 0);
+  const rows = cells.map((c) => Math.floor(c / 9)),
+    cols = cells.map((c) => c % 9);
+  const top = Math.min(...rows),
+    left = Math.min(...cols),
+    width = Math.max(...cols) - left + 1,
+    height = Math.max(...rows) - top + 1;
+  const grid = Array.from({ length: width * height }, (_, i) => {
+    const n = layout.indexOf((top + Math.floor(i / width)) * 9 + left + (i % width));
+    return n >= 0 ? letters[n] : "";
+  });
+  return (
+    <div
+      className="tv-crossword"
+      style={{ gridTemplateColumns: `repeat(${width}, 2.1rem)` }}
+      aria-label="Crossword"
+    >
+      {grid.map((c, i) => (
+        <span key={i} className={c ? "tile" : ""}>
+          {c.toUpperCase()}
+        </span>
+      ))}
+    </div>
+  );
+}
+/** What everyone was working toward this round, shown once above the results. */
+function SharedAnswer({ g }: { g: ArcadeView }) {
+  if (g.id === "memorydash")
+    return (
+      <div className="flex items-center gap-6">
+        <Board
+          letters={g.board}
+          size={g.board.length === 6 ? 3 : Math.ceil(Math.sqrt(g.board.length))}
+          className="tv-answer-board"
+          disabled
+        />
+        <p className="text-2xl text-muted">The board you studied</p>
+      </div>
+    );
+  if (g.id === "quicksort")
+    return (
+      <ol className="grid grid-cols-2 gap-x-8 gap-y-1 rounded-2xl border border-line p-4">
+        {g.sortAnswer.map((id, i) => {
+          const item = g.items.find((x) => x.id === id);
+          return (
+            <li key={id} className="flex items-center gap-3 py-1 text-xl">
+              <span className="font-bold text-accent">{i + 1}</span>
+              <span className="min-w-0 flex-1 truncate">{item?.label}</span>
+              <strong className="tabular-nums">{item?.value?.toLocaleString()}</strong>
+            </li>
+          );
+        })}
+      </ol>
+    );
+  if (g.id === "oneletter")
+    return (
+      <p className="text-2xl">
+        <span className="text-muted">Shortest route: </span>
+        <strong className="font-display">{g.ladder.join(" → ").toUpperCase()}</strong>
+      </p>
+    );
+  if (g.id === "categorysprint")
+    return (
+      <p className="text-2xl text-muted">
+        {g.category} beginning with <strong className="text-ink">{g.letter}</strong>
+      </p>
+    );
+  if (g.id === "wordrush" && g.solutions.length)
+    return (
+      <p className="text-xl text-muted">
+        Longest words hiding in the board:{" "}
+        <strong className="text-ink">
+          {g.solutions
+            .slice(0, 6)
+            .map((x) => x.word.toUpperCase())
+            .join(" · ")}
+        </strong>
+      </p>
+    );
+  if (g.id === "riskit")
+    return (
+      <div className="grid grid-cols-2 gap-x-8 gap-y-2 rounded-2xl border border-line p-4">
+        {g.riskAnswers.map((q) => (
+          <p key={q.prompt} className="text-base">
+            <span className="text-muted">{q.prompt}</span>{" "}
+            <strong className="text-good">{q.answer}</strong>
+          </p>
+        ))}
+      </div>
+    );
+  return null;
 }
 export function ArcadePhone({
   hub,
@@ -466,8 +641,9 @@ export function ArcadePhone({
                     : "Next round →"
                   : g.phase === "judge"
                     ? "Reveal accepted answers →"
-                    : "Close the round →",
+                    : `Close the round early (${g.done}/${g.total} done)`,
               onClick: () => send({ type: "advance" }),
+              quiet: g.phase === "play" && g.done < g.total,
             }
       }
       timed={g.meta.timerTotal !== null}
@@ -482,13 +658,24 @@ export function ArcadePhone({
     );
   else if (g.phase === "reveal") {
     const result = g.results.find((r) => r.id === hub.me?.id);
+    const ranked = [...hub.players].sort(
+        (a, b) => (g.scores[b.id] ?? 0) - (g.scores[a.id] ?? 0),
+      ),
+      mine = g.scores[hub.me?.id ?? ""] ?? 0,
+      place = ranked.filter((p) => (g.scores[p.id] ?? 0) > mine).length + 1;
     body = (
       <>
         <Status
-          emoji="✨"
+          emoji={result?.points ? "✨" : "😅"}
           title={`+${result?.points ?? 0} points`}
           body={result?.detail ?? "The reveal is on the TV."}
-        />
+        >
+          {result && (
+            <p className="chip mx-auto">
+              {ordinal(place)} of {ranked.length} · {mine} total
+            </p>
+          )}
+        </Status>
         {!!result?.words.length && (
           <p className="break-words text-center text-muted">
             {result.words.join(" · ")}
@@ -591,14 +778,30 @@ export function ArcadePhone({
   else if (g.id === "oneletter")
     body = (
       <>
-        <div className="flex items-center justify-between text-xl font-bold">
-          <span>{g.start.toUpperCase()}</span>
-          <span className="text-muted">→</span>
-          <span className="text-accent">{g.goal.toUpperCase()}</span>
-        </div>
-        <p className="break-words font-display text-2xl font-bold">
-          {me.chain.join(" → ").toUpperCase()}
-        </p>
+        <ol className="flex flex-col items-center gap-2" aria-label="Your ladder">
+          {me.chain.map((word, i) => (
+            <li key={`${i}-${word}`} className="flex gap-1.5">
+              {[...word.toUpperCase()].map((c, k) => (
+                <span
+                  key={k}
+                  className={`ladder-tile ${i > 0 && me.chain[i - 1][k] !== word[k] ? "changed" : ""}`}
+                >
+                  {c}
+                </span>
+              ))}
+            </li>
+          ))}
+          <li className="text-muted" aria-hidden>
+            ⋮
+          </li>
+          <li className="flex gap-1.5" aria-label={`Goal: ${g.goal}`}>
+            {[...g.goal.toUpperCase()].map((c, k) => (
+              <span key={k} className="ladder-tile goal">
+                {c}
+              </span>
+            ))}
+          </li>
+        </ol>
         <AnswerBox
           key={me.chain.length}
           submitted={null}
@@ -632,9 +835,12 @@ export function ArcadePhone({
         </span>
         <SecondsLeft seconds={seconds} paused={g.meta.pausedMs !== null} />
       </div>
-      {g.phase !== "ready" && g.phase !== "reveal" && g.phase !== "study" && (
-        <h1 className="text-2xl font-bold break-words">{g.prompt}</h1>
-      )}
+      {g.phase !== "ready" &&
+        g.phase !== "reveal" &&
+        g.phase !== "study" &&
+        g.id !== "oneletter" && (
+          <h1 className="text-2xl font-bold break-words">{g.prompt}</h1>
+        )}
       {g.meta.pausedMs !== null && g.phase === "play" && (
         <p className="chip text-center">Paused by the host</p>
       )}
@@ -680,15 +886,17 @@ function WordRush({ g, send }: { g: ArcadeView; send: SendFn }) {
     if (busy || pathRef.current.length < 3) return;
     setBusy(true);
     const word = pathRef.current.map((i) => g.board[i]).join("");
+    setFeedback("");
     const ok = await send({ type: "word", path: pathRef.current });
-    if (ok) {
+    // A rejected word shows the server's reason as a toast; either way the
+    // board resets so the next trace starts clean.
+    if (ok)
       setFeedback(
         g.me?.words.includes(word.toLowerCase())
-          ? "Already found"
-          : "Word saved!",
+          ? `${word.toUpperCase()} · already found`
+          : `✓ ${word.toUpperCase()}`,
       );
-      update([]);
-    }
+    update([]);
     setBusy(false);
   };
   const cell = (x: number, y: number) => {

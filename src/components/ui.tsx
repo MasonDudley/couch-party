@@ -348,22 +348,33 @@ const LOGO_COLORS = ["text-side-a", "", "text-accent", "text-side-b"];
 /** Wordmark with each letter in the brand colors. Defaults to the hub name. */
 export function Logo({ className = "", animate = false, text = "Couch Party" }: { className?: string; animate?: boolean; text?: string }) {
   let i = 0;
+  let k = 0;
+  // Letters are inline-blocks (for the stamp animation), so keep each word in a
+  // nowrap group: a narrow screen may break between words, never inside one.
+  const words = text.split(" ");
   return (
     <span className={`font-display font-extrabold tracking-tight ${className}`} aria-label={text}>
-      {[...text].map((ch, k) => {
-        if (ch === " ") return <span key={k}> </span>;
-        const color = LOGO_COLORS[i++ % LOGO_COLORS.length];
-        return (
-          <span
-            key={k}
-            aria-hidden
-            className={`inline-block ${color} ${animate ? "anim-stamp" : ""}`}
-            style={animate ? { animationDelay: `${k * 70}ms` } : undefined}
-          >
-            {ch}
+      {words.map((word, w) => (
+        <span key={w}>
+          {w > 0 && " "}
+          <span className="whitespace-nowrap">
+            {[...word].map((ch) => {
+              const color = LOGO_COLORS[i++ % LOGO_COLORS.length];
+              const delay = k++ * 70;
+              return (
+                <span
+                  key={delay}
+                  aria-hidden
+                  className={`inline-block ${color} ${animate ? "anim-stamp" : ""}`}
+                  style={animate ? { animationDelay: `${delay}ms` } : undefined}
+                >
+                  {ch}
+                </span>
+              );
+            })}
           </span>
-        );
-      })}
+        </span>
+      ))}
     </span>
   );
 }

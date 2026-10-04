@@ -377,3 +377,43 @@ describe("Shared arcade edge cases", () => {
     expect(r.hub.players.map((x) => x.trophies)).toEqual([1, 1]);
   });
 });
+describe("Arcade TV race board", () => {
+  it("shows live counts without leaking words or guesses", () => {
+    const r = room("wordrush");
+    play(r);
+    const word = Object.entries(s(r).item.solutions)[0];
+    act(r, "p1", { type: "word", path: word[1] });
+    const tv = view(r, "display");
+    const row = tv.progress.find((p) => p.id === "p1")!;
+    expect(row.label).toBe("1 word");
+    expect(row.frac).toBe(1);
+    expect(JSON.stringify(tv.progress)).not.toContain(word[0]);
+    expect(tv.progress.find((p) => p.id === "p0")!.label).toBe("0 words");
+  });
+  it("codebreak progress reports guess counts, never digits", () => {
+    const r = room("codebreak");
+    play(r);
+    act(r, "p1", { type: "guess", attempt: 0, digits: s(r).item.code.map(() => 1) });
+    const row = view(r, "display").progress.find((p) => p.id === "p1")!;
+    expect(row.label).toMatch(/^(1 guess|Cracked in 1 guess)$/);
+    expect(row).not.toHaveProperty("digits");
+  });
+  it("is empty outside play", () => {
+    const r = room("quicksort");
+    expect(view(r, "display").progress).toEqual([]);
+  });
+});
+describe("Background autosaves", () => {
+  it("drops a stale draft quietly but still rejects a stale final submit", () => {
+    const r = room("quicksort");
+    play(r);
+    const stale = s(r).phaseId - 1;
+    const order = s(r).item.sortItems.map((x) => x.id);
+    expect(() =>
+      r.game("p1", { type: "order", order, revision: 1, phaseId: stale }),
+    ).not.toThrow();
+    expect(() =>
+      r.game("p1", { type: "order", order, revision: 1, final: true, phaseId: stale }),
+    ).toThrow(/moved on/);
+  });
+});

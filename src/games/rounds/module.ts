@@ -231,6 +231,12 @@ function view(s: State, viewerId: string | null) {
     votes: revealed
       ? Object.values(s.choices).filter((x) => x === o.id).length
       : null,
+    /** Who picked this option, once revealed (trivia answers, bluff votes). */
+    pickedBy: revealed
+      ? Object.entries(s.choices)
+          .filter(([, x]) => x === o.id)
+          .map(([id]) => id)
+      : [],
   }));
   const done =
     s.phase === "answer"

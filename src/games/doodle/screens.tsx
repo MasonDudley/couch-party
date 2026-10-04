@@ -149,6 +149,16 @@ export function DoodleTv({
         <p className="mt-4 text-xl text-muted">
           Keep it secret. The big reveal comes at the end.
         </p>
+        <ol className="mt-10 flex flex-wrap items-center gap-2" aria-label="Chain progress">
+          {Array.from({ length: g.steps }, (_, i) => (
+            <li
+              key={i}
+              className={`doodle-step ${i < g.step ? "done" : i === g.step ? "now" : ""}`}
+            >
+              {i % 2 === 0 ? "✏️" : "💭"}
+            </li>
+          ))}
+        </ol>
       </div>
       <aside className="shrink-0 text-center">
         <TimerRing
@@ -270,8 +280,9 @@ export function DoodlePhone({
                   ? "Show all the chains"
                   : "Next chain →"
                 : "Reveal the next frame →"
-              : "Pass everyone's work →",
+              : `Pass everyone's work (${g.done}/${g.total} ready)`,
             onClick: () => send({ type: "advance" }),
+            quiet: !replay && g.done < g.total,
           }}
           timed={g.meta.timerTotal !== null}
           paused={g.meta.pausedMs !== null}
