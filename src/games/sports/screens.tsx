@@ -570,7 +570,7 @@ function GolfScores({ hub, g }: { hub: HubView; g: GolfView }) {
               </span>
               <strong>
                 {p.total + (g.phase === "play" ? p.strokes : 0)}{" "}
-                <small>strokes</small>
+                <small>{p.total + (g.phase === "play" ? p.strokes : 0) === 1 ? "stroke" : "strokes"}</small>
               </strong>
               <span className="text-muted text-sm">
                 {g.phase === "play"

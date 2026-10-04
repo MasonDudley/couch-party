@@ -342,3 +342,14 @@ describe("Course playability", () => {
     }
   }, 30000);
 });
+
+describe("Sports pause retries", () => {
+  it.each(["pool", "minigolf"] as const)("keeps %s animation clocks frozen when pause is retried", id => {
+    const r=room(id); act(r,"p0",{type:"shoot",angle:0,power:100,stroke:0});
+    const s=r.state<{pausedAt:number|null;timer:{pausedMs:number|null}}>();
+    act(r,"p0",{type:"pause"}); const frozen=s.pausedAt;
+    r.tick(2000); act(r,"p0",{type:"pause"});
+    expect(s.pausedAt).toBe(frozen);
+    expect((r.view("display").game!.view as GolfView).now).toBe(frozen);
+  });
+});

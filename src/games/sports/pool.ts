@@ -239,7 +239,7 @@ export const pool: GameModule<PoolState, PoolSettings> = {
         }
         return;
       }
-      if (a.type === "pause" && s.timer.endsAt !== null) s.pausedAt = ctx.now;
+      if (a.type === "pause" && s.timer.endsAt !== null && s.timer.pausedMs === null) s.pausedAt = ctx.now;
       if (a.type === "resume" && s.pausedAt !== null) {
         if (s.shot) s.shot.at += ctx.now - s.pausedAt;
         s.pausedAt = null;

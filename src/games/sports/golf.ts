@@ -136,7 +136,7 @@ export const miniGolf: GameModule<GolfState, GolfSettings> = {
         } else if (s.phase === "reveal") next(s, ctx);
         return;
       }
-      if (a.type === "pause" && s.timer.endsAt !== null) s.pausedAt = ctx.now;
+      if (a.type === "pause" && s.timer.endsAt !== null && s.timer.pausedMs === null) s.pausedAt = ctx.now;
       if (a.type === "resume" && s.pausedAt !== null) {
         const delta = ctx.now - s.pausedAt;
         s.courseEpoch += delta;
