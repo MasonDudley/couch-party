@@ -163,8 +163,10 @@ function Lobby({ view, send }: { view: HubView; send: Send }) {
 }
 
 function HostLobby({ view, send }: { view: HubView; send: Send }) {
-  const [filter, setFilter] = useState("All");
+  const [filter, setFilter] = useState("⭐ Top picks");
   const groups: Record<string, string[]> = {
+    // A short list of crowd-pleasers so a host isn't scrolling through 20 cards.
+    "⭐ Top picks": ["trivia", "bluff", "thinkalike", "doodle", "mafia", "minigolf"],
     Party: ["sway", "thinkalike", "twotruths", "bluff", "mafia", "doodle"],
     Quiz: ["trivia", "closecall", "riskit"],
     Words: ["wordrush", "tiletangle", "categorysprint", "oneletter"],
@@ -194,10 +196,10 @@ function HostLobby({ view, send }: { view: HubView; send: Send }) {
         <p className="text-muted">You&apos;re the host. Players, TV sound, and the house deck are in ⚙️.</p>
       </div>
       <div className="flex flex-wrap gap-2" aria-label="Game categories">
-        {["All", ...Object.keys(groups)].map(category => <button key={category} className={`chip ${filter === category ? "border-accent text-accent" : ""}`} aria-pressed={filter === category} onClick={() => setFilter(category)}>{category}{category === "All" ? ` · ${GAMES.length}` : ""}</button>)}
+        {[Object.keys(groups)[0], "All", ...Object.keys(groups).slice(1)].map(category => <button key={category} className={`chip ${filter === category ? "border-accent text-accent" : ""}`} aria-pressed={filter === category} onClick={() => setFilter(category)}>{category}{category === "All" ? ` · ${GAMES.length}` : ""}</button>)}
       </div>
       <div className="grid grid-cols-2 gap-3" role="radiogroup" aria-label="Games">
-        {GAMES.filter(g => filter === "All" || groups[filter].includes(g.id)).map((g) => {
+        {GAMES.filter(g => filter === "All" || groups[filter].includes(g.id) || g.id === selected).map((g) => {
           const on = g.id === selected;
           return (
             <button
@@ -328,7 +330,7 @@ function TopBar({ view, onMenu }: { view: HubView; onMenu: () => void }) {
           {me.trophies > 0 && ` · 🏆 ${me.trophies}`}
         </div>
       </div>
-      {view.game?.view.meta.badge && <span className="hidden text-sm text-muted min-[380px]:inline">{view.game.view.meta.badge.replace(/^\D+/, "")}</span>}
+      {view.game?.view.meta.badge && view.game.view.meta.mood !== "recap" && <span className="hidden text-sm text-muted min-[380px]:inline">{view.game.view.meta.badge.replace(/^\D+/, "")}</span>}
       <span className="rounded-lg bg-white/10 px-2 py-1 font-display font-bold tracking-widest">{view.code}</span>
       {me.isHost && (
         <button className="btn relative min-h-11 px-3 py-1" aria-label="Host menu" onClick={onMenu}>

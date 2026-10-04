@@ -8,8 +8,7 @@ import {
   Choice,
   HostBar,
   SecondsLeft,
-  Status,
-} from "@/components/game";
+  Status, LockedIn } from "@/components/game";
 import {
   PhoneRecap,
   RoundPoints,
@@ -91,6 +90,9 @@ export function ThinkTv({
             Answer on your phone. Match the most popular answer to score.
           </p>
           {g.sheep && <SheepHolder hub={hub} id={g.sheep} />}
+          <div className="mt-6">
+            <LockedIn hub={hub} doneIds={g.meta.doneIds} working="thinking…" />
+          </div>
         </div>
         <aside className="flex flex-col items-center gap-6 text-center">
           <TimerRing

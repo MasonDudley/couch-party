@@ -172,6 +172,12 @@ function view(s: State, viewerId: string | null) {
     scores: null,
     badge: s.day ? `Day ${s.day}` : "Secret roles",
     hideStrip: s.phase === "night" || s.phase === "recap",
+    hostCue:
+      s.phase === "dawn"
+        ? "start the discussion"
+        : s.phase === "verdict"
+          ? "bring on the night"
+          : undefined,
   };
   return {
     meta,

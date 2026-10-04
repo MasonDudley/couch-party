@@ -49,6 +49,11 @@ export interface GameMeta {
   accent?: string;
   /** Hide the TV's player strip (for screens with their own scoreboard). */
   hideStrip?: boolean;
+  /**
+   * Set while the game is paused on the host's next tap; the TV shows
+   * "Waiting for <host> to <hostCue>" so the room knows why nothing moves.
+   */
+  hostCue?: string;
 }
 
 export interface GameView {

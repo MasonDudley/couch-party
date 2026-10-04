@@ -276,7 +276,13 @@ function view(s: State, viewerId: string | null) {
     doneIds: done,
     scores: s.scores,
     badge: `Round ${s.round} of ${s.settings.rounds}`,
-    hideStrip: revealed,
+    hideStrip: revealed || (s.phase === "answer" && s.id !== "trivia"),
+    hostCue:
+      s.phase === "reveal" && s.timer.total === null
+        ? s.round >= s.settings.rounds
+          ? "show the final scores"
+          : "start the next round"
+        : undefined,
   };
   return {
     meta,

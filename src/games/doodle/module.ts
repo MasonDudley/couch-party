@@ -202,6 +202,7 @@ function view(s: State, viewerId: string | null) {
       ? `Chain ${s.replayChain + 1} of ${s.chains.length}`
       : `Pass ${s.step + 1} of ${s.steps}`,
     hideStrip: revealed,
+    hostCue: s.phase === "replay" ? "show the next drawing" : undefined,
   };
   return {
     meta,

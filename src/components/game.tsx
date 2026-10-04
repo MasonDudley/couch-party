@@ -3,6 +3,8 @@
 // Building blocks shared by every game's screens.
 
 import { useEffect, useState } from "react";
+import { Avatar } from "@/components/ui";
+import type { HubView } from "@/lib/hub/view";
 
 export function Status({
   emoji,
@@ -294,5 +296,54 @@ export function SecondsLeft({
     >
       ⏱️ {seconds}s left
     </span>
+  );
+}
+
+/**
+ * TV centerpiece while everyone works on their phones: each player lights up
+ * when they lock in, so the room can see who's still going.
+ */
+export function LockedIn({
+  hub,
+  doneIds,
+  working = "writing…",
+}: {
+  hub: HubView;
+  doneIds: string[] | null;
+  working?: string;
+}) {
+  const done = new Set(doneIds ?? []);
+  const big = hub.players.length <= 8;
+  return (
+    <div className="flex flex-wrap content-center justify-center gap-x-8 gap-y-6">
+      {hub.players.map((p) => {
+        const ok = done.has(p.id);
+        return (
+          <div
+            key={p.id}
+            className={`flex w-32 flex-col items-center gap-2 text-center transition-opacity duration-300 ${ok ? "" : "opacity-50"}`}
+          >
+            <div key={String(ok)} className={ok ? "anim-pop" : "anim-bob"}>
+              <Avatar
+                player={p}
+                size={big ? 96 : 72}
+                dim={!ok}
+                badge={
+                  ok ? (
+                    <span className="grid size-8 place-items-center rounded-full bg-good text-lg font-black text-bg">
+                      ✓
+                    </span>
+                  ) : null
+                }
+              />
+            </div>
+            <span className="w-full truncate text-xl font-bold">{p.name}</span>
+            <span className={`text-base ${ok ? "font-bold text-good" : "text-muted"}`}>
+              {ok ? "Locked in" : working}
+            </span>
+          </div>
+        );
+      })}
+    </div>
   );
 }

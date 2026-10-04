@@ -191,7 +191,8 @@ function buildView(s: State, viewerId: string | null, ctx: GameCtx) {
       s.phase === "recap"
         ? undefined
         : `Round ${s.round} of ${s.settings.rounds}`,
-    hideStrip: s.phase === "reveal",
+    hideStrip: s.phase === "reveal" || s.phase === "answer",
+    hostCue: s.phase === "group" ? "reveal the herd" : undefined,
   };
   return {
     meta,

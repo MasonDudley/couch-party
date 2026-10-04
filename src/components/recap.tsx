@@ -71,17 +71,23 @@ export function TvRecap({
   const eligible = ranked.filter((p) => !disqualifiedIds.includes(p.id));
   const podium = eligible.slice(0, 3);
   const order = [podium[1], podium[0], podium[2]].filter(Boolean);
-  const heights: Record<number, string> = { 0: "h-40", 1: "h-28", 2: "h-20" };
+  const heights: Record<number, string> = { 0: "h-[26vh]", 1: "h-[19vh]", 2: "h-[13vh]" };
 
   return (
     <div className="tv-scoreboard grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_350px] gap-10 overflow-hidden">
       <Confetti count={90} />
       <div className="flex min-h-0 flex-col gap-6 overflow-auto [scrollbar-width:none]">
-        <h1 className="anim-stamp font-display text-[clamp(2.5rem,5vw,5rem)] font-extrabold break-words">
-          {title}
-        </h1>
+        <div>
+          <h1 className="anim-stamp font-display text-[clamp(2.5rem,5vw,5rem)] font-extrabold break-words">
+            {title}
+          </h1>
+          <p className="mt-2 text-2xl text-muted">
+            {subtitle ??
+              "The host can play again or pick another game from their phone."}
+          </p>
+        </div>
         {top && top.score > 0 && (
-          <div className="flex items-end justify-center gap-6 pt-2">
+          <div className="flex flex-1 items-end justify-center gap-8 pt-2">
             {order.map((p) => {
               const place = podium.indexOf(p);
               const shared =
@@ -89,22 +95,22 @@ export function TvRecap({
               return (
                 <div
                   key={p.id}
-                  className="flex w-44 flex-col items-center gap-2"
+                  className="flex w-[15vw] max-w-72 min-w-44 flex-col items-center gap-3"
                 >
                   <Avatar
                     player={p}
-                    size={place === 0 ? 96 : 72}
+                    size={place === 0 ? 132 : 100}
                     className="anim-pop"
                     style={{ animationDelay: `${900 + (2 - place) * 300}ms` }}
                   />
                   <span
-                    className="anim-rise truncate text-xl font-bold"
+                    className="anim-rise max-w-full truncate text-3xl font-extrabold"
                     style={{ animationDelay: `${900 + (2 - place) * 300}ms` }}
                   >
                     {p.name}
                   </span>
                   <div
-                    className={`flex w-full origin-bottom items-start justify-center rounded-t-2xl pt-3 font-display text-4xl font-extrabold ${heights[place]}`}
+                    className={`flex w-full origin-bottom items-start justify-center rounded-t-2xl pt-4 font-display text-6xl font-extrabold ${heights[place]}`}
                     style={{
                       background:
                         place === 0
@@ -140,10 +146,6 @@ export function TvRecap({
             ))}
           </div>
         )}
-        <p className="text-xl text-muted">
-          {subtitle ??
-            "The host can play again or pick another game from their phone."}
-        </p>
       </div>
       <aside className="panel flex min-h-0 flex-col gap-3 overflow-auto p-6 [scrollbar-width:none]">
         <h2 className="font-display text-3xl font-extrabold">Final scores</h2>
@@ -195,6 +197,16 @@ export function PhoneRecap({
   const rankNo = 1 + Object.values(scores).filter((s) => s > score).length;
   const tied = Object.values(scores).filter((s) => s === score).length > 1;
   const won = winnerIds ? winnerIds.includes(me.id) : rankNo === 1 && score > 0;
+  if (!winnerIds && Object.values(scores).every((s) => s <= 0))
+    return (
+      <Status
+        emoji="🎬"
+        title="That's a wrap"
+        body="Nobody scored this time. Run it back?"
+      >
+        <p className="text-muted">The host can play again or pick another game.</p>
+      </Status>
+    );
   return (
     <Status
       emoji={won ? (tied ? "🤝" : "🏆") : "🎬"}
@@ -210,7 +222,28 @@ export function PhoneRecap({
       body={detail ?? `${score} point${score === 1 ? "" : "s"}`}
     >
       {won && !tied && <Buzz />}
-      <p className="text-muted">Check the big screen for the results.</p>
+      <ol className="panel flex flex-col gap-2 p-3 text-left">
+        {rank(hub, scores)
+          .slice(0, 5)
+          .concat(
+            rankNo > 5 ? rank(hub, scores).filter((p) => p.id === me.id) : [],
+          )
+          .map((p) => (
+            <li
+              key={p.id}
+              className={`flex items-center gap-3 rounded-xl px-2 py-1 ${p.id === me.id ? "bg-white/10" : ""}`}
+            >
+              <span className="w-6 text-right font-bold text-muted">
+                {1 + Object.values(scores).filter((s) => s > p.score).length}
+              </span>
+              <Avatar player={p} size={30} />
+              <span className="min-w-0 flex-1 truncate font-semibold">
+                {p.name}
+              </span>
+              <strong className="tabular-nums">{p.score}</strong>
+            </li>
+          ))}
+      </ol>
     </Status>
   );
 }

@@ -8,8 +8,7 @@ import {
   HostBar,
   OptionList,
   SecondsLeft,
-  Status,
-} from "@/components/game";
+  Status, LockedIn } from "@/components/game";
 import {
   PhoneRecap,
   RoundPoints,
@@ -69,16 +68,18 @@ export function TwoTruthsTv({
 
   if (g.phase === "write") {
     return (
-      <div className="grid min-h-0 flex-1 grid-cols-[1fr_auto] items-center gap-12">
-        <div className="flex flex-col gap-6">
-          <div className="anim-bob text-8xl">🤥</div>
+      <div className="grid min-h-0 flex-1 grid-cols-[1fr_auto] gap-12">
+        <div className="flex min-h-0 flex-col gap-4">
           <h1 className="font-display text-6xl font-extrabold">
-            Write two truths and a lie
+            🤥 Write two truths and a lie
           </h1>
           <p className="text-2xl text-muted">
             Three things about yourself on your phone. Make the lie believable
             and the truths surprising.
           </p>
+          <div className="flex flex-1 items-center justify-center">
+            <LockedIn hub={hub} doneIds={g.meta.doneIds} />
+          </div>
         </div>
         <aside className="flex flex-col items-center gap-6 text-center">
           <TimerRing

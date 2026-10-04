@@ -245,6 +245,12 @@ export const miniGolf: GameModule<GolfState, GolfSettings> = {
         doneIds: s.participants.filter((id) => s.players[id]?.done),
         badge: `Hole ${s.hole} of ${s.settings.holes}`,
         hideStrip: true,
+        hostCue:
+          s.phase === "reveal" && s.timer.total === null
+            ? s.hole >= s.settings.holes
+              ? "show the final scores"
+              : "start the next hole"
+            : undefined,
       },
       phase: s.phase,
       phaseId: s.phaseId,

@@ -164,7 +164,7 @@ function buildView(s: State, viewerId: string | null, ctx: GameCtx) {
           : null,
     scores: s.phase === "write" ? null : s.scores,
     badge: a ? `Player ${s.turn + 1} of ${s.order.length}` : undefined,
-    hideStrip: s.phase === "reveal",
+    hideStrip: s.phase === "reveal" || s.phase === "write",
   };
   const mine = viewerId ? s.entries[viewerId] : undefined;
   return {

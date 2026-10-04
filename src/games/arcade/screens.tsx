@@ -455,7 +455,7 @@ function ArcadeReveal({
           </p>
         )}
       </div>
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_300px] gap-8">
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_340px] gap-8">
         <section className="flex min-h-0 flex-col gap-5 overflow-y-auto pr-2">
           <SharedAnswer g={g} />
           <div className={`grid gap-3 ${many ? "grid-cols-3" : "grid-cols-2"}`}>
@@ -507,9 +507,9 @@ function ArcadeReveal({
                 <Avatar player={p} size={36} />
                 <span className="min-w-0 flex-1 truncate text-lg font-bold">{p.name}</span>
                 {!!g.gains[p.id] && (
-                  <span className="text-sm font-bold text-good">+{g.gains[p.id]}</span>
+                  <span className="shrink-0 text-xs font-bold text-good tabular-nums">+{g.gains[p.id]}</span>
                 )}
-                <strong className="w-12 text-right text-xl tabular-nums">{g.scores[p.id] ?? 0}</strong>
+                <strong className="shrink-0 text-right text-xl tabular-nums">{g.scores[p.id] ?? 0}</strong>
               </div>
             ))}
         </aside>

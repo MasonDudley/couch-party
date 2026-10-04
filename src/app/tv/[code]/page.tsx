@@ -110,6 +110,16 @@ function Display({ code, token }: { code: string; token: string }) {
           <Lobby view={view} joinUrl={joinUrl} />
         )}
       </section>
+      {meta?.hostCue && meta.pausedMs == null && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-28 z-20 flex justify-center">
+          <p key={meta.hostCue} className="anim-rise flex items-center gap-3 rounded-full border border-line bg-panel/95 px-6 py-3 text-2xl font-bold shadow-2xl">
+            <span aria-hidden>👑</span>
+            <span className="waiting-dots">
+              Waiting for {view.players.find((p) => p.isHost)?.name ?? "the host"} to {meta.hostCue}
+            </span>
+          </p>
+        </div>
+      )}
       {view.game && meta && (meta.doneIds || meta.scores) && !meta.hideStrip && !view.game.finished && <PlayerStrip view={view} />}
       {urgent && <div className="urgent-edge" aria-hidden />}
     </main>
@@ -118,7 +128,8 @@ function Display({ code, token }: { code: string; token: string }) {
 
 function Header({ view, joinUrl, audioBlocked, token }: { view: HubView; joinUrl: string; audioBlocked: boolean; token: string }) {
   const host = view.players.find((p) => p.isHost);
-  const badge = view.game?.view.meta.badge;
+  // Round counters mean nothing once the final scores are up.
+  const badge = view.game?.view.meta.mood === "recap" ? "Final scores" : view.game?.view.meta.badge;
   const info = view.game ? GAME_INFO[view.game.id] : null;
   return (
     <header className="tv-header flex items-center gap-5 px-10 py-5">

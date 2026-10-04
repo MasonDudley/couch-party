@@ -624,6 +624,14 @@ function view(s: State, viewerId: string | null, ctx: GameCtx) {
     scores: s.scores,
     doneIds: s.participants.filter((id) => s.players[id]?.done),
     hideStrip: revealed || s.phase === "judge" || s.phase === "play",
+    hostCue:
+      s.phase === "judge"
+        ? "finish checking answers"
+        : s.phase === "reveal" && s.timer.total === null
+          ? s.round >= s.settings.rounds
+            ? "show the final scores"
+            : "start the next round"
+          : undefined,
     badge: `Round ${s.round} of ${s.settings.rounds}`,
     intense: s.phase === "play",
   };

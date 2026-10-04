@@ -99,6 +99,7 @@ node scripts/simulate-arcade.mjs http://localhost:3000 # three rounds in each of
 node scripts/simulate.mjs     # complete Sway Crowd-mode game
 node scripts/simulate-hub.mjs http://localhost:3000 # all seven additional games
 node scripts/qa-screens.mjs "wordrush,pool" # TV + phone screenshots in /tmp/qa (needs Chrome)
+BOTS=10 node scripts/qa-flow.mjs   # lobby, recap and play-again screens with a full room
 ```
 
 Without Supabase credentials, rooms stay in memory and disappear when the server

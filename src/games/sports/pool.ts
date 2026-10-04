@@ -366,6 +366,7 @@ export const pool: GameModule<PoolState, PoolSettings> = {
         doneIds: null,
         badge: `Rack ${s.rack}`,
         hideStrip: true,
+        hostCue: s.phase === "rack" ? "start the next rack" : undefined,
       },
       ...s,
       now: s.pausedAt ?? ctx.now,

@@ -6,8 +6,7 @@ import {
   HostBar,
   OptionList,
   SecondsLeft,
-  Status,
-} from "@/components/game";
+  Status, LockedIn } from "@/components/game";
 import { PhoneRecap, RoundPoints, TvRecap } from "@/components/recap";
 import { Avatar, TimerRing } from "@/components/ui";
 import type { HubView } from "@/lib/hub/view";
@@ -164,7 +163,13 @@ export function RoundTv({
         </TvOptions>
       )}
       {g.phase === "answer" && g.id !== "trivia" && (
-        <div className="flex flex-1 flex-col justify-center border-t border-line pt-6">
+        <div className="flex flex-1 flex-col justify-center gap-10 border-t border-line pt-6">
+          <LockedIn
+            hub={hub}
+            doneIds={g.meta.doneIds}
+            working={g.id === "bluff" ? "inventing…" : "guessing…"}
+          />
+          <div className="text-center">
           <p className="text-3xl font-semibold">
             {g.id === "bluff"
               ? "Make it sound like it belongs in the dictionary."
@@ -175,6 +180,7 @@ export function RoundTv({
               ? "Write on your phone. The truth will be hidden among your inventions."
               : "Closest without going over wins. Then bet on the estimate you trust."}
           </p>
+          </div>
         </div>
       )}
       {reveal && (
