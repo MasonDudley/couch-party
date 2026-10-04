@@ -97,10 +97,14 @@ export function HostMenu({
             />
           </Section>
 
-          <Section title={`${view.sound.muted ? "🔇" : "🔊"} TV sound`}>
-            <SoundSliders initial={view.sound} send={send} />
-          </Section>
+          {/* Sound and the house deck belong to a TV; phones-only rooms have neither. */}
+          {!view.noTv && (
+            <Section title={`${view.sound.muted ? "🔇" : "🔊"} TV sound`}>
+              <SoundSliders initial={view.sound} send={send} />
+            </Section>
+          )}
 
+          {!view.noTv && (
           <Section title={`🗃️ House deck (${view.houseCount})`}>
             <p className="text-sm text-muted">Cards your group voted to keep. They live with this TV.</p>
             <button className="btn" aria-expanded={deckOpen} onClick={() => setDeckOpen(!deckOpen)}>
@@ -108,6 +112,7 @@ export function HostMenu({
             </button>
             {deckOpen && <HouseDeckList endpoint={`/api/rooms/${view.code}/house`} token={token} compact />}
           </Section>
+          )}
 
           <Section title="Game">
             {inGame && (
@@ -139,7 +144,9 @@ export function HostMenu({
             <button className="btn" onClick={startFresh} disabled={freshBusy}>
               {freshBusy ? "Starting…" : "🔄 Start a fresh room"}
             </button>
-            <p className="text-sm text-muted">New code on the TV, same settings. Players and scores start over.</p>
+            <p className="text-sm text-muted">
+              {view.noTv ? "New room code, same settings." : "New code on the TV, same settings."} Players and scores start over.
+            </p>
           </Section>
         </div>
       </div>

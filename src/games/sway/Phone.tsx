@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import type { HubView } from "@/lib/hub/view";
 import { sfx } from "@/lib/client/sound";
 import { AnimatedNumber, CardFace, SideMark, SplitBar, sideLabels } from "@/components/ui";
-import { Buzz, Status } from "@/components/game";
+import { Buzz, Status, tv } from "@/components/game";
 import { HostReview, SubmitCards } from "./Crowd";
 import { toRoomView, type RoomView } from "./adapter";
 import type { Side, SwayAction } from "./types";
@@ -99,7 +99,7 @@ function PlayerScreen({ view, send, seconds }: { view: RoomView; send: Send; sec
   if (!round) return null;
   if (me.spectator && view.phase !== "result") {
     return (
-      <Status emoji="🍿" title="You'll jump in on the next card" body="Watch the big screen for now. Feel free to join the debate out loud!" />
+      <Status emoji="🍿" title="You'll jump in on the next card" body={`Watch ${tv()} for now. Feel free to join the debate out loud!`} />
     );
   }
 
@@ -137,7 +137,7 @@ function PlayerScreen({ view, send, seconds }: { view: RoomView; send: Send; sec
     }
     case "split":
       return (
-        <Status emoji="👀" title="Look up at the big screen!" body="Here's how the room split.">
+        <Status emoji="👀" title={`Look at ${tv()}!`} body="Here's how the room split.">
           {round.split && <SplitBar a={round.split.a} b={round.split.b} labels={labels} />}
           <QuietControls view={view} send={send} />
         </Status>
@@ -264,7 +264,7 @@ function ResultScreen({ view }: { view: RoomView }) {
     return () => clearTimeout(t);
   }, [mine]);
 
-  if (!revealed) return <Status emoji="🥁" title="The results are in" body="Look up at the big screen!" waiting />;
+  if (!revealed) return <Status emoji="🥁" title="The results are in" body={`Look at ${tv()}!`} waiting />;
 
   let title = "No points this round";
   let body = "Nobody joined your side this time.";
@@ -372,7 +372,7 @@ function RecapScreen({ view }: { view: RoomView }) {
       body={`${score} points · ${mine?.persuasion ?? 0} persuasion · ${mine?.openness ?? 0} open-minded`}
     >
       {won && !tied && <Buzz />}
-      <p className="text-muted">Check the big screen for highlights.</p>
+      <p className="text-muted">Check {tv()} for highlights.</p>
     </Status>
   );
 }

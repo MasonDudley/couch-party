@@ -5,8 +5,7 @@ import {
   Choice,
   HostBar,
   SecondsLeft,
-  Status,
-} from "@/components/game";
+  Status, tv } from "@/components/game";
 import { PhoneRecap, TvRecap } from "@/components/recap";
 import { Avatar, TimerRing } from "@/components/ui";
 import type { HubView } from "@/lib/hub/view";
@@ -668,7 +667,7 @@ export function ArcadePhone({
         <Status
           emoji={result?.points ? "✨" : "😅"}
           title={`+${result?.points ?? 0} points`}
-          body={result?.detail ?? "The reveal is on the TV."}
+          body={result?.detail ?? `The reveal is on ${tv()}.`}
         >
           {result && (
             <p className="chip mx-auto">
@@ -703,7 +702,7 @@ export function ArcadePhone({
       <Status
         emoji="👋"
         title="You're in for the next round"
-        body="Watch the TV for now."
+        body={`Watch ${tv()} for now.`}
       />
     );
   else if (g.phase === "study")
@@ -725,7 +724,7 @@ export function ArcadePhone({
       <Status
         emoji={me.solved ? "🏅" : "🔒"}
         title={me.solved ? "Challenge solved!" : "Your round is locked"}
-        body="Watch the TV while everyone else finishes."
+        body={`Watch ${tv()} while everyone else finishes.`}
       />
     );
   else if (g.id === "wordrush")

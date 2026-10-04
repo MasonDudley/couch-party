@@ -26,6 +26,8 @@ export interface HubView {
   sound: SoundLevels;
   movedTo: string | null;
   allowLateJoin: boolean;
+  /** No shared TV: phones show the room screen themselves. */
+  noTv: boolean;
   selectedGame: GameId;
   /** Settings of the selected (or running) game. */
   settings: unknown;
@@ -72,6 +74,7 @@ export function buildHubView(hub: HubState, actor: Actor, presence: Presence, no
     sound: hub.sound ?? DEFAULT_SOUND,
     movedTo: hub.movedTo ?? null,
     allowLateJoin: hub.allowLateJoin,
+    noTv: hub.noTv ?? false,
     selectedGame: hub.selectedGame,
     settings: settingsFor(hub, hub.game?.id ?? hub.selectedGame),
     gameNumber: hub.gameNumber,

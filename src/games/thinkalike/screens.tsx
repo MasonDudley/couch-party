@@ -8,7 +8,7 @@ import {
   Choice,
   HostBar,
   SecondsLeft,
-  Status, LockedIn } from "@/components/game";
+  Status, LockedIn, tv } from "@/components/game";
 import {
   PhoneRecap,
   RoundPoints,
@@ -260,7 +260,7 @@ export function ThinkPhone({
           <Status
             emoji="🍿"
             title="You'll jump in next round"
-            body="Watch the big screen for now."
+            body={`Watch ${tv()} for now.`}
           />
         )}
         {isHost && (

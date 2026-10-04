@@ -4,8 +4,7 @@ import {
   Choice,
   HostBar,
   SecondsLeft,
-  Status,
-} from "@/components/game";
+  Status, tv } from "@/components/game";
 import { DrawingPad, DrawingPicture } from "@/components/drawing";
 import { Avatar, TimerRing } from "@/components/ui";
 import type { HubView } from "@/lib/hub/view";
@@ -192,7 +191,7 @@ export function DoodlePhone({
       <Status
         emoji="🎨"
         title="A room full of masterpieces"
-        body="Every chain is on the big screen. Thanks for drawing outside the lines."
+        body={`Every chain is on ${tv()}. Thanks for drawing outside the lines.`}
       />
     );
   return (
@@ -210,7 +209,7 @@ export function DoodlePhone({
           <Status
             emoji="🍿"
             title="Watch the chain unravel"
-            body="The replay is on the TV. Guess who drew what."
+            body={`The replay is on ${tv()}. Guess who drew what.`}
           />
           {hub.me?.isHost && (
             <div className="flex flex-wrap gap-2">

@@ -448,7 +448,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outlin
 .ladder-tile.goal {border-style:dashed;color:var(--accent);background:transparent;}
 .tv-option {border-left:6px solid var(--opt,var(--line));}
 .tv-option.dim {opacity:.55;}
-.tv-options-big {grid-auto-rows:minmax(0,1fr);align-content:stretch;}
+.tv-options-big {grid-auto-rows:minmax(min-content,1fr);align-content:stretch;}
 .tv-options-big .tv-option {display:flex;flex-direction:column;justify-content:center;}
 .tv-options-big .option-text {font-size:clamp(1.4rem,3.2vw,3.4rem);}
 .opt-badge {display:inline-grid;place-items:center;width:2.6rem;height:2.6rem;border-radius:.7rem;background:var(--opt,var(--panel-2));color:#14161d;font-family:var(--font-display),sans-serif;font-size:1.5rem;font-weight:800;}

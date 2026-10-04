@@ -2,8 +2,13 @@
 
 **One TV. Everyone's phone. A whole night of games.**
 
-Play at https://couch-party-games.vercel.app. Open `/tv` on the shared screen; phones scan
-its QR code or enter the four-letter code at `/join`. The first player is the host.
+Play at https://masondudley.com. Open `/tv` on the shared screen; phones scan
+its QR code or enter the four-letter code at `/join`.
+
+**No TV?** On `/join`, tap "Start a phones-only room". Friends join with the code, QR or
+share link, and every phone shows a scaled copy of the TV ("the room screen") above its
+controls; tap it to fill the phone sideways. Golf and Pool keep their own phone board
+and open the room screen from a button. The first player is the host.
 They pick games, change settings, pause timers, and control TV sound from their phone.
 Everyone stays in the same room between games.
 
@@ -100,6 +105,7 @@ node scripts/simulate.mjs     # complete Sway Crowd-mode game
 node scripts/simulate-hub.mjs http://localhost:3000 # all seven additional games
 node scripts/qa-screens.mjs "wordrush,pool" # TV + phone screenshots in /tmp/qa (needs Chrome)
 BOTS=10 node scripts/qa-flow.mjs   # lobby, recap and play-again screens with a full room
+node scripts/qa-phones.mjs trivia  # phones-only room: invite, room screen, full screen
 ```
 
 Without Supabase credentials, rooms stay in memory and disappear when the server

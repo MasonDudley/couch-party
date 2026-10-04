@@ -6,7 +6,7 @@ import {
   HostBar,
   OptionList,
   SecondsLeft,
-  Status, LockedIn } from "@/components/game";
+  Status, LockedIn, tv } from "@/components/game";
 import { PhoneRecap, RoundPoints, TvRecap } from "@/components/recap";
 import { Avatar, TimerRing } from "@/components/ui";
 import type { HubView } from "@/lib/hub/view";
@@ -339,7 +339,7 @@ export function RoundPhone({
         <Status
           emoji="👋"
           title="You're in for the next round"
-          body="Watch the big screen for now."
+          body={`Watch ${tv()} for now.`}
         />
       ) : g.phase === "answer" ? (
         g.id === "trivia" ? (
@@ -362,7 +362,7 @@ export function RoundPhone({
             />
             <p className="text-center text-sm text-muted">
               {g.me?.choice !== null
-                ? "🔒 Locked in. Watch the TV for the answer."
+                ? `🔒 Locked in. Watch ${tv()} for the answer.`
                 : g.settings.speed
                   ? "Correct answers score 100 points, plus up to 100 for speed."
                   : "Every correct answer scores 100 points."}
@@ -420,7 +420,7 @@ export function RoundPhone({
           title={
             (g.me?.gained ?? 0) > 0
               ? `+${g.me!.gained} points!`
-              : "The reveal is on the TV"
+              : `The reveal is on ${tv()}`
           }
           body={
             g.id === "bluff"

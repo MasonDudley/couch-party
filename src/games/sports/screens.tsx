@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, useId } from "react";
 import type { HubView } from "@/lib/hub/view";
 import type { SendFn } from "@/games/screens";
-import { Choice, HostBar, SecondsLeft, Status } from "@/components/game";
+import { Choice, HostBar, SecondsLeft, Status, tv } from "@/components/game";
 import { sfx } from "@/lib/client/sound";
 import { Confetti } from "@/components/ui";
 import {
@@ -677,7 +677,7 @@ function GolfAim({
           body={
             p.holed && p.strokes < g.course.par
               ? "Under par!"
-              : `This hole: ${p.strokes} strokes. Watch the TV while the others finish.`
+              : `This hole: ${p.strokes} strokes. Watch ${tv()} while the others finish.`
           }
         />
       ) : (
@@ -760,7 +760,7 @@ export function GolfPhone({
         <Status
           emoji="👋"
           title="You're in for the next hole"
-          body="Watch the TV for now."
+          body={`Watch ${tv()} for now.`}
         />
       )}
       {hub.me?.isHost && g.phase !== "recap" && (
@@ -901,7 +901,7 @@ function PoolAim({
         <p className="text-center text-muted">
           {g.phase === "rolling"
             ? "Balls are rolling…"
-            : "Watch the current shooter on the TV."}
+            : `Watch the current shooter on ${tv()}.`}
         </p>
       )}
     </>

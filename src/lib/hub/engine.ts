@@ -30,7 +30,8 @@ export function createHubState(input: {
   houseKeyHash: string | null;
   houseCount: number;
   now: number;
-  carryOver?: Pick<HubState, "selectedGame" | "gameSettings" | "sound" | "allowLateJoin">;
+  carryOver?: Pick<HubState, "selectedGame" | "gameSettings" | "sound" | "allowLateJoin" | "noTv">;
+  noTv?: boolean;
 }): HubState {
   return {
     hubVersion: 2,
@@ -44,6 +45,7 @@ export function createHubState(input: {
     hostAwaySince: null,
     sound: input.carryOver?.sound ?? { ...DEFAULT_SOUND },
     allowLateJoin: input.carryOver?.allowLateJoin ?? true,
+    noTv: input.noTv ?? input.carryOver?.noTv ?? false,
     selectedGame: input.carryOver?.selectedGame ?? "sway",
     gameSettings: structuredClone(input.carryOver?.gameSettings ?? {}),
     game: null,

@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { createHubState } from "@/lib/hub/engine";
+import { buildHubView } from "@/lib/hub/view";
 import { addPlayer, CONNECTED_MS, HOST_GRACE_MS } from "@/lib/hub/engine";
 import { makeRoom } from "./helpers";
 import type { SwayState } from "@/games/sway/types";
@@ -136,5 +138,16 @@ describe("hub", () => {
         /openingVotes|tokenHash|authorId|"openingVote":"B"/,
       );
     expect(JSON.stringify(r.view("p1"))).toContain('"openingVote":"B"');
+  });
+});
+
+describe("Phones-only rooms", () => {
+  it("are flagged in every view and survive a fresh room", () => {
+    const hub = createHubState({ code: "NOTV", displayTokenHash: "d", houseKeyHash: null, houseCount: 0, now: 0, noTv: true });
+    expect(buildHubView(hub, { kind: "display" }, {}, 0, 1).noTv).toBe(true);
+    const fresh = createHubState({ code: "NEXT", displayTokenHash: "d", houseKeyHash: null, houseCount: 0, now: 0, carryOver: hub });
+    expect(fresh.noTv).toBe(true);
+    const tv = createHubState({ code: "TVTV", displayTokenHash: "d", houseKeyHash: null, houseCount: 0, now: 0 });
+    expect(buildHubView(tv, { kind: "display" }, {}, 0, 1).noTv).toBe(false);
   });
 });

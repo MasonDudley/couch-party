@@ -111,7 +111,7 @@ async function mutate<T>(
 // ---------------------------------------------------------------------------
 // Public operations
 
-export async function createRoom(input: { houseKey: string | null; ip: string }) {
+export async function createRoom(input: { houseKey: string | null; ip: string; noTv?: boolean }) {
   const store = getStore();
   const ipHash = hashSecret(`ip:${input.ip}`);
   const recent = await store.roomsCreatedSince(ipHash, Date.now() - 60 * 60 * 1000);
@@ -131,6 +131,7 @@ export async function createRoom(input: { houseKey: string | null; ip: string })
       houseKeyHash,
       houseCount,
       now: Date.now(),
+      noTv: input.noTv === true,
     });
     if (await store.createRoom(state, ipHash)) return { code, displayToken };
   }

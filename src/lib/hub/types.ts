@@ -52,6 +52,8 @@ export interface HubState {
   hostId: string | null;
   hostAwaySince: number | null;
   sound: SoundLevels;
+  /** Phones-only room: each phone also shows the shared "room screen". */
+  noTv?: boolean;
   /** Set when a fresh room was started; everyone follows to this code. */
   movedTo?: string;
   allowLateJoin: boolean;

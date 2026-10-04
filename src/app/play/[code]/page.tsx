@@ -13,9 +13,10 @@ import { quickJoin } from "@/lib/client/quickJoin";
 import { useCountdown, useRoom } from "@/lib/client/useRoom";
 import { seats, useStored, type Seat } from "@/lib/client/storage";
 import { unlockAudio } from "@/lib/client/sound";
-import { AnimatedNumber, Avatar } from "@/components/ui";
-import { Status } from "@/components/game";
+import { AnimatedNumber, Avatar, QR } from "@/components/ui";
+import { setNoTv, Status, tv } from "@/components/game";
 import { JoinForm } from "./JoinForm";
+import { RoomScreen } from "./RoomScreen";
 import { HostMenu, hostNeedsAttention } from "./HostMenu";
 
 type Send = (a: unknown) => Promise<boolean>;
@@ -82,7 +83,7 @@ function Controller({ code, seat, onLostSeat }: { code: string; seat: Seat; onLo
         <div className="flex flex-1 flex-col items-center justify-center gap-4 text-center">
           <div className="text-6xl">🚪</div>
           <h1 className="font-display text-3xl font-bold">Room {code} isn&apos;t open</h1>
-          <p className="text-muted">Double-check the code on the big screen. Rooms close after a few idle hours.</p>
+          <p className="text-muted">Double-check the code with the host. Rooms close after a few idle hours.</p>
           <Link className="btn btn-primary" href="/join">
             Enter a different code
           </Link>
@@ -100,6 +101,7 @@ function Controller({ code, seat, onLostSeat }: { code: string; seat: Seat; onLo
 
   if (view.movedTo) return <MovedScreen to={view.movedTo} />;
 
+  setNoTv(view.noTv);
   const screens = view.game ? SCREENS[view.game.id] : null;
   const stageKey = view.game ? `${view.game.id}:${view.gameNumber}:${view.game.view.meta.sceneKey ?? view.game.view.meta.stageKey}` : `lobby:${view.selectedGame}`;
 
@@ -112,6 +114,8 @@ function Controller({ code, seat, onLostSeat }: { code: string; seat: Seat; onLo
         </div>
       )}
       <div className="flex flex-1 flex-col gap-6 px-4 pt-4 pb-8" onPointerDown={unlockAudio}>
+        {view.noTv && view.game && <RoomScreen code={code} inline={view.game.id !== "minigolf" && view.game.id !== "pool"} />}
+        {view.noTv && !view.game && <Invite code={code} />}
         <div key={stageKey} className="anim-phase flex flex-col gap-6">
           {view.game && screens ? (
             <screens.Phone hub={view} game={view.game.view as never} sendGame={sendGame} seconds={countdown?.seconds ?? null} />
@@ -146,7 +150,7 @@ function Lobby({ view, send }: { view: HubView; send: Send }) {
   if (!me.isHost) {
     const host = view.players.find((p) => p.isHost);
     return (
-      <Status emoji={me.avatar} title="You're in!" body={`${host?.name ?? "The host"} is picking a game. Watch the big screen.`} waiting>
+      <Status emoji={me.avatar} title="You're in!" body={`${host?.name ?? "The host"} is picking a game. Watch ${tv()}.`} waiting>
         <div className="panel flex items-center gap-4 p-4 text-left" style={{ borderColor: info.accent }}>
           <span className="text-4xl">{info.emoji}</span>
           <div>
@@ -193,7 +197,11 @@ function HostLobby({ view, send }: { view: HubView; send: Send }) {
     <>
       <div className="flex flex-col gap-1">
         <h1 className="font-display text-3xl font-extrabold">👑 Pick a game</h1>
-        <p className="text-muted">You&apos;re the host. Players, TV sound, and the house deck are in ⚙️.</p>
+        <p className="text-muted">
+          {view.noTv
+            ? "You're the host. Players and room options are in ⚙️."
+            : "You're the host. Players, TV sound, and the house deck are in ⚙️."}
+        </p>
       </div>
       <div className="flex flex-wrap gap-2" aria-label="Game categories">
         {[Object.keys(groups)[0], "All", ...Object.keys(groups).slice(1)].map(category => <button key={category} className={`chip ${filter === category ? "border-accent text-accent" : ""}`} aria-pressed={filter === category} onClick={() => setFilter(category)}>{category}{category === "All" ? ` · ${GAMES.length}` : ""}</button>)}
@@ -258,6 +266,38 @@ function AfterGame({ view, send }: { view: HubView; send: Send }) {
       </button>
       <button className="btn min-h-14" onClick={() => send({ type: "backToLobby" })}>
         🎮 Pick another game
+      </button>
+    </section>
+  );
+}
+
+/** Phones-only rooms: anyone can bring friends in by code, QR or share link. */
+function Invite({ code }: { code: string }) {
+  const [copied, setCopied] = useState(false);
+  const url = typeof window !== "undefined" ? `${window.location.origin}/play/${code}` : "";
+  const share = async () => {
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: "Join my Couch Party", text: `Join my game with code ${code}`, url });
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {}
+  };
+  return (
+    <section className="panel flex flex-col items-center gap-4 p-5 text-center" aria-label="Invite friends">
+      <p className="text-xs font-bold uppercase tracking-[0.18em] text-muted">Invite friends · no TV needed</p>
+      <div className="rounded-2xl bg-white p-2">
+        <QR value={url} size={168} />
+      </div>
+      <div>
+        <p className="text-sm text-muted">or enter this code at {typeof window !== "undefined" ? window.location.host : ""}</p>
+        <p className="font-display text-5xl font-extrabold tracking-[0.25em]">{code}</p>
+      </div>
+      <button className="btn btn-primary w-full" onClick={() => void share()}>
+        {copied ? "✓ Link copied" : "📤 Share invite link"}
       </button>
     </section>
   );

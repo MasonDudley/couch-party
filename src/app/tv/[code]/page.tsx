@@ -9,7 +9,7 @@ import { APP_NAME, GAME_INFO } from "@/games/catalog";
 import { SCREENS } from "@/games/screens";
 import type { HubView } from "@/lib/hub/view";
 import { useCountdown, useRoom } from "@/lib/client/useRoom";
-import { displays, lastDisplay, useStored } from "@/lib/client/storage";
+import { displays, lastDisplay, seats, useStored } from "@/lib/client/storage";
 import { rememberTv } from "@/lib/client/device";
 import { audioReady, setSound, sfx, unlockAudio } from "@/lib/client/sound";
 import { duck, resumeMusic, setMusicScene, setMood, setPaused, setUrgent } from "@/lib/client/music";
@@ -18,11 +18,62 @@ import { Avatar, Logo, QR } from "@/components/ui";
 
 export default function TvPage() {
   const { code } = useParams<{ code: string }>();
+  // `?screen` mirrors the room on a phone (phones-only rooms), using that phone's seat.
+  const mirror = useStored(() => new URLSearchParams(window.location.search).has("screen"));
   const token = useStored(() => displays.get(code));
+  const seat = useStored(() => seats.get(code));
 
-  if (token === undefined) return <main className="stage min-h-dvh" />;
+  if (mirror === undefined || token === undefined || seat === undefined) return <main className="stage min-h-dvh" />;
+  if (mirror) return seat ? <Mirror code={code} token={seat.token} /> : <main className="stage min-h-dvh" />;
   if (token === null) return <Restart message={`This screen isn't hosting room ${code}.`} />;
   return <Display code={code} token={token} />;
+}
+
+/**
+ * The room screen inside a phone's player page: the same TV layout, read with the
+ * player's own seat, without sound, room controls or the QR lobby.
+ */
+function Mirror({ code, token }: { code: string; token: string }) {
+  const { view, serverNow } = useRoom(code, token);
+  const countdown = useCountdown(view, serverNow);
+  if (!view) return <main className="stage min-h-dvh" />;
+  const info = view.game ? GAME_INFO[view.game.id] : GAME_INFO[view.selectedGame];
+  const badge = view.game?.view.meta.mood === "recap" ? "Final scores" : view.game?.view.meta.badge;
+  return (
+    <Screen
+      view={view}
+      seconds={countdown?.seconds ?? 0}
+      paused={countdown?.paused ?? false}
+      timed={countdown !== null}
+      lobby={<MirrorLobby view={view} />}
+      header={
+        <header className="tv-header flex items-center gap-5 px-10 py-5">
+          <span className="shrink-0 whitespace-nowrap rounded-full bg-white/10 px-4 py-2 text-xl font-bold">
+            {info.emoji} {info.name}
+          </span>
+          <div className="ml-auto flex shrink-0 items-center gap-4">
+            {badge && <span className="rounded-full bg-white/10 px-4 py-2 text-xl font-bold">{badge}</span>}
+            <span className="rounded-xl bg-white px-4 py-2 font-display text-3xl font-extrabold tracking-[0.2em] text-bg">
+              {view.code}
+            </span>
+          </div>
+        </header>
+      }
+    />
+  );
+}
+
+function MirrorLobby({ view }: { view: HubView }) {
+  const info = GAME_INFO[view.selectedGame];
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-8 text-center">
+      <div className="text-9xl">{info.emoji}</div>
+      <div className="font-display text-7xl font-extrabold" style={{ color: info.accent }}>
+        {info.name}
+      </div>
+      <div className="text-3xl text-muted">{info.tagline}</div>
+    </div>
+  );
 }
 
 /** Hands off to /tv, which resumes or creates a room by itself. */
@@ -86,28 +137,58 @@ function Display({ code, token }: { code: string; token: string }) {
   }
 
   const joinUrl = `${joinOrigin ?? (typeof window !== "undefined" ? window.location.origin : "")}/play/${code}`;
+  return (
+    <Screen
+      view={view}
+      seconds={countdown?.seconds ?? 0}
+      paused={countdown?.paused ?? false}
+      timed={countdown !== null}
+      header={
+        <>
+          <Header view={view} joinUrl={joinUrl} audioBlocked={audioBlocked} token={token} />
+          {offline && (
+            <div role="status" className="anim-rise bg-accent/90 px-6 py-2 text-center font-bold text-black">
+              Reconnecting to the room…
+            </div>
+          )}
+        </>
+      }
+      lobby={<Lobby view={view} joinUrl={joinUrl} />}
+    />
+  );
+}
+
+/** Everything below the header: the running game's TV screen, or the lobby. */
+function Screen({
+  view,
+  seconds,
+  paused,
+  timed,
+  header,
+  lobby,
+}: {
+  view: HubView;
+  seconds: number;
+  paused: boolean;
+  timed: boolean;
+  header: React.ReactNode;
+  lobby: React.ReactNode;
+}) {
   const meta = view.game?.view.meta;
   const screens = view.game ? SCREENS[view.game.id] : null;
-  const seconds = countdown?.seconds ?? 0;
-  const paused = countdown?.paused ?? false;
-  const urgent = Boolean(meta?.timerTotal) && !paused && countdown !== null && seconds > 0 && seconds <= 10;
+  const urgent = Boolean(meta?.timerTotal) && !paused && timed && seconds > 0 && seconds <= 10;
   const accent = meta?.accent ?? GAME_INFO[view.game?.id ?? view.selectedGame].accent;
   // Re-key on each stage so new screens play their entrance.
   const stageKey = view.game ? `${view.game.id}:${view.gameNumber}:${meta?.sceneKey ?? meta?.stageKey}` : `lobby:${view.selectedGame}`;
 
   return (
     <main className="stage stage-blobs flex h-dvh flex-col overflow-hidden" style={{ ["--deck-accent" as string]: accent }}>
-      <Header view={view} joinUrl={joinUrl} audioBlocked={audioBlocked} token={token} />
-      {offline && (
-        <div role="status" className="anim-rise bg-accent/90 px-6 py-2 text-center font-bold text-black">
-          Reconnecting to the room…
-        </div>
-      )}
+      {header}
       <section key={stageKey} className="tv-body anim-phase flex min-h-0 flex-1 flex-col px-10 pb-6">
         {view.game && screens ? (
           <screens.Tv hub={view} game={view.game.view as never} seconds={seconds} paused={paused} />
         ) : (
-          <Lobby view={view} joinUrl={joinUrl} />
+          lobby
         )}
       </section>
       {meta?.hostCue && meta.pausedMs == null && (
