@@ -19,7 +19,9 @@ export type GameId =
   | "patternpanic"
   | "oneletter"
   | "taptarget"
-  | "riskit";
+  | "riskit"
+  | "minigolf"
+  | "pool";
 
 export interface SoundLevels {
   music: number;

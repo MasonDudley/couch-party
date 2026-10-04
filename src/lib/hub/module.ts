@@ -33,6 +33,9 @@ export interface GameMeta {
   doneIds: string[] | null;
   /** Running scores for the player strip. */
   scores: Record<string, number> | null;
+  /** Optional presentation values when game ranking points differ from visible scores. */
+  displayScores?: Record<string, number>;
+  scoreUnit?: string;
   /** Turns on the late-game music intensity. */
   intense?: boolean;
   /** Short progress label for the TV header, like "Card 2 of 5". */

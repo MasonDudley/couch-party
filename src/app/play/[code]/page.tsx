@@ -168,6 +168,7 @@ function HostLobby({ view, send }: { view: HubView; send: Send }) {
     Party: ["sway", "thinkalike", "twotruths", "bluff", "mafia", "doodle"],
     Words: ["wordrush", "tiletangle", "categorysprint", "oneletter"],
     Puzzles: ["memorydash", "codebreak", "quicksort", "patternpanic"],
+    Sports: ["minigolf", "pool"],
     Arcade: ["taptarget", "riskit", "trivia", "closecall"],
   };
   const selected = view.selectedGame;
@@ -181,7 +182,7 @@ function HostLobby({ view, send }: { view: HubView; send: Send }) {
         <p className="text-muted">You&apos;re the host. Players, TV sound, and the house deck are in ⚙️.</p>
       </div>
       <div className="flex flex-wrap gap-2" aria-label="Game categories">
-        {["All", ...Object.keys(groups)].map(category => <button key={category} className={`chip ${filter === category ? "border-accent text-accent" : ""}`} aria-pressed={filter === category} onClick={() => setFilter(category)}>{category}{category === "All" ? " · 18" : ""}</button>)}
+        {["All", ...Object.keys(groups)].map(category => <button key={category} className={`chip ${filter === category ? "border-accent text-accent" : ""}`} aria-pressed={filter === category} onClick={() => setFilter(category)}>{category}{category === "All" ? ` · ${GAMES.length}` : ""}</button>)}
       </div>
       <div className="grid grid-cols-2 gap-3" role="radiogroup" aria-label="Games">
         {GAMES.filter(g => filter === "All" || groups[filter].includes(g.id)).map((g) => {
@@ -293,13 +294,15 @@ function Shell({ children }: { children: React.ReactNode }) {
 
 function TopBar({ view, onMenu }: { view: HubView; onMenu: () => void }) {
   const me = view.me!;
-  const score = view.game?.view.meta.scores?.[me.id];
+  const meta = view.game?.view.meta;
+  const score = (meta?.displayScores ?? meta?.scores)?.[me.id];
+  const unit = meta?.scoreUnit ?? "pts";
   return (
     <header className="sticky top-0 z-40 flex items-center gap-3 border-b border-white/10 bg-bg/95 px-4 py-3 backdrop-blur">
       <Avatar player={me} size={40} />
       <div className="min-w-0 flex-1">
         <div className="truncate font-bold">{me.name}</div>
-        <div className="text-sm text-muted">
+        <div className="truncate text-sm text-muted">
           {me.isHost ? "👑 Host" : view.game ? GAME_INFO[view.game.id].name : "Lobby"}
           {score !== undefined && (
             <>
@@ -307,13 +310,13 @@ function TopBar({ view, onMenu }: { view: HubView; onMenu: () => void }) {
               <span key={score} className="anim-bump inline-block font-semibold text-ink">
                 <AnimatedNumber value={score} />
               </span>{" "}
-              pt{score === 1 ? "" : "s"}
+              {score === 1 ? unit.replace(/s$/, "") : unit}
             </>
           )}
           {me.trophies > 0 && ` · 🏆 ${me.trophies}`}
         </div>
       </div>
-      {view.game?.view.meta.badge && <span className="text-sm text-muted">{view.game.view.meta.badge.replace(/^\D+/, "")}</span>}
+      {view.game?.view.meta.badge && <span className="hidden text-sm text-muted min-[380px]:inline">{view.game.view.meta.badge.replace(/^\D+/, "")}</span>}
       <span className="rounded-lg bg-white/10 px-2 py-1 font-display font-bold tracking-widest">{view.code}</span>
       {me.isHost && (
         <button className="btn relative min-h-11 px-3 py-1" aria-label="Host menu" onClick={onMenu}>

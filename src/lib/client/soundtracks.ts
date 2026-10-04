@@ -19,7 +19,9 @@ export type MusicScene =
   | "patternpanic"
   | "oneletter"
   | "taptarget"
-  | "riskit";
+  | "riskit"
+  | "minigolf"
+  | "pool";
 export interface MusicProfile {
   titles: readonly [string, string, string];
   bpm: number;
@@ -130,6 +132,26 @@ export const MUSIC_PROFILES: Record<MusicScene, MusicProfile> = {
     groove: "sparse",
     brightness: 2970,
     density: 0.815,
+  },
+  minigolf: {
+    titles: ["Green Dreams", "Sunday Putt", "Clubhouse Breeze"],
+    bpm: 90,
+    roots: [36, 40, 29, 31],
+    minor: false,
+    lead: "sine",
+    groove: "swing",
+    brightness: 2800,
+    density: 0.55,
+  },
+  pool: {
+    titles: ["Corner Pocket", "Midnight Felt", "Rack and Roll"],
+    bpm: 86,
+    roots: [33, 38, 28, 31],
+    minor: true,
+    lead: "triangle",
+    groove: "sparse",
+    brightness: 1700,
+    density: 0.6,
   },
   menu: {
     titles: ["Take a Seat", "House Lights", "Friends Arriving"],

@@ -1,3 +1,5 @@
+import { planGolf } from "./golf-ai.mjs";
+import { planPool, placeCue } from "./pool-ai.mjs";
 // Fills a room with bot players for solo testing. Bots stay connected, write
 // cards in Crowd mode, and vote randomly (sometimes switching sides).
 // Usage: node scripts/bots.mjs CODE [count] [baseUrl]
@@ -441,6 +443,14 @@ for (const id of ARCADE)
     }
   };
 
+PLAY.minigolf = async (bot, hub, g, act) => {
+  if(g.phase!=="play" || !g.canPlay || !g.me || g.me.done || g.me.until>g.now || g.meta.pausedMs!==null) return;
+  await act({type:"shoot",phaseId:g.phaseId,stroke:g.me.strokes,...planGolf(g.me.ball,g.course,g.now+350-g.courseEpoch)});
+};
+PLAY.pool = async (bot, hub, g, act) => {
+  if(!g.canShoot) return;
+  await act(g.ballInHand ? {type:"place",phaseId:g.phaseId,...placeCue(g.balls)} : {type:"shoot",phaseId:g.phaseId,...planPool(g)});
+};
 let polling = false;
 setInterval(async () => {
   if (polling) return;
@@ -463,7 +473,7 @@ setInterval(async () => {
       const g = hub.game?.view;
       if (!g || hub.game.finished) continue;
       const key = `${hub.gameNumber}:${g.meta.stageKey}`;
-      if (bot.acted.has(key) && !ARCADE.includes(hub.game.id)) continue;
+      if (bot.acted.has(key) && !([...ARCADE,"pool","minigolf"].includes(hub.game.id))) continue;
       if (coin()) continue; // stagger bots across polls
       const act = (action) =>
         call(`/api/rooms/${code}/action`, bot.token, { type: "game", action });

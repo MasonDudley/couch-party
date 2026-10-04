@@ -316,6 +316,43 @@ GAMES.push(
   },
 );
 
+GAMES.push(
+  {
+    id: "minigolf",
+    name: "Mini Golf",
+    emoji: "⛳",
+    tagline: "Same course. Your own ball. Fewest strokes wins.",
+    howTo: [
+      "Drag to aim, choose power, then putt",
+      "Everyone plays each hole together",
+      "Water adds a stroke; twelve is the hole limit",
+      "Fewest total strokes wins",
+    ],
+    minPlayers: 1,
+    maxPlayers: 12,
+    minutes: "10–25",
+    accent: "#62e5ad",
+    ready: true,
+  },
+  {
+    id: "pool",
+    name: "Pool",
+    emoji: "🎱",
+    tagline: "Your phone is the cue. The TV is the table.",
+    howTo: [
+      "One player practices; two play head-to-head; larger rooms form two rotating teams",
+      "Drag to aim, set power, then shoot",
+      "Clear your solids or stripes, then pocket the eight",
+      "Fouls give the next shooter ball in hand",
+    ],
+    minPlayers: 1,
+    maxPlayers: 12,
+    minutes: "10–30",
+    accent: "#f6c46b",
+    ready: true,
+  },
+);
+
 export const GAME_INFO = Object.fromEntries(
   GAMES.map((g) => [g.id, g]),
 ) as Record<GameId, GameInfo>;

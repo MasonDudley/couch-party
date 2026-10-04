@@ -53,6 +53,17 @@ import {
   arcadeSummary,
 } from "./arcade/screens";
 
+import {
+  GolfTv,
+  GolfPhone,
+  GolfSetup,
+  PoolTv,
+  PoolPhone,
+  PoolSetup,
+  golfSummary,
+  poolSummary,
+} from "./sports/screens";
+
 export type SendFn = (a: unknown) => Promise<boolean>;
 
 export interface GameScreens {
@@ -89,6 +100,18 @@ export interface GameScreens {
 }
 
 export const SCREENS: Partial<Record<GameId, GameScreens>> = {
+  minigolf: {
+    Tv: GolfTv,
+    Phone: GolfPhone,
+    Settings: GolfSetup,
+    summary: golfSummary,
+  } as GameScreens,
+  pool: {
+    Tv: PoolTv,
+    Phone: PoolPhone,
+    Settings: PoolSetup,
+    summary: poolSummary,
+  } as GameScreens,
   ...Object.fromEntries(
     [
       "wordrush",

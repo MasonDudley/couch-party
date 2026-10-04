@@ -1,0 +1,1143 @@
+"use client";
+import { useEffect, useRef, useState, useId } from "react";
+import type { HubView } from "@/lib/hub/view";
+import type { SendFn } from "@/games/screens";
+import { Choice, HostBar, SecondsLeft, Status } from "@/components/game";
+import { sfx } from "@/lib/client/sound";
+import { Confetti } from "@/components/ui";
+import {
+  POCKETS,
+  bumperAt,
+  sampleShot,
+  validCue,
+  type Ball,
+  type Point,
+  type Course,
+  type Shot,
+} from "./physics";
+import type { GolfView, GolfSettings } from "./golf";
+import type { PoolView, PoolSettings } from "./pool";
+const BALL_COLORS = [
+  "#fff7e8",
+  "#f8ce39",
+  "#387cdb",
+  "#e95c53",
+  "#965ad9",
+  "#ef9e43",
+  "#309679",
+  "#973f4a",
+  "#171b24",
+  "#f8ce39",
+  "#387cdb",
+  "#e95c53",
+  "#965ad9",
+  "#ef9e43",
+  "#309679",
+  "#973f4a",
+];
+function useClock(now: number, paused: boolean) {
+  const [time, setTime] = useState(now);
+  useEffect(() => {
+    const at = performance.now();
+    const update = () => setTime(paused ? now : now + performance.now() - at);
+    update();
+    const t = setInterval(update, 33);
+    return () => clearInterval(t);
+  }, [now, paused]);
+  return time;
+}
+// Only the shared TV emits sports effects; pauses stop the event clock.
+function useSportsAudio(shots: (Shot | null)[], time: number, pool: boolean) {
+  const heard = useRef(new Set<string>());
+  useEffect(() => {
+    const play = (key: string, effect: () => void) => {
+      if (heard.current.has(key)) return;
+      heard.current.add(key);
+      effect();
+    };
+    for (const shot of shots) {
+      if (!shot || time < shot.at || time > shot.at + shot.duration * 1000 + 1000) continue;
+      play(`${shot.id}:start`, pool ? sfx.clack : sfx.putt);
+      const frame = sampleShot(shot, (time - shot.at) / 1000);
+      for (const ball of frame) {
+        const initiallySunk = shot.frames[0]?.balls.find(b => b.id === ball.id)?.sunk;
+        if (ball.sunk && !initiallySunk) play(`${shot.id}:pocket:${ball.id}`, shot.water ? sfx.splash : sfx.pocket);
+      }
+    }
+    if (heard.current.size > 500) heard.current = new Set([...heard.current].slice(-200));
+  }, [shots, time, pool]);
+}
+const animated = (balls: Ball[], shot: Shot | null, time: number) =>
+  shot && time < shot.at + shot.duration * 1000
+    ? sampleShot(shot, Math.max(0, (time - shot.at) / 1000))
+    : balls;
+function Ready({ seconds, name }: { seconds: number | null; name: string }) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-5 py-10 text-center">
+      <p className="game-kicker">Everyone starts together</p>
+      <strong className="font-display text-8xl text-accent">
+        {Math.max(1, seconds ?? 1)}
+      </strong>
+      <h1 className="game-title">{name}</h1>
+      <p className="text-muted">Get ready on your phone.</p>
+    </div>
+  );
+}
+function Board({
+  pool = false,
+  course,
+  balls,
+  time,
+  phone = false,
+  aim,
+  placement,
+  onAim,
+  onPlace,
+  interactive = false,
+}: {
+  pool?: boolean;
+  course?: Course;
+  balls: (Ball & { color?: string; label?: string })[];
+  time: number;
+  phone?: boolean;
+  aim?: number;
+  placement?: Point | null;
+  onAim?: (angle: number) => void;
+  onPlace?: (p: Point) => void;
+  interactive?: boolean;
+}) {
+  const surface = useRef<SVGGElement>(null),
+    dragging = useRef(false),
+    id = useId().replace(/:/g, "");
+  const w = pool ? 1000 : 900,
+    h = 500,
+    ball = balls.find((b) => b.id === 0 && !b.sunk);
+  const pick = (e: React.PointerEvent) => {
+    const matrix = surface.current?.getScreenCTM();
+    if (!matrix) return;
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(
+      matrix.inverse(),
+    );
+    if (onPlace) onPlace({ x: p.x, y: p.y });
+    else if (ball && onAim) onAim(Math.atan2(p.y - ball.y, p.x - ball.x));
+  };
+  // A cue guideline stops at the first object ball or cushion; it never reveals hidden rules.
+  const guide: Point[] = [];
+  if (ball && aim !== undefined) {
+    const dx = Math.cos(aim),
+      dy = Math.sin(aim);
+    let distance = pool ? 450 : 220;
+    for (const [edge, at, axis] of [
+      [28, ball.x, dx],
+      [w - 28, ball.x, dx],
+      [28, ball.y, dy],
+      [472, ball.y, dy],
+    ] as const) {
+      const d = (edge - at) / axis;
+      if (d > 0) distance = Math.min(distance, d);
+    }
+    if (pool)
+      for (const target of balls) {
+        if (target.id === 0 || target.sunk) continue;
+        const x = target.x - ball.x,
+          y = target.y - ball.y,
+          d = x * dx + y * dy,
+          cross = Math.abs(x * dy - y * dx);
+        if (d > 0 && cross < 28) {
+          const hit = d - Math.sqrt(28 * 28 - cross * cross);
+          if (hit > 0) distance = Math.min(distance, hit);
+        }
+      }
+    guide.push(ball, { x: ball.x + dx * distance, y: ball.y + dy * distance });
+  }
+  return (
+    <svg
+      className={`sports-board ${phone ? "phone-board" : ""}`}
+      viewBox={phone ? `0 0 500 ${w}` : `0 0 ${w} 500`}
+      role="img"
+      aria-label={pool ? "Pool table" : `${course?.name} mini golf course`}
+      onPointerDown={(e) => {
+        if (!interactive) return;
+        dragging.current = true;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        pick(e);
+      }}
+      onPointerMove={(e) => {
+        if (dragging.current) pick(e);
+      }}
+      onPointerUp={() => {
+        dragging.current = false;
+      }}
+      onPointerCancel={() => {
+        dragging.current = false;
+      }}
+      style={{ touchAction: interactive ? "none" : "auto" }}
+    >
+      <defs>
+        <linearGradient id={`${id}rail`} x2="0" y2="1">
+          <stop stopColor={pool ? "#a46635" : "#184f41"} />
+          <stop offset="1" stopColor={pool ? "#43291e" : "#092f28"} />
+        </linearGradient>
+        <radialGradient id={`${id}white`} cx="30%" cy="25%">
+          <stop stopColor="#ffffff" />
+          <stop offset="1" stopColor="#cbd5da" />
+        </radialGradient>
+        <pattern
+          id={`${id}grass`}
+          width="110"
+          height="500"
+          patternUnits="userSpaceOnUse"
+        >
+          <rect width="55" height="500" fill="#ffffff" opacity=".025" />
+        </pattern>
+        <filter id={`${id}shadow`}>
+          <feDropShadow dx="1" dy="3" stdDeviation="2" floodOpacity=".55" />
+        </filter>
+      </defs>
+      <g
+        ref={surface}
+        transform={phone ? "translate(500,0) rotate(90)" : undefined}
+      >
+        <rect width={w} height={h} rx="30" fill={`url(#${id}rail)`} />
+        <rect
+          x="22"
+          y="22"
+          width={w - 44}
+          height="456"
+          rx="20"
+          fill={pool ? "#12615d" : "#29895b"}
+          stroke={pool ? "#093e3b" : "#57ac78"}
+          strokeWidth="8"
+        />
+        <rect
+          x="27"
+          y="27"
+          width={w - 54}
+          height="446"
+          rx="16"
+          fill={`url(#${id}grass)`}
+        />
+        {pool ? (
+          <>
+            {POCKETS.map((p, i) => (
+              <g key={i}>
+                <circle
+                  {...{ cx: p.x, cy: p.y }}
+                  r="27"
+                  fill="#18221e"
+                  stroke="#b59b6d"
+                  strokeWidth="3"
+                />
+                <circle cx={p.x} cy={p.y} r="21" fill="#080c0c" />
+              </g>
+            ))}
+            {[180, 340, 660, 820].flatMap((x) =>
+              [16, 484].map((y) => (
+                <path
+                  key={`${x}-${y}`}
+                  d={`M ${x} ${y - 4} l 4 4 -4 4 -4 -4 Z`}
+                  fill="#dfcfb0"
+                  opacity=".8"
+                />
+              )),
+            )}
+          </>
+        ) : (
+          course && (
+            <>
+              {course.sand.map((a, i) => (
+                <rect
+                  key={`s${i}`}
+                  x={a.x}
+                  y={a.y}
+                  width={a.w}
+                  height={a.h}
+                  rx="15"
+                  fill="#dec18a"
+                  stroke="#bca36d"
+                  strokeWidth="4"
+                />
+              ))}
+              {course.water.map((a, i) => (
+                <g key={`w${i}`}>
+                  <rect
+                    x={a.x}
+                    y={a.y}
+                    width={a.w}
+                    height={a.h}
+                    rx="12"
+                    fill="#197cba"
+                    stroke="#66c2e8"
+                    strokeWidth="4"
+                  />
+                  <path
+                    d={`M ${a.x + 12} ${a.y + a.h / 2} q 15 -9 30 0 t 30 0 t 30 0`}
+                    fill="none"
+                    stroke="#a0e2ff"
+                    opacity=".6"
+                    strokeWidth="3"
+                  />
+                </g>
+              ))}
+              {course.slopes.map((a, i) => (
+                <g key={`sl${i}`}>
+                  <rect
+                    x={a.x}
+                    y={a.y}
+                    width={a.w}
+                    height={a.h}
+                    rx="10"
+                    fill="#9acf7d"
+                    opacity=".25"
+                  />
+                  {[70, 140, 210].map((dx) => (
+                    <path
+                      key={dx}
+                      d={`M ${a.x + dx - 12} ${a.y + a.h / 2 - 12} l 12 12 -12 12`}
+                      stroke="#b7e1a4"
+                      strokeWidth="5"
+                      fill="none"
+                    />
+                  ))}
+                </g>
+              ))}
+              {course.walls.map((a, i) => (
+                <rect
+                  key={`r${i}`}
+                  x={a.x}
+                  y={a.y}
+                  width={a.w}
+                  height={a.h}
+                  rx="8"
+                  fill="#d8ded0"
+                  stroke="#8b9c89"
+                  strokeWidth="4"
+                  filter={`url(#${id}shadow)`}
+                />
+              ))}
+              {course.bumpers.map((b, i) => {
+                const p = bumperAt(b, time / 1000);
+                return (
+                  <g key={`b${i}`}>
+                    <circle
+                      cx={p.x}
+                      cy={p.y}
+                      r={b.r}
+                      fill="#e3ba5d"
+                      stroke="#fff1b4"
+                      strokeWidth="6"
+                    />
+                    <circle cx={p.x} cy={p.y} r={b.r - 12} fill="#ae743a" />
+                  </g>
+                );
+              })}
+              <circle
+                cx={course.cup.x}
+                cy={course.cup.y}
+                r="18"
+                fill="#082e1e"
+                stroke="#a6d3b5"
+                strokeWidth="3"
+              />
+              <path
+                d={`M ${course.cup.x} ${course.cup.y} v -62 l 37 12 -37 12`}
+                fill="#f7d66f"
+                stroke="#f1f5e8"
+                strokeWidth="3"
+              />
+              <circle
+                cx={course.start.x}
+                cy={course.start.y}
+                r="18"
+                stroke="#dbf7cd"
+                strokeDasharray="4 5"
+                opacity=".5"
+                fill="none"
+              />
+            </>
+          )
+        )}
+        {guide.length > 0 && (
+          <g>
+            <path
+              d={`M${guide[0].x} ${guide[0].y} L${guide[1].x} ${guide[1].y}`}
+              fill="none"
+              stroke="#ffffff"
+              strokeWidth="3"
+              strokeDasharray="7 7"
+              opacity=".75"
+            />
+            {pool && (
+              <circle
+                cx={guide[1].x}
+                cy={guide[1].y}
+                r="14"
+                fill="none"
+                stroke="#fff"
+                opacity=".5"
+              />
+            )}
+          </g>
+        )}
+        {balls
+          .filter((b) => !b.sunk)
+          .map((b) => (
+            <g
+              key={b.id}
+              transform={`translate(${b.x},${b.y})`}
+              filter={`url(#${id}shadow)`}
+            >
+              <circle
+                r={pool ? 14 : 10}
+                fill={
+                  pool
+                    ? b.id === 0
+                      ? `url(#${id}white)`
+                      : b.id > 8
+                        ? "#f4eee2"
+                        : BALL_COLORS[b.id]
+                    : (b.color ?? `url(#${id}white)`)
+                }
+              />
+              {pool && b.id > 8 && (
+                <path
+                  d="M-12 -6 A14 14 0 0 1 12 -6 L12 6 A14 14 0 0 1 -12 6 Z"
+                  fill={BALL_COLORS[b.id]}
+                />
+              )}
+              {pool && b.id > 0 && (
+                <>
+                  <circle r="7" fill="#f7f2e6" />
+                  <text
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fill="#191b22"
+                    fontSize="10"
+                    fontWeight="800"
+                    transform={phone ? "rotate(-90)" : undefined}
+                  >
+                    {b.id}
+                  </text>
+                </>
+              )}
+              {!pool && b.label && (
+                <text
+                  y="-18"
+                  textAnchor="middle"
+                  fontSize="13"
+                  fontWeight="800"
+                  fill="#fff"
+                  transform={phone ? "rotate(-90)" : undefined}
+                >
+                  {b.label}
+                </text>
+              )}
+              <circle cx="-4" cy="-5" r="3" fill="#fff" opacity=".35" />
+            </g>
+          ))}
+        {placement && (
+          <circle
+            cx={placement.x}
+            cy={placement.y}
+            r="19"
+            fill="#fff"
+            opacity=".65"
+            stroke={validCue(placement, balls) ? "#bfff9d" : "#ff6b6b"}
+            strokeWidth="5"
+          />
+        )}
+      </g>
+    </svg>
+  );
+}
+function Controls({
+  angle,
+  setAngle,
+  canShoot,
+  send,
+  placement,
+  placing = false,
+  placeValid = true,
+  label = "Putt",
+}: {
+  angle: number;
+  setAngle: (n: number) => void;
+  canShoot: boolean;
+  send: (power: number) => Promise<boolean>;
+  placement?: Point | null;
+  placing?: boolean;
+  placeValid?: boolean;
+  label?: string;
+}) {
+  const [power, setPower] = useState(50),
+    [busy, setBusy] = useState(false);
+  return (
+    <div className="sports-controls">
+      <p className="text-center text-sm text-muted">
+        {placing
+          ? "Tap clear felt to place the cue ball."
+          : "Drag on the table to aim. Choose power, then shoot."}
+      </p>
+      {!placing && (
+        <>
+          <div className="flex items-center justify-between gap-2">
+            <button
+              className="chip"
+              aria-label="Aim half a degree left"
+              disabled={!canShoot}
+              onClick={() =>
+                setAngle(
+                  Math.atan2(
+                    Math.sin(angle - 0.008727),
+                    Math.cos(angle - 0.008727),
+                  ),
+                )
+              }
+            >
+              ↶
+            </button>
+            <span className="text-sm tabular-nums">
+              Aim {(((angle * 180) / Math.PI + 360) % 360).toFixed(1)}°
+            </span>
+            <button
+              className="chip"
+              aria-label="Aim half a degree right"
+              disabled={!canShoot}
+              onClick={() =>
+                setAngle(
+                  Math.atan2(
+                    Math.sin(angle + 0.008727),
+                    Math.cos(angle + 0.008727),
+                  ),
+                )
+              }
+            >
+              ↷
+            </button>
+          </div>
+          <label className="flex items-center gap-3 text-sm font-bold">
+            Power{" "}
+            <input
+              aria-label="Shot power"
+              type="range"
+              min="1"
+              max="100"
+              value={power}
+              disabled={!canShoot || busy}
+              onChange={(e) => setPower(Number(e.target.value))}
+            />
+            <span className="w-8 tabular-nums">{power}</span>
+          </label>
+        </>
+      )}
+      <button
+        className="btn btn-primary w-full"
+        disabled={!canShoot || busy || (placing && (!placement || !placeValid))}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            await send(power);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        {busy
+          ? "Sending…"
+          : placing
+            ? "Place cue ball"
+            : `${label} · ${power}%`}
+      </button>
+    </div>
+  );
+}
+function GolfScores({ hub, g }: { hub: HubView; g: GolfView }) {
+  return (
+    <div className="sports-scores">
+      {Object.entries(g.players)
+        .sort(
+          ([, a], [, b]) =>
+            a.total +
+            (g.phase === "play" ? a.strokes : 0) -
+            (b.total + (g.phase === "play" ? b.strokes : 0)),
+        )
+        .map(([id, p]) => {
+          const person = hub.players.find((x) => x.id === id);
+          return (
+            <div key={id} className="sports-score-row">
+              <span>
+                {person?.avatar} {person?.name}
+              </span>
+              <strong>
+                {p.total + (g.phase === "play" ? p.strokes : 0)}{" "}
+                <small>strokes</small>
+              </strong>
+              <span className="text-muted text-sm">
+                {g.phase === "play"
+                  ? p.done
+                    ? p.holed
+                      ? "✓ In"
+                      : "12 stroke limit"
+                    : `${p.strokes} this hole`
+                  : p.history.map((x) => x).join(" · ")}
+              </span>
+            </div>
+          );
+        })}
+    </div>
+  );
+}
+function PoolTeams({ hub, g }: { hub: HubView; g: PoolView }) {
+  return (
+    <div className="pool-teams">
+      {g.teams
+        .filter((t) => t.length)
+        .map((team, i) => (
+          <div key={i} style={{ borderColor: i === 0 ? "#f6c46b" : "#63c7ef" }}>
+            <p className="font-bold">
+              {!g.practice ? `Team ${i + 1}` : "Practice"} ·{" "}
+              {g.groups[i] ?? (!g.practice ? "Open table" : "All balls")} ·{" "}
+              {g.wins[i]} rack{g.wins[i] === 1 ? "" : "s"}
+            </p>
+            <p className="text-sm text-muted">
+              {team
+                .map((id) => hub.players.find((p) => p.id === id)?.name)
+                .join(" · ")}
+            </p>
+            <div className="pool-ball-strip">
+              {g.balls
+                .filter(
+                  (b) =>
+                    b.id !== 0 &&
+                    b.id !== 8 &&
+                    (g.groups[i]
+                      ? (b.id < 8 ? "solids" : "stripes") === g.groups[i]
+                      : true),
+                )
+                .map((b) => (
+                  <span
+                    key={b.id}
+                    className={b.sunk ? "sunk" : ""}
+                    style={{
+                      background:
+                        b.id > 8
+                          ? `linear-gradient(#fff 20%,${BALL_COLORS[b.id]} 20%,${BALL_COLORS[b.id]} 80%,#fff 80%)`
+                          : BALL_COLORS[b.id],
+                      color: b.id === 8 ? "white" : "#16191b",
+                    }}
+                  >
+                    {b.id}
+                  </span>
+                ))}
+            </div>
+          </div>
+        ))}
+    </div>
+  );
+}
+function GolfAim({
+  g,
+  time,
+  send,
+}: {
+  g: GolfView;
+  time: number;
+  send: SendFn;
+}) {
+  const p = g.me!,
+    [angle, setAngle] = useState(
+      Math.atan2(g.course.cup.y - p.ball.y, g.course.cup.x - p.ball.x),
+    );
+  const active =
+    g.phase === "play" &&
+    g.meta.pausedMs === null &&
+    !p.done &&
+    time >= p.until;
+  const ball = animated([{ id: 0, ...p.ball, sunk: p.holed }], p.shot, time);
+  return (
+    <>
+      <Board
+        course={g.course}
+        balls={ball}
+        time={time - g.courseEpoch}
+        phone
+        aim={active ? angle : undefined}
+        interactive={active}
+        onAim={setAngle}
+      />
+      {p.shot?.water && (
+        <p className="text-center text-accent">
+          Water! Back to your last spot · +1 penalty
+        </p>
+      )}
+      {p.done && time >= p.until ? (
+        <Status
+          emoji={p.holed ? "⛳" : "🏁"}
+          title={p.holed ? `In ${p.strokes}!` : "Hole complete"}
+          body={
+            p.holed && p.strokes < g.course.par
+              ? "Under par!"
+              : `This hole: ${p.strokes} strokes. Watch the TV while the others finish.`
+          }
+        />
+      ) : (
+        <Controls
+          angle={angle}
+          setAngle={setAngle}
+          canShoot={active}
+          label="Putt"
+          send={(power) =>
+            send({ type: "shoot", angle, power, stroke: p.strokes })
+          }
+        />
+      )}
+      <p className="text-center text-sm text-muted">
+        {p.strokes} strokes · Par {g.course.par} · Water +1 · Maximum 12
+      </p>
+    </>
+  );
+}
+export function GolfPhone({
+  hub,
+  game: g,
+  sendGame,
+  seconds,
+}: {
+  hub: HubView;
+  game: GolfView;
+  sendGame: SendFn;
+  seconds: number | null;
+}) {
+  const time = useClock(g.now, g.meta.pausedMs !== null),
+    send = (a: unknown) => sendGame({ ...(a as object), phaseId: g.phaseId });
+  if (g.phase === "ready")
+    return (
+      <Ready
+        seconds={seconds}
+        name={`${g.course.name} · Par ${g.course.par}`}
+      />
+    );
+  return (
+    <>
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="text-xl font-bold">
+          Hole {g.hole} · {g.course.name}
+        </h1>
+        <SecondsLeft seconds={seconds} paused={g.meta.pausedMs !== null} />
+      </div>
+      {g.meta.pausedMs !== null && (
+        <p className="chip text-center">Paused by the host</p>
+      )}
+      {g.phase === "recap" ? (
+        <>
+          <Confetti count={30} />
+          <Status
+            emoji={g.winners.includes(hub.me!.id) ? "🏆" : "⛳"}
+            title={
+              g.winners.includes(hub.me!.id) ? "You win!" : "Course complete"
+            }
+            body={`${g.me?.total ?? 0} total strokes`}
+          />
+          <GolfScores hub={hub} g={g} />
+        </>
+      ) : g.phase === "reveal" ? (
+        <>
+          <Status
+            emoji="⛳"
+            title="Hole complete"
+            body={`${g.course.name} · Par ${g.course.par}`}
+          />
+          <GolfScores hub={hub} g={g} />
+        </>
+      ) : g.me && g.canPlay ? (
+        <GolfAim
+          key={`${g.hole}.${hub.me?.id}.${g.me.strokes}`}
+          g={g}
+          time={time}
+          send={send}
+        />
+      ) : (
+        <Status
+          emoji="👋"
+          title="You're in for the next hole"
+          body="Watch the TV for now."
+        />
+      )}
+      {hub.me?.isHost && g.phase !== "recap" && (
+        <HostBar
+          primary={
+            g.phase === "reveal"
+              ? {
+                  label: "Next hole →",
+                  onClick: () => void send({ type: "advance" }),
+                }
+              : g.phase === "play"
+                ? {
+                    label: "Close this hole →",
+                    onClick: () => void send({ type: "advance" }),
+                  }
+                : null
+          }
+          timed={g.meta.timerTotal !== null}
+          paused={g.meta.pausedMs !== null}
+          send={send}
+        />
+      )}
+    </>
+  );
+}
+export function GolfTv({
+  hub,
+  game: g,
+  seconds,
+}: {
+  hub: HubView;
+  game: GolfView;
+  seconds: number;
+}) {
+  const time = useClock(g.now, g.meta.pausedMs !== null);
+  useSportsAudio(Object.values(g.players).map(p => p.shot), time, false);
+  if (g.phase === "ready")
+    return (
+      <Ready seconds={seconds} name={`Hole ${g.hole} · ${g.course.name}`} />
+    );
+  const balls = Object.entries(g.players).flatMap(([id, p], i) =>
+    animated([{ id: 0, ...p.ball, sunk: p.holed }], p.shot, time).map((b) => ({
+      ...b,
+      id: i,
+      color: hub.players.find((x) => x.id === id)?.color,
+      label: String(i + 1),
+    })),
+  );
+  return (
+    <div className="sports-tv">
+      <section>
+        <p className="game-kicker">
+          {g.phase === "recap"
+            ? "Final scorecard"
+            : `Hole ${g.hole} · Par ${g.course.par} · ${seconds}s`}
+        </p>
+        <h1 className="game-title">
+          {g.phase === "recap"
+            ? g.winners.length
+              ? `${g.winners.map((id) => hub.players.find((p) => p.id === id)?.name).join(" & ")} wins!`
+              : "Course complete"
+            : g.course.name}
+        </h1>
+        <Board course={g.course} balls={balls} time={time-g.courseEpoch} />
+        <p className="text-muted">
+          {g.phase === "play"
+            ? "Everyone plays on their own phone · Fewest strokes wins"
+            : g.phase === "reveal"
+              ? "Take a breath. The next hole starts together."
+              : "Great putts. Great company."}
+        </p>
+      </section>
+      <aside>
+        <p className="game-kicker">Scorecard · Lowest wins</p>
+        <GolfScores hub={hub} g={g} />
+      </aside>
+      {g.phase === "recap" && <Confetti count={60} />}
+    </div>
+  );
+}
+function PoolAim({
+  g,
+  time,
+  send,
+}: {
+  g: PoolView;
+  time: number;
+  send: SendFn;
+}) {
+  const cue = g.balls.find((b) => b.id === 0)!,
+    target =
+      g.balls.find(
+        (b) =>
+          !b.sunk &&
+          b.id > 0 &&
+          b.id !== 8 &&
+          (g.groups[g.team]
+            ? (b.id < 8 ? "solids" : "stripes") === g.groups[g.team]
+            : true),
+      ) ?? g.balls.find((b) => b.id === 8)!;
+  const [angle, setAngle] = useState(
+      Math.atan2(target.y - cue.y, target.x - cue.x),
+    ),
+    [placement, setPlacement] = useState<Point | null>(null);
+  const balls = animated(g.balls, g.shot, time);
+  return (
+    <>
+      <Board
+        pool
+        balls={balls}
+        time={time}
+        phone
+        aim={g.canShoot && !g.ballInHand ? angle : undefined}
+        placement={g.ballInHand ? placement : null}
+        interactive={g.canShoot}
+        onAim={setAngle}
+        onPlace={g.canShoot && g.ballInHand ? setPlacement : undefined}
+      />
+      {g.canShoot ? (
+        <Controls
+          angle={angle}
+          setAngle={setAngle}
+          canShoot={g.canShoot}
+          placement={placement}
+          placing={g.ballInHand}
+          placeValid={placement ? validCue(placement, g.balls) : false}
+          label="Shoot"
+          send={(power) =>
+            send(
+              g.ballInHand
+                ? { type: "place", ...placement }
+                : { type: "shoot", angle, power },
+            )
+          }
+        />
+      ) : (
+        <p className="text-center text-muted">
+          {g.phase === "rolling"
+            ? "Balls are rolling…"
+            : "Watch the current shooter on the TV."}
+        </p>
+      )}
+    </>
+  );
+}
+export function PoolPhone({
+  hub,
+  game: g,
+  sendGame,
+  seconds,
+}: {
+  hub: HubView;
+  game: PoolView;
+  sendGame: SendFn;
+  seconds: number | null;
+}) {
+  const time = useClock(g.now, g.meta.pausedMs !== null),
+    send = (a: unknown) => sendGame({ ...(a as object), phaseId: g.phaseId }),
+    name = hub.players.find((p) => p.id === g.shooter)?.name ?? "Next player";
+  if (g.phase === "ready")
+    return <Ready seconds={seconds} name={`${name} breaks`} />;
+  return (
+    <>
+      <div className="flex justify-between gap-2">
+        <h1 className="text-xl font-bold">
+          {g.canShoot
+            ? "Your shot"
+            : g.phase === "recap"
+              ? "Rack complete"
+              : `${name}’s shot`}
+        </h1>
+        <SecondsLeft seconds={seconds} paused={g.meta.pausedMs !== null} />
+      </div>
+      <p className="text-center text-sm text-accent" aria-live="polite">
+        {g.message}
+      </p>
+      {g.phase === "recap" || g.phase === "rack" ? (
+        <Status
+          emoji="🎱"
+          title={
+            g.winner === null
+              ? g.rackWinner !== null
+                ? `Team ${g.rackWinner + 1} wins this rack`
+                : "Session complete"
+              : !g.practice
+                ? `Team ${g.winner + 1} wins!`
+                : "Practice rack cleared!"
+          }
+          body={
+            g.winner !== null
+              ? "Good shots. Good company."
+              : "The host can start the next rack or pick another game."
+          }
+        />
+      ) : (
+        <PoolAim
+          key={`${g.phaseId}.${g.ballInHand}`}
+          g={g}
+          time={time}
+          send={send}
+        />
+      )}
+      <PoolTeams hub={hub} g={g} />
+      {hub.me?.isHost && g.phase !== "recap" && (
+        <HostBar
+          primary={
+            g.phase === "rack"
+              ? {
+                  label: "Next rack →",
+                  onClick: () => void send({ type: "advance" }),
+                }
+              : g.phase === "turn"
+                ? {
+                    label: "Pass this turn →",
+                    onClick: () => void send({ type: "advance" }),
+                  }
+                : null
+          }
+          timed={g.timer.total !== null}
+          paused={g.timer.pausedMs !== null}
+          send={send}
+        />
+      )}
+    </>
+  );
+}
+export function PoolTv({
+  hub,
+  game: g,
+  seconds,
+}: {
+  hub: HubView;
+  game: PoolView;
+  seconds: number;
+}) {
+  const time = useClock(g.now, g.meta.pausedMs !== null),
+    name = hub.players.find((p) => p.id === g.shooter)?.name ?? "Next player";
+  useSportsAudio([g.shot], time, true);
+  if (g.phase === "ready")
+    return <Ready seconds={seconds} name={`${name} breaks`} />;
+  return (
+    <div className="sports-tv">
+      <section>
+        <p className="game-kicker">
+          Rack {g.rack} ·{" "}
+          {g.phase === "rolling"
+            ? "Balls rolling"
+            : g.phase === "turn"
+              ? `${seconds}s to shoot`
+              : "The result"}
+        </p>
+        <h1 className="game-title">
+          {g.phase === "recap"
+            ? g.winner !== null
+              ? !g.practice
+                ? `Team ${g.winner + 1} wins!`
+                : "Rack cleared!"
+              : "Thanks for playing"
+            : g.phase === "rack"
+              ? `Team ${Number(g.rackWinner) + 1} wins the rack`
+              : `${name}’s shot`}
+        </h1>
+        <Board pool balls={animated(g.balls, g.shot, time)} time={time} />
+        <p className="text-accent">{g.message}</p>
+      </section>
+      <aside>
+        <p className="game-kicker">The table</p>
+        <PoolTeams hub={hub} g={g} />
+        <p className="text-muted text-sm mt-5">
+          {g.ballInHand
+            ? "Ball in hand: tap clear felt on your phone, then confirm."
+            : "Clear your group, then the eight. Teammates rotate when a visit ends."}
+        </p>
+      </aside>
+      {g.winner !== null && <Confetti count={60} />}
+    </div>
+  );
+}
+export function GolfSetup({
+  settings,
+  sendHub,
+}: {
+  settings: GolfSettings;
+  sendHub: SendFn;
+}) {
+  return (
+    <>
+      <Choice
+        label="Course length"
+        value={settings.holes}
+        options={[3, 5, 9].map((value) => ({ value, label: `${value} holes` }))}
+        onChange={(holes) =>
+          sendHub({ type: "gameSettings", patch: { holes } })
+        }
+      />
+      <Choice
+        label="Time per hole"
+        value={settings.seconds}
+        options={[120, 180, 240, 300].map((value) => ({
+          value,
+          label: `${value / 60} min`,
+        }))}
+        onChange={(seconds) =>
+          sendHub({ type: "gameSettings", patch: { seconds } })
+        }
+      />
+      <Choice
+        label="Next hole"
+        value={settings.autoNext}
+        options={[
+          { value: false, label: "Host starts it" },
+          { value: true, label: "Automatic countdown" },
+        ]}
+        onChange={(autoNext) =>
+          sendHub({ type: "gameSettings", patch: { autoNext } })
+        }
+      />
+      <p className="text-sm text-muted">
+        Nine original holes with banks, sand, water, slopes and moving bumpers.
+        Everybody gets the same course.
+      </p>
+    </>
+  );
+}
+export function PoolSetup({
+  hub,
+  settings,
+  sendHub,
+}: {
+  hub: HubView;
+  settings: PoolSettings;
+  sendHub: SendFn;
+}) {
+  return (
+    <>
+      <Choice
+        label="Match"
+        value={settings.racks}
+        options={[
+          { value: 1, label: "One rack" },
+          { value: 3, label: "Best of three" },
+        ]}
+        onChange={(racks) =>
+          sendHub({ type: "gameSettings", patch: { racks } })
+        }
+      />
+      <Choice
+        label="Shot clock"
+        value={settings.seconds}
+        options={[30, 45, 60, 90].map((value) => ({
+          value,
+          label: `${value}s`,
+        }))}
+        onChange={(seconds) =>
+          sendHub({ type: "gameSettings", patch: { seconds } })
+        }
+      />
+      <p className="text-sm text-muted">
+        {hub.players.length === 1
+          ? "Solo practice: clear all fourteen object balls, then the eight."
+          : hub.players.length === 2
+            ? "Head-to-head: clear your group, then the eight."
+            : "Teams alternate by join order. Teammates rotate when their visit ends."}{" "}
+        Fouls give ball in hand. An eight on the break is spotted; a premature
+        eight or scratching with the eight loses the rack. No spin or jump
+        shots.
+      </p>
+    </>
+  );
+}
+export const golfSummary = (s: GolfSettings) => [
+  `${s.holes} holes`,
+  `${s.seconds / 60} min per hole`,
+  "Fewest strokes wins",
+];
+export const poolSummary = (s: PoolSettings) => [
+  s.racks === 3 ? "Best of three" : "One rack",
+  `${s.seconds}s shot clock`,
+  "Solo, head-to-head or teams",
+];

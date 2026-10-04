@@ -1,0 +1,344 @@
+import { describe, it, expect } from "vitest";
+import { makeRoom, type TestRoom } from "./helpers";
+import {
+  COURSES,
+  rack,
+  simulateGolf,
+  simulatePool,
+  sampleShot,
+  validCue,
+  type Shot,
+} from "@/games/sports/physics";
+import {
+  resolvePool,
+  type PoolState,
+} from "@/games/sports/pool";
+import type { GolfState, GolfView } from "@/games/sports/golf";
+const golf = (r: TestRoom) => r.state<GolfState>(),
+  pool = (r: TestRoom) => r.state<PoolState>();
+const act = (r: TestRoom, id: string, a: object) =>
+  r.game(id, { ...a, phaseId: r.state<{ phaseId: number }>().phaseId });
+function room(id: "pool" | "minigolf", count = 2, settings = {}) {
+  const r = makeRoom(count, (h) => {
+    h.selectedGame = id;
+    h.gameSettings[id] =
+      id === "minigolf"
+        ? { holes: 3, seconds: 120, autoNext: false, ...settings }
+        : { racks: 1, seconds: 45, ...settings };
+  });
+  r.act("p0", { type: "startGame" });
+  r.tick(5000);
+  return r;
+}
+const result = (patch: Partial<Shot>): Shot => ({
+  id: 1,
+  at: 0,
+  duration: 1,
+  frames: [],
+  pocketed: [],
+  first: 1,
+  rails: [1],
+  railAfterContact: true,
+  water: false,
+  holed: false,
+  ...patch,
+});
+describe("Fixed-step physical simulation", () => {
+  it("is deterministic, stops, preserves ball ids, and resolves a full-power break", () => {
+    const balls = rack();
+    const a = simulatePool(balls, 0, 100),
+      b = simulatePool(balls, 0, 100);
+    expect(a).toEqual(b);
+    expect(a.first).toBe(1);
+    expect(a.duration).toBeLessThanOrEqual(12);
+    expect(new Set(a.frames.at(-1)!.balls.map((b) => b.id)).size).toBe(16);
+    expect(balls).toEqual(rack());
+    for (const frame of a.frames)
+      for (const ball of frame.balls) {
+        expect(Number.isFinite(ball.x + ball.y)).toBe(true);
+        expect(ball.x).toBeGreaterThan(0);
+        expect(ball.x).toBeLessThan(1000);
+        expect(ball.y).toBeGreaterThan(0);
+        expect(ball.y).toBeLessThan(500);
+      }
+    expect(a.rails.filter((n) => n !== 0).length).toBeGreaterThanOrEqual(4);
+  });
+  it("captures a corner pocket and a scratch, and validates cue placement", () => {
+    const shot = simulatePool(
+      [
+        { id: 0, x: 100, y: 100, sunk: false },
+        { id: 1, x: 350, y: 350, sunk: false },
+      ],
+      (-3 * Math.PI) / 4,
+      30,
+    );
+    expect(shot.pocketed).toContain(0);
+    expect(validCue({ x: 350, y: 350 }, shot.frames[0].balls)).toBe(false);
+    expect(validCue({ x: 200, y: 200 }, shot.frames[0].balls)).toBe(true);
+    expect(validCue({ x: NaN, y: 200 }, [])).toBe(false);
+    expect(validCue({ x: 24, y: 24 }, [])).toBe(false);
+  });
+  it("holes an introductory putt and samples continuous motion", () => {
+    const a = simulateGolf(COURSES[0].start, 0, 48, COURSES[0]);
+    expect(a.holed).toBe(true);
+    expect(a.frames.at(-1)!.balls[0].x).toBe(760);
+    const mid = sampleShot(a, a.duration / 2)[0];
+    expect(mid.x).toBeGreaterThan(130);
+    expect(mid.x).toBeLessThan(760);
+    expect(sampleShot(a, 99)[0].sunk).toBe(true);
+  });
+  it("bounces off barriers, slows in sand and returns water shots to the last position", () => {
+    const plain = COURSES[0];
+    const barrier = {
+      ...plain,
+      walls: [{ x: 400, y: 25, w: 35, h: 450 }],
+      cup: { x: 800, y: 450 },
+    };
+    const bounce = simulateGolf(plain.start, 0, 60, barrier);
+    expect(
+      Math.max(...bounce.frames.map((f) => f.balls[0].x)),
+    ).toBeLessThanOrEqual(390);
+    const sand = simulateGolf(plain.start, 0, 48, {
+      ...plain,
+      cup: { x: 800, y: 450 },
+      sand: [{ x: 150, y: 25, w: 650, h: 450 }],
+    });
+    expect(sand.frames.at(-1)!.balls[0].x).toBeLessThan(400);
+    const water = simulateGolf(plain.start, 0, 48, {
+      ...plain,
+      water: [{ x: 400, y: 20, w: 100, h: 460 }],
+    });
+    expect(water.water).toBe(true);
+    expect(water.frames.at(-1)!.balls[0]).toMatchObject(plain.start);
+  });
+  it("all nine courses have bounded, finite trajectories over varied shots", () => {
+    expect(COURSES).toHaveLength(9);
+    for (const c of COURSES)
+      for (const angle of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+        const a = simulateGolf(c.start, angle, 100, c, 1000000);
+        expect(a.duration).toBeLessThanOrEqual(12.5);
+        for (const f of a.frames)
+          for (const b of f.balls) {
+            expect(Number.isFinite(b.x + b.y)).toBe(true);
+            expect(b.x).toBeGreaterThan(0);
+            expect(b.x).toBeLessThan(900);
+            expect(b.y).toBeGreaterThan(0);
+            expect(b.y).toBeLessThan(500);
+          }
+      }
+  });
+});
+describe("Mini golf game rules", () => {
+  it("uses equal courses, validates shot power and stroke ids, and waits for animations before reveal", () => {
+    const r = room("minigolf");
+    const s = golf(r);
+    expect(s.phase).toBe("play");
+    expect((r.view("display").game!.view as GolfView).course).toEqual(
+      (r.view("p1").game!.view as GolfView).course,
+    );
+    expect(() =>
+      act(r, "p0", { type: "shoot", angle: 0, power: 101, stroke: 0 }),
+    ).toThrow(/power/);
+    act(r, "p0", { type: "shoot", angle: 0, power: 48, stroke: 0 });
+    expect(s.players.p0.done).toBe(true);
+    expect(() =>
+      act(r, "p0", { type: "shoot", angle: 0, power: 48, stroke: 0 }),
+    ).toThrow(/finished/);
+    act(r, "p1", { type: "shoot", angle: 0, power: 48, stroke: 0 });
+    expect(s.phase).toBe("play");
+    r.tick(13000);
+    expect(s.phase).toBe("reveal");
+    expect(s.players.p0.total).toBe(1);
+    expect(s.players.p1.total).toBe(1);
+  });
+  it("freezes rolling balls on pause and rejects expired or duplicate shots", () => {
+    const r = room("minigolf");
+    act(r, "p0", { type: "shoot", angle: 1, power: 10, stroke: 0 });
+    const s = golf(r),
+      until = s.players.p0.until,
+      at = s.players.p0.shot!.at;
+    act(r, "p0", { type: "pause" });
+    r.tick(5000);
+    expect(() =>
+      act(r, "p1", { type: "shoot", angle: 0, power: 48, stroke: 0 }),
+    ).toThrow(/playing/);
+    act(r, "p0", { type: "resume" });
+    expect(s.players.p0.until).toBe(until + 5000);
+    expect(s.players.p0.shot!.at).toBe(at + 5000);
+    r.tick(13000);
+    expect(() =>
+      act(r, "p0", { type: "shoot", angle: 0, power: 48, stroke: 0 }),
+    ).toThrow(/already/);
+    r.clock.now = s.timer.endsAt!;
+    expect(() =>
+      act(r, "p1", { type: "shoot", angle: 0, power: 48, stroke: 0 }),
+    ).toThrow(/Time is up/);
+    r.tick(0);
+    expect(s.phase).toBe("reveal");
+    expect(s.players.p1.history).toEqual([12]);
+  });
+  it("completes three holes, cumulative lower strokes win, and awards tied trophies once", () => {
+    const r = room("minigolf");
+    for (let hole = 1; hole <= 3; hole++) {
+      golf(r).players.p0.strokes = hole;
+      golf(r).players.p0.done = true;
+      golf(r).players.p1.strokes = hole;
+      golf(r).players.p1.done = true;
+      r.tick(0);
+      expect(golf(r).phase).toBe("reveal");
+      act(r, "p0", { type: "advance" });
+      if (hole < 3) r.tick(5000);
+    }
+    expect(golf(r).phase).toBe("recap");
+    expect(golf(r).players.p0.total).toBe(6);
+    expect(r.hub.players.map((p) => p.trophies)).toEqual([1, 1]);
+    r.tick(10000);
+    expect(r.hub.players.map((p) => p.trophies)).toEqual([1, 1]);
+  });
+  it("penalizes water and hole limits; late joins wait for the next hole", () => {
+    const r = room("minigolf");
+    const s = golf(r);
+    s.hole = 3;
+    s.players.p0.ball = { x: 390, y: 100 };
+    act(r, "p0", { type: "shoot", angle: 0, power: 40, stroke: 0 });
+    expect(s.players.p0.strokes).toBe(2);
+    expect(s.players.p0.shot!.water).toBe(true);
+    r.hub.players.push({ ...r.hub.players[1], id: "late", name: "Late" });
+    expect(() =>
+      act(r, "late", { type: "shoot", angle: 0, power: 48, stroke: 0 }),
+    ).toThrow(/next hole/);
+  });
+});
+describe("Pool rules and multiplayer turns", () => {
+  it("splits larger rooms into rotating teams, rejects other players and duplicate shots", () => {
+    const r = room("pool", 4),
+      s = pool(r);
+    expect(s.teams).toEqual([
+      ["p0", "p2"],
+      ["p1", "p3"],
+    ]);
+    expect(s.shooter).toBe("p0");
+    expect(() => act(r, "p1", { type: "shoot", angle: 0, power: 100 })).toThrow(
+      /another/,
+    );
+    const phase = s.phaseId;
+    act(r, "p0", { type: "shoot", angle: 0, power: 100 });
+    expect(s.phase).toBe("rolling");
+    expect(() =>
+      r.game("p0", { type: "shoot", angle: 0, power: 100, phaseId: phase }),
+    ).toThrow(/moved on/);
+    r.tick(14000);
+    expect(s.phase).toBe("turn");
+    const previous = s.team;
+    act(r, "p0", { type: "advance" });
+    expect(s.team).toBe(1 - previous);
+    expect(s.shooter).toBe(s.teams[s.team][s.cursors[s.team] % 2]);
+    expect(s.ballInHand).toBe(true);
+    expect(() =>
+      act(r, s.shooter, { type: "shoot", angle: 0, power: 40 }),
+    ).toThrow(/Place/);
+    act(r, s.shooter, { type: "place", x: 200, y: 200 });
+    expect(s.ballInHand).toBe(false);
+  });
+  it("handles scratch, no contact, wrong group, legal pockets and eight-ball wins/losses", () => {
+    const r = room("pool"),
+      s = pool(r);
+    s.breaking = false;
+    expect(resolvePool(s, result({ first: null })).foul).toMatch(/No object/);
+    expect(resolvePool(s, result({ pocketed: [0] })).foul).toMatch(/scratched/);
+    s.groups = ["solids", "stripes"];
+    expect(resolvePool(s, result({ first: 9 })).foul).toMatch(/Wrong/);
+    expect(resolvePool(s, result({ pocketed: [1] })).keep).toBe(true);
+    expect(resolvePool(s, result({ pocketed: [8] })).winner).toBe(1);
+    for (const b of s.balls) if (b.id > 0 && b.id < 8) b.sunk = true;
+    expect(resolvePool(s, result({ first: 8, pocketed: [8] })).winner).toBe(0);
+    expect(resolvePool(s, result({ first: 8, pocketed: [0, 8] })).winner).toBe(
+      1,
+    );
+    expect(resolvePool(s, result({ first: 9, pocketed: [8] })).winner).toBe(1);
+  });
+  it("assigns groups only after a legal post-break pocket and requires a cushion", () => {
+    const r = room("pool"),
+      s = pool(r);
+    expect(resolvePool(s, result({ pocketed: [2] })).keep).toBe(true);
+    expect(s.groups).toEqual([null, null]);
+    s.breaking = false;
+    resolvePool(s, result({ pocketed: [10], first: 10 }));
+    expect(s.groups).toEqual(["stripes", "solids"]);
+    expect(
+      resolvePool(s, result({ first: 10, rails: [], railAfterContact: false }))
+        .foul,
+    ).toMatch(/cushion/);
+  });
+  it("gives ball in hand on clock expiry, and pauses rolling replay clocks", () => {
+    const r = room("pool"),
+      s = pool(r);
+    act(r, "p0", { type: "shoot", angle: 0, power: 100 });
+    const at = s.shot!.at;
+    act(r, "p0", { type: "pause" });
+    r.tick(5000);
+    expect(s.phase).toBe("rolling");
+    act(r, "p0", { type: "resume" });
+    expect(s.shot!.at).toBe(at + 5000);
+    r.tick(14000);
+    r.tick(45000);
+    expect(s.ballInHand).toBe(true);
+    expect(s.phase).toBe("turn");
+  });
+  it("settles a team victory once and completes best-of-three racks", () => {
+    const r = room("pool", 4, { racks: 3 }),
+      s = pool(r);
+    for (let rack = 1; rack <= 2; rack++) {
+      s.phase = "rolling";
+      s.pending = { foul: null, keep: false, winner: 0 };
+      s.timer = startTimerForTest(r);
+      r.tick(1);
+      if (rack === 1) {
+        expect(s.phase).toBe("rack");
+        act(r, "p0", { type: "advance" });
+        r.tick(5000);
+      }
+    }
+    expect(s.phase).toBe("recap");
+    expect(s.winner).toBe(0);
+    expect(r.hub.players.map((p) => p.trophies)).toEqual([1, 0, 1, 0]);
+    r.tick(5000);
+    expect(r.hub.players.map((p) => p.trophies)).toEqual([1, 0, 1, 0]);
+  });
+  it("ends a failed solo eight-ball rack without assigning a nonexistent opponent", () => {
+    const r = room("pool", 1),
+      s = pool(r);
+    s.phase = "rolling";
+    s.pending = { foul: null, keep: false, winner: -1 };
+    s.timer = startTimerForTest(r);
+    r.tick(1);
+    expect(s.phase).toBe("recap");
+    expect(s.wins).toEqual([0, 0]);
+    expect(r.hub.players[0].trophies).toBe(0);
+  });
+});
+function startTimerForTest(r: TestRoom) {
+  return { endsAt: r.clock.now + 1, pausedMs: null, total: 1 };
+}
+
+describe("Course playability", () => {
+  it("can finish all nine original holes with the public-course bot planner", async () => {
+    const { planGolf } = await import("../scripts/golf-ai.mjs");
+    for (const course of COURSES) {
+      let ball = { ...course.start },
+        at = 1000000,
+        holed = false;
+      for (let stroke = 0; stroke < 12; stroke++) {
+        const aim = planGolf(ball, course, at);
+        const shot = simulateGolf(ball, aim.angle, aim.power, course, at);
+        ball = shot.frames.at(-1)!.balls[0];
+        at += shot.duration * 1000 + 700;
+        if (shot.holed) {
+          holed = true;
+          break;
+        }
+      }
+      expect(holed, course.name).toBe(true);
+    }
+  }, 30000);
+});

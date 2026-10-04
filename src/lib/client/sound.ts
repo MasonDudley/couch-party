@@ -131,6 +131,19 @@ function whoosh(start = 0, dur = 0.5, from = 400, to = 4000, gain = 0.12) {
 }
 
 export const sfx = {
+  putt: () => {
+    tone(340, 0, 0.035, "triangle", 0.1);
+    tone(170, 0.02, 0.08, "sine", 0.08);
+  },
+  clack: () => {
+    tone(1900, 0, 0.025, "triangle", 0.09);
+    tone(700, 0.01, 0.045, "sine", 0.08);
+  },
+  pocket: () => {
+    tone(180, 0, 0.08, "sine", 0.12);
+    tone(95, 0.035, 0.13, "triangle", 0.08);
+  },
+  splash: () => whoosh(0, 0.35, 2200, 250, 0.1),
   menu: () => {
     tone(659, 0, 0.08, "sine", 0.08);
     tone(988, 0.07, 0.12, "sine", 0.07);

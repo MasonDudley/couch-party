@@ -33,13 +33,30 @@ The original `debate-party.vercel.app` address continues to work.
 | One Letter Away | Build a dictionary word ladder by changing one letter each step. | 1–12 |
 | Tap Target | Match the requested color and shape before the target changes. | 1–12 |
 | Risk It | Answer trivia, then bank your pot or risk it to double it. | 1–12 |
+| Mini Golf | Play the same course together; fewest strokes wins across 3, 5, or 9 holes. | 1–12 |
+| Pool | Eight-ball with phone aiming, solo practice, head-to-head or rotating teams. | 1–12 |
 
 Winners earn trophies across the night. Ties award each winner a trophy. Mafia
 awards trophies to the winning team, including eliminated teammates. Doodle
 Telephone is cooperative and awards no competitive trophies.
 
+Sports use server-resolved physics and synchronized shot replays. The TV has a shared
+landscape board; phones have a portrait board, aim guide, fine adjustment, power
+slider and explicit shot button. Music includes 63 arrangements across the lineup.
+
 ### Rules worth knowing
 
+- **Mini Golf:** everyone plays their own ball on the same hole. Water adds a penalty
+  stroke and returns the ball to its previous spot. Sand slows the ball; later holes
+  include slopes and moving bumpers. Unfinished holes score 12. Late arrivals join
+  the next hole with 12 strokes for missed holes. Lowest total wins.
+- **Pool:** groups are assigned on the first legal pocket after the break. A legal
+  own-group pocket keeps the turn. Scratches, wrong first contact, no contact, and
+  no cushion after contact give the next shooter ball in hand. Clear your group
+  before the eight; an early eight or scratch with it loses the rack. Eight on the
+  break is spotted. Play one rack or best of three. Larger rooms split into two
+  teams with rotating shooters. Late arrivals spectate. Solo practice clears all
+  fourteen object balls before the eight. Spin and jump shots are not included.
 - **Bluffinitions:** +2 for identifying the real meaning, +1 for each voter fooled
   by your fake. Identical fakes are combined; their authors share the fooling points.
   If your submitted definition matches the real one, you earn +2 discovery points.
@@ -76,7 +93,8 @@ pnpm test                     # rules, privacy, scoring, timers, roles, chains
 pnpm typecheck
 pnpm lint
 pnpm build
-node scripts/bots.mjs CODE 4   # bots support all 18 games
+node scripts/bots.mjs CODE 4   # bots support all 20 games
+node scripts/simulate-sports.mjs http://localhost:3000 # complete golf match and pool shots
 node scripts/simulate-arcade.mjs http://localhost:3000 # three rounds in each of ten arcade games
 node scripts/simulate.mjs     # complete Sway Crowd-mode game
 node scripts/simulate-hub.mjs http://localhost:3000 # all seven additional games

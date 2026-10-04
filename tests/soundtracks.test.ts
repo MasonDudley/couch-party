@@ -10,8 +10,8 @@ describe("Original soundtrack library", () => {
   it("covers every current game and menus with three distinct arrangements", () => {
     for (const g of GAMES) expect(musicScene(g.id)).toBe(g.id);
     const titles = Object.values(MUSIC_PROFILES).flatMap((p) => p.titles);
-    expect(titles).toHaveLength(57);
-    expect(new Set(titles).size).toBe(57);
+    expect(titles).toHaveLength(63);
+    expect(new Set(titles).size).toBe(63);
     for (const [scene, p] of Object.entries(MUSIC_PROFILES)) {
       expect(musicScene(scene)).toBe(scene);
       expect(p.bpm).toBeGreaterThanOrEqual(70);

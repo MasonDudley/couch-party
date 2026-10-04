@@ -412,3 +412,24 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outlin
 .target-cell:disabled {opacity:.7;}
 @media(max-width:900px){.arcade-tv-play{grid-template-columns:minmax(0,1fr) 150px;gap:20px;}}
 @media(prefers-reduced-motion:reduce){.pattern-pad.lit{transform:none;box-shadow:none;}}
+
+/* Shared physical game surface. Phone boards rotate into portrait for precise aiming. */
+.sports-board {display:block;width:100%;max-height:53vh;aspect-ratio:2/1;user-select:none;overflow:visible;}
+.sports-board.phone-board {height:clamp(220px,calc(100svh - 440px),620px);width:auto;max-width:100%;max-height:none;aspect-ratio:1/2;margin:0 auto;touch-action:none;}
+.sports-tv {display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:28px;min-height:0;flex:1;padding-top:12px;}
+.sports-tv>section {display:flex;flex-direction:column;gap:16px;min-height:0;}
+.sports-tv .game-title {font-size:clamp(30px,4vw,58px);line-height:1.1;}
+.sports-tv>aside {min-height:0;overflow:auto;border-left:1px solid var(--line);padding-left:24px;}
+.sports-controls {position:sticky;bottom:0;z-index:20;display:flex;flex-direction:column;gap:10px;background:var(--bg);padding:12px 0 calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line);}
+.sports-controls input[type=range] {min-width:0;flex:1;accent-color:var(--accent);height:36px;}
+.sports-scores {display:flex;flex-direction:column;gap:12px;}
+.sports-score-row {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;padding:10px 0;border-bottom:1px solid var(--line);}
+.sports-score-row>span:first-child {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.sports-score-row>span:last-child {grid-column:1/-1;}
+.sports-score-row small {font-weight:400;font-size:12px;color:var(--muted);}
+.pool-teams {display:flex;flex-direction:column;gap:14px;}
+.pool-teams>div {border-left:3px solid;padding:0 0 0 12px;}
+.pool-ball-strip {display:flex;flex-wrap:wrap;gap:5px;margin-top:10px;}
+.pool-ball-strip>span {display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;font-size:11px;font-weight:800;text-shadow:0 1px white;}
+.pool-ball-strip>span.sunk {opacity:.25;filter:grayscale(1);text-decoration:line-through;}
+@media (max-width:600px) {.sports-tv {grid-template-columns:1fr}.sports-tv>aside {display:none;}}
