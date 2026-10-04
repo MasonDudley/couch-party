@@ -409,11 +409,11 @@ function PlayerStrip({ view }: { view: HubView }) {
   const meta = view.game!.view.meta;
   const done = new Set(meta.doneIds ?? []);
   return (
-    <footer className="flex items-center justify-center gap-5 border-t border-white/10 bg-black/20 px-10 py-4">
+    <footer className="flex items-center justify-center gap-3 border-t border-white/10 bg-black/20 px-4 py-4">
       {view.players.map((p) => {
         const isDone = done.has(p.id);
         return (
-          <div key={p.id} className="flex flex-col items-center gap-1" title={p.name}>
+          <div key={p.id} className="flex min-w-0 w-20 flex-col items-center gap-1" title={p.name}>
             <Avatar
               key={isDone ? "done" : "waiting"}
               player={p}
@@ -422,7 +422,7 @@ function PlayerStrip({ view }: { view: HubView }) {
               badge={isDone ? <Check /> : null}
               className={isDone ? "anim-bump" : ""}
             />
-            <span className="max-w-24 truncate text-sm font-semibold">
+            <span className="max-w-full truncate text-sm font-semibold">
               {p.isHost && "👑 "}
               {p.name}
             </span>

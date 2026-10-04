@@ -10,7 +10,15 @@ import { bluffinitions, triviaNight, closeCall } from "./rounds/module";
 import { mafia } from "./mafia/module";
 import { doodle } from "./doodle/module";
 
+import { ARCADE_IDS, arcadeGame } from "./arcade/module";
+
 export const MODULES: Partial<Record<GameId, GameModule<unknown, unknown>>> = {
+  ...Object.fromEntries(
+    ARCADE_IDS.map((id) => [
+      id,
+      arcadeGame(id) as GameModule<unknown, unknown>,
+    ]),
+  ),
   bluff: bluffinitions as GameModule<unknown, unknown>,
   trivia: triviaNight as GameModule<unknown, unknown>,
   closecall: closeCall as GameModule<unknown, unknown>,

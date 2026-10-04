@@ -46,6 +46,13 @@ import {
   doodleSummary,
 } from "./doodle/screens";
 
+import {
+  ArcadeTv,
+  ArcadePhone,
+  ArcadeSettings,
+  arcadeSummary,
+} from "./arcade/screens";
+
 export type SendFn = (a: unknown) => Promise<boolean>;
 
 export interface GameScreens {
@@ -82,6 +89,28 @@ export interface GameScreens {
 }
 
 export const SCREENS: Partial<Record<GameId, GameScreens>> = {
+  ...Object.fromEntries(
+    [
+      "wordrush",
+      "tiletangle",
+      "categorysprint",
+      "memorydash",
+      "codebreak",
+      "quicksort",
+      "patternpanic",
+      "oneletter",
+      "taptarget",
+      "riskit",
+    ].map((id) => [
+      id,
+      {
+        Tv: ArcadeTv,
+        Phone: ArcadePhone,
+        Settings: ArcadeSettings,
+        summary: arcadeSummary,
+      } as GameScreens,
+    ]),
+  ),
   bluff: {
     Tv: RoundTv,
     Phone: RoundPhone,

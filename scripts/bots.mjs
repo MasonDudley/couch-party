@@ -257,6 +257,190 @@ const PLAY = {
   },
 };
 
+// Bots use only the same public/private view their own phone receives.
+const ARCADE = [
+  "wordrush",
+  "tiletangle",
+  "categorysprint",
+  "memorydash",
+  "codebreak",
+  "quicksort",
+  "patternpanic",
+  "oneletter",
+  "taptarget",
+  "riskit",
+];
+for (const id of ARCADE)
+  PLAY[id] = async (bot, hub, g, act) => {
+    if (g.phase === "study") {
+      bot.memory = [...g.board];
+      return;
+    }
+    if (
+      g.phase !== "play" ||
+      !g.me?.canPlay ||
+      g.me.done ||
+      g.meta.pausedMs !== null
+    )
+      return;
+    const send = (a) => act({ ...a, phaseId: g.phaseId });
+    if (id === "tiletangle") {
+      const positions = g.letters.map(() => -1);
+      for (const [cell, c] of [..."PLANET"].entries())
+        positions[
+          g.letters.findIndex((x, i) => x === c && positions[i] === -1)
+        ] = cell;
+      await send({
+        type: "layout",
+        positions,
+        revision: g.me.revision + 1,
+        final: true,
+      });
+    } else if (id === "memorydash")
+      await send({
+        type: "memory",
+        values: bot.memory ?? g.me.memory,
+        final: true,
+      });
+    else if (id === "codebreak")
+      await send({
+        type: "guess",
+        digits: Array.from(
+          { length: g.codeLength },
+          () => 1 + Math.floor(Math.random() * 6),
+        ),
+        attempt: g.me.guesses.length,
+      });
+    else if (id === "quicksort")
+      await send({
+        type: "order",
+        order: [...g.items].sort(() => Math.random() - 0.5).map((x) => x.id),
+        final: true,
+      });
+    else if (id === "categorysprint") {
+      const words = {
+        B: ["Bear", "Bat", "Bird", "Bread"],
+        S: ["Snake", "Shark", "Singer", "Spoon"],
+        C: ["Cat", "Chair", "Coffee"],
+        P: ["Pizza", "Pasta", "Piano"],
+        T: ["Table", "Train", "Truck"],
+        M: ["Miami", "Milk", "Money"],
+        R: ["River", "Rock", "Rain"],
+      };
+      const word = (words[g.letter] ?? []).find((x) => !g.me.words.includes(x));
+      if (word) await send({ type: "category", text: word });
+      else await send({ type: "finish" });
+    } else if (id === "patternpanic") {
+      if (g.me.watchAt === null) {
+        const response = await send({ type: "watch", level: g.me.level });
+        bot.pattern = response.view?.game?.view?.me?.sequence;
+      } else if (!g.me.watching)
+        await send({
+          type: "pattern",
+          level: g.me.level,
+          values: bot.pattern ?? Array(g.me.level).fill(0),
+        });
+    } else if (id === "taptarget") {
+      const index = Math.floor((g.now - g.startedAt) / g.tapWindow),
+        frame = g.tapDeck[index];
+      if (frame && !(String(index) in g.me.tapAttempts))
+        await send({
+          type: "tap",
+          index,
+          cell: coin(0.8)
+            ? frame.cells.indexOf(frame.target)
+            : Math.floor(Math.random() * 12),
+        });
+    } else if (id === "riskit") {
+      if (g.me.riskDecision)
+        await send({
+          type: coin(0.6) ? "bank" : "risk",
+          question: g.me.riskIndex,
+        });
+      else
+        await send({
+          type: "riskVote",
+          question: g.me.riskIndex,
+          choice: Math.floor(Math.random() * 4),
+        });
+    } else if (id === "wordrush") {
+      const candidates = [
+        "cat",
+        "dog",
+        "car",
+        "art",
+        "star",
+        "rat",
+        "ate",
+        "eat",
+        "tea",
+        "ear",
+        "are",
+        "one",
+        "ten",
+        "net",
+        "red",
+        "run",
+        "sun",
+        "sea",
+        "see",
+        "tree",
+        "line",
+        "tone",
+        "stone",
+        "rain",
+        "train",
+        "play",
+        "plane",
+      ];
+      function find(word, path = []) {
+        if (path.length === word.length) return path;
+        for (let i = 0; i < g.board.length; i++)
+          if (
+            g.board[i].toLowerCase() === word[path.length] &&
+            !path.includes(i)
+          ) {
+            const last = path.at(-1);
+            if (
+              last === undefined ||
+              (Math.abs((i % 5) - (last % 5)) <= 1 &&
+                Math.abs(Math.floor(i / 5) - Math.floor(last / 5)) <= 1)
+            ) {
+              const next = find(word, [...path, i]);
+              if (next) return next;
+            }
+          }
+        return null;
+      }
+      for (const word of candidates.filter((w) => !g.me.words.includes(w))) {
+        const path = find(word);
+        if (path) {
+          await send({ type: "word", path });
+          return;
+        }
+      }
+      await send({ type: "finish" });
+    } else if (id === "oneletter") {
+      const routes = {
+        cold: ["wold", "wald", "ward", "warm"],
+        head: ["tead", "teal", "taal", "tail"],
+        cat: ["cot", "dot", "dog"],
+        hit: ["cit", "cot", "cog"],
+        lead: ["load", "goad", "gold"],
+        love: ["hove", "have", "hate"],
+        rock: ["sock", "sack", "sank", "sand"],
+        milk: ["mile", "male", "make", "cake"],
+        bird: ["birk", "firk", "fisk", "fish"],
+        game: ["came", "cams", "caas", "chas", "chay", "clay", "play"],
+      };
+      const word = routes[g.start]?.[g.me.chain.length - 1];
+      if (word) {
+        const response = await send({ type: "ladder", word });
+        if (response.error) await send({ type: "finish" });
+      } else await send({ type: "finish" });
+    }
+  };
+
 let polling = false;
 setInterval(async () => {
   if (polling) return;
@@ -279,7 +463,7 @@ setInterval(async () => {
       const g = hub.game?.view;
       if (!g || hub.game.finished) continue;
       const key = `${hub.gameNumber}:${g.meta.stageKey}`;
-      if (bot.acted.has(key)) continue;
+      if (bot.acted.has(key) && !ARCADE.includes(hub.game.id)) continue;
       if (coin()) continue; // stagger bots across polls
       const act = (action) =>
         call(`/api/rooms/${code}/action`, bot.token, { type: "game", action });

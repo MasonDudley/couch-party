@@ -1,0 +1,1617 @@
+"use client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  AnswerBox,
+  Choice,
+  HostBar,
+  SecondsLeft,
+  Status,
+} from "@/components/game";
+import { PhoneRecap, RoundPoints, TvRecap } from "@/components/recap";
+import { Avatar, TimerRing } from "@/components/ui";
+import type { HubView } from "@/lib/hub/view";
+import type { SendFn } from "@/games/screens";
+import { GAME_INFO } from "@/games/catalog";
+import { PACKS } from "../rounds/packs";
+import type { ArcadeView, Settings } from "./module";
+const SHAPES = ["●", "▲", "■", "★"],
+  COLORS = ["#fa5252", "#4dabf7", "#51cf66", "#fcc419"],
+  COLOR_NAMES = ["red", "blue", "green", "yellow"];
+const label = (n: number) =>
+  `${COLOR_NAMES[Math.floor(n / 4)]} ${["circle", "triangle", "square", "star"][n % 4]}`;
+function Board({
+  letters,
+  size = 5,
+  className = "",
+  onPick,
+  selected = [],
+  disabled = false,
+}: {
+  letters: string[];
+  size?: number;
+  className?: string;
+  onPick?: (n: number) => void;
+  selected?: number[];
+  disabled?: boolean;
+}) {
+  return (
+    <div
+      className={`letter-board ${className}`}
+      style={{ gridTemplateColumns: `repeat(${size},minmax(0,1fr))` }}
+    >
+      {letters.map((letter, i) => (
+        <button
+          key={i}
+          type="button"
+          className={`letter-cell ${selected.includes(i) ? "selected" : ""}`}
+          disabled={disabled || !onPick}
+          aria-label={`Row ${Math.floor(i / size) + 1}, column ${(i % size) + 1}: ${letter}`}
+          aria-pressed={selected.includes(i)}
+          onClick={() => onPick?.(i)}
+        >
+          {letter.toUpperCase()}
+        </button>
+      ))}
+    </div>
+  );
+}
+function Clock({
+  seconds,
+  paused,
+  total,
+}: {
+  seconds: number;
+  paused: boolean;
+  total: number | null;
+}) {
+  return (
+    <TimerRing
+      seconds={seconds}
+      paused={paused}
+      total={(total ?? 90000) / 1000}
+      size={112}
+    />
+  );
+}
+function Ready({
+  g,
+  seconds,
+  paused,
+  phone = false,
+}: {
+  g: ArcadeView;
+  seconds: number | null;
+  paused: boolean;
+  phone?: boolean;
+}) {
+  return (
+    <div
+      className={`flex min-h-0 flex-1 flex-col items-center justify-center gap-5 text-center ${phone ? "py-10" : ""}`}
+    >
+      <p className="game-kicker">Round {g.round} · Get ready</p>
+      <strong
+        aria-live="polite"
+        className={`font-display text-accent ${phone ? "text-8xl" : "text-[18vh]"}`}
+      >
+        {paused ? "⏸" : Math.max(1, seconds ?? 1)}
+      </strong>
+      <h1 className={phone ? "text-2xl font-bold" : "game-title"}>
+        {GAME_INFO[g.id].name}
+      </h1>
+      <p className="text-muted">
+        {paused
+          ? "The host paused the countdown."
+          : "Everyone starts when the countdown ends."}
+      </p>
+    </div>
+  );
+}
+function useLocalDraft<T>(
+  key: string,
+  fallback: T,
+  validate: (v: unknown) => boolean,
+) {
+  const [value, set] = useState<T>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(key) ?? "null");
+      if (Array.isArray(fallback))
+        return Array.isArray(v) && v.length === fallback.length && validate(v)
+          ? (v as T)
+          : fallback;
+    } catch {}
+    return fallback;
+  });
+  const update = useCallback(
+    (next: T) => {
+      set(next);
+      try {
+        localStorage.setItem(key, JSON.stringify(next));
+      } catch {}
+    },
+    [key],
+  );
+  return [value, update] as const;
+}
+/** Serialize autosaves so an older request cannot overwrite a newer arrangement. */
+function useAutosave<T>(
+  initial: T,
+  send: (value: T, final: boolean) => Promise<boolean>,
+  enabled = true,
+) {
+  const [value, setValue] = useState(initial),
+    [saving, setSaving] = useState(false);
+  const latest = useRef(initial),
+    dirty = useRef(true),
+    busy = useRef(false),
+    sendRef = useRef(send),
+    enabledRef = useRef(enabled);
+  useEffect(() => {
+    sendRef.current = send;
+    enabledRef.current = enabled;
+  }, [send, enabled]);
+  const flush = useCallback(async (final = false) => {
+    if (!enabledRef.current) return false;
+    while (busy.current) await new Promise((r) => setTimeout(r, 30));
+    if (!dirty.current && !final) return true;
+    busy.current = true;
+    setSaving(true);
+    const snapshot = latest.current;
+    dirty.current = false;
+    try {
+      const ok = await sendRef.current(snapshot, final);
+      if (!ok) dirty.current = true;
+      return ok;
+    } finally {
+      busy.current = false;
+      setSaving(false);
+    }
+  }, []);
+  useEffect(() => {
+    const t = setInterval(() => {
+      if (dirty.current && !busy.current) void flush();
+    }, 750);
+    return () => clearInterval(t);
+  }, [flush]);
+  const update = (next: T) => {
+    latest.current = next;
+    dirty.current = true;
+    setValue(next);
+  };
+  return { value, update, flush, saving };
+}
+function useRoundNow(g: ArcadeView) {
+  const [now, setNow] = useState(g.now);
+  useEffect(() => {
+    const at = performance.now();
+    const update = () =>
+      setNow(g.meta.pausedMs !== null ? g.now : g.now + performance.now() - at);
+    update();
+    const t = setInterval(update, 100);
+    return () => clearInterval(t);
+  }, [g.now, g.meta.pausedMs]);
+  return now;
+}
+export function ArcadeTv({
+  hub,
+  game: g,
+  seconds,
+  paused,
+}: {
+  hub: HubView;
+  game: ArcadeView;
+  seconds: number;
+  paused: boolean;
+}) {
+  if (g.phase === "recap")
+    return (
+      <TvRecap
+        hub={hub}
+        scores={g.scores}
+        subtitle={`${GAME_INFO[g.id].name} · ${g.settings.rounds} rounds`}
+      />
+    );
+  if (g.phase === "ready")
+    return <Ready g={g} seconds={seconds} paused={paused} />;
+  if (g.phase === "reveal")
+    return <ArcadeReveal hub={hub} g={g} seconds={seconds} paused={paused} />;
+  if (g.phase === "judge")
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-6 text-center">
+        <div className="text-8xl">💬</div>
+        <h1 className="game-title">A quick answer check</h1>
+        <p className="max-w-3xl text-2xl text-muted">
+          The host is checking which answers fit “{g.category}”, beginning with{" "}
+          {g.letter}. The reveal is next.
+        </p>
+      </div>
+    );
+  const study = g.phase === "study";
+  return (
+    <div className="arcade-tv-play grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_300px] gap-10">
+      <section className="flex min-h-0 flex-col gap-5">
+        <p className="game-kicker">
+          {study ? "Study the same board" : "Play on your phone"}
+        </p>
+        <h1 className="game-title">
+          {study ? "Remember every position." : g.prompt}
+        </h1>
+        {(g.id === "wordrush" || study) && (
+          <Board
+            letters={g.board}
+            size={
+              g.id === "wordrush"
+                ? 5
+                : g.board.length === 6
+                  ? 3
+                  : Math.ceil(Math.sqrt(g.board.length))
+            }
+            className="tv-letter-board"
+            disabled
+          />
+        )}
+        {g.id === "categorysprint" && (
+          <div className="font-display text-[16vh] font-extrabold text-accent">
+            {g.letter}
+          </div>
+        )}
+        {g.id === "oneletter" && (
+          <p className="text-3xl text-muted">
+            Change one letter at a time. Every step must be a real word.
+          </p>
+        )}
+        {g.id !== "wordrush" && !study && (
+          <p className="max-w-3xl text-2xl leading-relaxed text-muted">
+            {GAME_INFO[g.id].howTo.join(" · ")}
+          </p>
+        )}
+      </section>
+      <aside className="flex flex-col items-center gap-5">
+        <Clock seconds={seconds} paused={paused} total={g.meta.timerTotal} />
+        <p className="text-xl font-bold">
+          {study ? "Look carefully" : `${g.done} / ${g.total} locked in`}
+        </p>
+        <p className="text-center text-lg text-muted">
+          {g.id === "riskit"
+            ? "Bank before time runs out."
+            : g.id === "patternpanic"
+              ? "Everyone has the same pattern."
+              : "Same challenge. Your own strategy."}
+        </p>
+      </aside>
+    </div>
+  );
+}
+function ArcadeReveal({
+  hub,
+  g,
+  seconds,
+  paused,
+}: {
+  hub: HubView;
+  g: ArcadeView;
+  seconds: number;
+  paused: boolean;
+}) {
+  const [index, setIndex] = useState(0);
+  useEffect(() => {
+    const t = setInterval(
+      () => setIndex((i) => (i + 1) % Math.max(1, g.results.length)),
+      4000,
+    );
+    return () => clearInterval(t);
+  }, [g.results.length]);
+  const result = g.results[index % Math.max(1, g.results.length)],
+    person = hub.players.find((p) => p.id === result?.id);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-5">
+      <div className="flex justify-between gap-6">
+        <div>
+          <p className="game-kicker">Round {g.round} · The results</p>
+          <h1 className="game-title">
+            {g.id === "codebreak"
+              ? `The code was ${g.code.join(" · ")}`
+              : g.id === "categorysprint"
+                ? `${g.category} · ${g.letter}`
+                : g.id === "oneletter"
+                  ? g.prompt
+                  : "Good round, great company."}
+          </h1>
+        </div>
+        {g.meta.timerTotal !== null && (
+          <p className="shrink-0 self-end text-xl font-bold">
+            {paused ? "Paused" : `Next countdown in ${seconds}s`}
+          </p>
+        )}
+      </div>
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_320px] gap-8">
+        <section
+          key={result?.id}
+          className="anim-pop flex min-h-0 flex-col gap-4 overflow-auto"
+        >
+          <div className="flex items-center gap-3">
+            {person && <Avatar player={person} size={48} />}
+            <p className="text-2xl font-bold">
+              {person?.name}{" "}
+              <span className="text-good">+{result?.points ?? 0}</span>
+            </p>
+            <p className="ml-auto text-sm text-muted">
+              {index + 1}/{g.results.length} · rotates automatically
+            </p>
+          </div>
+          <p className="text-xl text-muted">{result?.detail}</p>
+          {result && g.id === "tiletangle" && (
+            <Board
+              letters={Array.from({ length: 81 }, (_, cell) => {
+                const n = result.layout.indexOf(cell);
+                return n >= 0 ? g.letters[n] : "";
+              })}
+              size={9}
+              className="tv-tile-board"
+              disabled
+            />
+          )}
+          {g.id === "memorydash" && (
+            <Board
+              letters={g.board}
+              size={
+                g.board.length === 6 ? 3 : Math.ceil(Math.sqrt(g.board.length))
+              }
+              className="tv-letter-board"
+              disabled
+            />
+          )}
+          {g.id === "quicksort" && (
+            <ol className="flex flex-col gap-2">
+              {g.sortAnswer.map((id, i) => {
+                const item = g.items.find((x) => x.id === id)!;
+                return (
+                  <li
+                    key={id}
+                    className="flex items-center gap-4 border-b border-line py-2 text-xl"
+                  >
+                    <span className="text-muted">{i + 1}</span>
+                    <span className="flex-1">{item.label}</span>
+                    <strong>{item.value?.toLocaleString()}</strong>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+          {g.id === "oneletter" && (
+            <>
+              <p className="text-3xl font-bold break-words">
+                {result?.chain.join(" → ").toUpperCase()}
+              </p>
+              <p className="text-lg text-muted">
+                Shortest route: {g.ladder.join(" → ").toUpperCase()}
+              </p>
+            </>
+          )}
+          {result?.words.length ? (
+            <div className="flex flex-wrap content-start gap-3">
+              {result.words.map((w) => (
+                <span key={w} className="chip text-xl">
+                  {w}
+                </span>
+              ))}
+            </div>
+          ) : null}
+          {g.id === "wordrush" && (
+            <p className="text-lg text-muted">
+              Some longer words on this board:{" "}
+              {g.solutions
+                .slice(0, 8)
+                .map((x) => x.word)
+                .join(", ")}
+            </p>
+          )}
+          {g.id === "riskit" && (
+            <div className="space-y-3">
+              {g.riskAnswers.map((q) => (
+                <p key={q.prompt} className="text-lg">
+                  <span className="text-muted">{q.prompt}</span>
+                  <br />
+                  <strong>{q.answer}</strong>
+                </p>
+              ))}
+            </div>
+          )}
+        </section>
+        <aside className="min-h-0 overflow-y-auto border-l border-line pl-6">
+          <p className="game-kicker mb-4">Tonight&apos;s scores</p>
+          {[...hub.players]
+            .sort((a, b) => (g.scores[b.id] ?? 0) - (g.scores[a.id] ?? 0))
+            .map((p) => (
+              <div key={p.id} className="mb-4 flex items-center gap-3">
+                <Avatar player={p} size={36} />
+                <span className="min-w-0 flex-1 truncate font-bold">
+                  {p.name}
+                </span>
+                <strong className="text-xl">{g.scores[p.id] ?? 0}</strong>
+              </div>
+            ))}
+        </aside>
+      </div>
+      <RoundPoints hub={hub} gains={g.gains} />
+    </div>
+  );
+}
+export function ArcadePhone({
+  hub,
+  game: g,
+  sendGame,
+  seconds,
+}: {
+  hub: HubView;
+  game: ArcadeView;
+  sendGame: SendFn;
+  seconds: number | null;
+}) {
+  const send: SendFn = (a) =>
+    sendGame({ ...(a as object), phaseId: g.phaseId });
+  const me = g.me,
+    isHost = hub.me?.isHost;
+  if (g.phase === "recap") return <PhoneRecap hub={hub} scores={g.scores} />;
+  const draft = `cp.arcade.${hub.code}.${hub.gameNumber}.${g.phaseId}.${hub.me?.id}`;
+  const controls = (
+    <HostBar
+      primary={
+        g.phase === "ready" || g.phase === "study"
+          ? null
+          : {
+              label:
+                g.phase === "reveal"
+                  ? g.round >= g.settings.rounds
+                    ? "See final scores"
+                    : "Next round →"
+                  : g.phase === "judge"
+                    ? "Reveal accepted answers →"
+                    : "Close the round →",
+              onClick: () => send({ type: "advance" }),
+            }
+      }
+      timed={g.meta.timerTotal !== null}
+      paused={g.meta.pausedMs !== null}
+      send={send}
+    />
+  );
+  let body;
+  if (g.phase === "ready")
+    body = (
+      <Ready g={g} seconds={seconds} paused={g.meta.pausedMs !== null} phone />
+    );
+  else if (g.phase === "reveal") {
+    const result = g.results.find((r) => r.id === hub.me?.id);
+    body = (
+      <>
+        <Status
+          emoji="✨"
+          title={`+${result?.points ?? 0} points`}
+          body={result?.detail ?? "The reveal is on the TV."}
+        />
+        {!!result?.words.length && (
+          <p className="break-words text-center text-muted">
+            {result.words.join(" · ")}
+          </p>
+        )}
+        {g.id === "oneletter" && (
+          <p className="text-center text-muted">
+            Shortest route: {g.ladder.join(" → ")}
+          </p>
+        )}
+      </>
+    );
+  } else if (g.phase === "judge")
+    body = isHost ? (
+      <CategoryReview g={g} send={send} />
+    ) : (
+      <Status
+        emoji="💬"
+        title="The host is checking answers"
+        body="Hang tight. Your points are coming next."
+      />
+    );
+  else if (!me?.canPlay)
+    body = (
+      <Status
+        emoji="👋"
+        title="You're in for the next round"
+        body="Watch the TV for now."
+      />
+    );
+  else if (g.phase === "study")
+    body = (
+      <>
+        <h2 className="text-2xl font-bold">Remember these positions</h2>
+        <Board
+          letters={g.board}
+          size={g.board.length === 6 ? 3 : Math.ceil(Math.sqrt(g.board.length))}
+          disabled
+        />
+        <p className="text-center text-muted">
+          The symbols disappear when study time ends.
+        </p>
+      </>
+    );
+  else if (me.done)
+    body = (
+      <Status
+        emoji={me.solved ? "🏅" : "🔒"}
+        title={me.solved ? "Challenge solved!" : "Your round is locked"}
+        body="Watch the TV while everyone else finishes."
+      />
+    );
+  else if (g.id === "wordrush")
+    body = <WordRush key={draft} g={g} send={send} />;
+  else if (g.id === "tiletangle")
+    body = <TileTangle key={draft} g={g} send={send} draftKey={draft} />;
+  else if (g.id === "categorysprint")
+    body = (
+      <>
+        <AnswerBox
+          key={me.words.length}
+          submitted={null}
+          draftKey={`${draft}.answer`}
+          label={`An answer beginning with ${g.letter}`}
+          placeholder={`${g.category}…`}
+          maxLength={40}
+          onSubmit={(text) => send({ type: "category", text })}
+        />
+        <p className="font-bold">{me.words.length} answers saved</p>
+        <div className="flex flex-wrap gap-2">
+          {me.words.map((w) => (
+            <span key={w} className="chip">
+              {w}
+            </span>
+          ))}
+        </div>
+        <button className="btn" onClick={() => send({ type: "finish" })}>
+          I&apos;m finished
+        </button>
+        <p className="text-sm text-muted">
+          The host checks answers before scoring. Accepted answers count once;
+          unique answers score double.
+        </p>
+      </>
+    );
+  else if (g.id === "memorydash")
+    body = <MemoryDash key={draft} g={g} send={send} draftKey={draft} />;
+  else if (g.id === "codebreak")
+    body = <Codebreak key={draft} g={g} send={send} />;
+  else if (g.id === "quicksort")
+    body = <QuickSort key={draft} g={g} send={send} draftKey={draft} />;
+  else if (g.id === "patternpanic")
+    body = (
+      <PatternPanic
+        key={`${draft}.${me.level}.${me.lives}`}
+        g={g}
+        send={send}
+      />
+    );
+  else if (g.id === "oneletter")
+    body = (
+      <>
+        <div className="flex items-center justify-between text-xl font-bold">
+          <span>{g.start.toUpperCase()}</span>
+          <span className="text-muted">→</span>
+          <span className="text-accent">{g.goal.toUpperCase()}</span>
+        </div>
+        <p className="break-words font-display text-2xl font-bold">
+          {me.chain.join(" → ").toUpperCase()}
+        </p>
+        <AnswerBox
+          key={me.chain.length}
+          submitted={null}
+          draftKey={`${draft}.word`}
+          label="Your next word"
+          placeholder={`Change one letter in ${me.chain[me.chain.length - 1]}`}
+          maxLength={g.start.length}
+          onSubmit={(word) => send({ type: "ladder", word })}
+        />
+        <button
+          className="btn btn-ghost"
+          disabled={me.chain.length < 2}
+          onClick={() => send({ type: "undo" })}
+        >
+          ↶ Undo last word
+        </button>
+        <p className="text-sm text-muted">
+          Change one letter at a time. Dictionary words only. A shorter finished
+          chain scores more.
+        </p>
+      </>
+    );
+  else if (g.id === "taptarget")
+    body = <TapTarget key={draft} g={g} send={send} />;
+  else body = <RiskIt key={draft} g={g} send={send} />;
+  return (
+    <>
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-sm font-semibold uppercase tracking-wide text-muted">
+          {GAME_INFO[g.id].name} · Round {g.round}
+        </span>
+        <SecondsLeft seconds={seconds} paused={g.meta.pausedMs !== null} />
+      </div>
+      {g.phase !== "ready" && g.phase !== "reveal" && g.phase !== "study" && (
+        <h1 className="text-2xl font-bold break-words">{g.prompt}</h1>
+      )}
+      {g.meta.pausedMs !== null && g.phase === "play" && (
+        <p className="chip text-center">Paused by the host</p>
+      )}
+      <fieldset
+        disabled={g.meta.pausedMs !== null && g.phase === "play"}
+        className="contents"
+      >
+        {body}
+      </fieldset>
+      {isHost && controls}
+    </>
+  );
+}
+function WordRush({ g, send }: { g: ArcadeView; send: SendFn }) {
+  const [path, setPath] = useState<number[]>([]),
+    [busy, setBusy] = useState(false),
+    [feedback, setFeedback] = useState("");
+  const pathRef = useRef<number[]>([]),
+    drag = useRef(false),
+    moved = useRef(false),
+    last = useRef<number | null>(null);
+  const update = (next: number[]) => {
+    pathRef.current = next;
+    setPath(next);
+  };
+  const add = (n: number) => {
+    const p = pathRef.current;
+    if (p.length && n === p[p.length - 2]) {
+      update(p.slice(0, -1));
+      return;
+    }
+    if (p.includes(n) || p.length >= 15) return;
+    const previous = p[p.length - 1];
+    if (
+      previous !== undefined &&
+      (Math.abs((n % 5) - (previous % 5)) > 1 ||
+        Math.abs(Math.floor(n / 5) - Math.floor(previous / 5)) > 1)
+    )
+      return;
+    update([...p, n]);
+  };
+  const submit = async () => {
+    if (busy || pathRef.current.length < 3) return;
+    setBusy(true);
+    const word = pathRef.current.map((i) => g.board[i]).join("");
+    const ok = await send({ type: "word", path: pathRef.current });
+    if (ok) {
+      setFeedback(
+        g.me?.words.includes(word.toLowerCase())
+          ? "Already found"
+          : "Word saved!",
+      );
+      update([]);
+    }
+    setBusy(false);
+  };
+  const cell = (x: number, y: number) => {
+    const e = document.elementFromPoint(x, y)?.closest("[data-word-cell]");
+    return e ? Number(e.getAttribute("data-word-cell")) : null;
+  };
+  return (
+    <>
+      <div className="flex min-h-12 items-center justify-between">
+        <strong className="font-display text-2xl">
+          {path.map((i) => g.board[i]).join("") || "Trace a word"}
+        </strong>
+        <span className="text-muted">{g.me?.words.length} found</span>
+      </div>
+      <div
+        className="letter-board touch-none"
+        style={{
+          gridTemplateColumns: "repeat(5,minmax(0,1fr))",
+          touchAction: "none",
+        }}
+        onPointerDown={(e) => {
+          if (busy) return;
+          const n = cell(e.clientX, e.clientY);
+          if (n === null) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          drag.current = true;
+          moved.current = false;
+          last.current = n;
+        }}
+        onPointerMove={(e) => {
+          if (!drag.current || busy) return;
+          const n = cell(e.clientX, e.clientY);
+          if (n !== null && n !== last.current) {
+            if (!moved.current) {
+              update([]);
+              if (last.current !== null) add(last.current);
+            }
+            moved.current = true;
+            add(n);
+            last.current = n;
+          }
+        }}
+        onPointerUp={(e) => {
+          if (!drag.current) return;
+          drag.current = false;
+          if (moved.current) void submit();
+          else {
+            const n = cell(e.clientX, e.clientY);
+            if (n !== null) add(n);
+          }
+        }}
+        onPointerCancel={() => {
+          drag.current = false;
+        }}
+      >
+        {g.board.map((c, i) => (
+          <button
+            key={i}
+            data-word-cell={i}
+            className={`letter-cell ${path.includes(i) ? "selected" : ""}`}
+            disabled={busy}
+            aria-label={`Letter ${c}, row ${Math.floor(i / 5) + 1}, column ${(i % 5) + 1}`}
+            aria-pressed={path.includes(i)}
+            onClick={(e) => {
+              if (e.detail === 0) add(i);
+            }}
+          >
+            {c}
+            {path.includes(i) && <small>{path.indexOf(i) + 1}</small>}
+          </button>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          className="btn btn-ghost"
+          disabled={busy || !path.length}
+          onClick={() => update([])}
+        >
+          Clear path
+        </button>
+        <button
+          className="btn btn-primary"
+          disabled={busy || path.length < 3}
+          onClick={() => void submit()}
+        >
+          {busy ? "Saving…" : "Submit word"}
+        </button>
+      </div>
+      <p role="status" className="text-center font-bold text-good">
+        {feedback}
+      </p>
+      <p className="text-sm text-muted">
+        Drag through touching letters, or tap them and submit. Diagonals count;
+        don&apos;t reuse a tile. 3–4 letters: 1 point · 5: 2 · 6: 3 · 7: 5 · 8+:
+        8.
+        {g.settings.uniqueWords
+          ? " Only words nobody else found will score."
+          : ""}
+      </p>
+      <div className="flex max-h-32 flex-wrap gap-2 overflow-auto">
+        {g.me?.words.map((w) => (
+          <span key={w} className="chip">
+            {w}
+          </span>
+        ))}
+      </div>
+      <button className="btn" onClick={() => send({ type: "finish" })}>
+        I&apos;m finished
+      </button>
+    </>
+  );
+}
+function TileTangle({
+  g,
+  send,
+  draftKey,
+}: {
+  g: ArcadeView;
+  send: SendFn;
+  draftKey: string;
+}) {
+  const [saved, save] = useLocalDraft<number[]>(
+      draftKey,
+      g.me!.layout,
+      (v) =>
+        Array.isArray(v) &&
+        v.every(Number.isInteger) &&
+        v.every((x) => x >= -1 && x < 81) &&
+        new Set(v.filter((x) => x >= 0)).size ===
+          v.filter((x) => x >= 0).length,
+    ),
+    [selected, setSelected] = useState<number | null>(null),
+    [zoom, setZoom] = useState(false),
+    [history, setHistory] = useState<number[][]>([]);
+  const revision = useRef(Math.max(g.me!.revision, 0)),
+    dragging = useRef<number | null>(null),
+    origin = useRef<{ x: number; y: number } | null>(null),
+    moved = useRef(false),
+    scroll = useRef<HTMLDivElement>(null);
+  const layout = useAutosave(
+    saved,
+    (positions, final) =>
+      send({ type: "layout", positions, revision: ++revision.current, final }),
+    g.meta.pausedMs === null,
+  );
+  const change = (next: number[]) => {
+    setHistory((h) => [...h.slice(-19), layout.value]);
+    layout.update(next);
+    save(next);
+  };
+  const place = (tile: number, cell: number) => {
+    const next = [...layout.value],
+      other = next.indexOf(cell),
+      old = next[tile];
+    if (other >= 0 && other !== tile) next[other] = old;
+    next[tile] = cell;
+    change(next);
+    setSelected(null);
+  };
+  const press = (e: React.PointerEvent, tile: number) => {
+    dragging.current = tile;
+    origin.current = { x: e.clientX, y: e.clientY };
+    moved.current = false;
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const move = (e: React.PointerEvent) => {
+    if (dragging.current === null || !origin.current) return;
+    if (
+      Math.hypot(e.clientX - origin.current.x, e.clientY - origin.current.y) > 7
+    )
+      moved.current = true;
+    if (moved.current && scroll.current) {
+      const r = scroll.current.getBoundingClientRect();
+      if (e.clientX < r.left + 32) scroll.current.scrollLeft -= 12;
+      if (e.clientX > r.right - 32) scroll.current.scrollLeft += 12;
+      if (e.clientY < r.top + 32) scroll.current.scrollTop -= 12;
+      if (e.clientY > r.bottom - 32) scroll.current.scrollTop += 12;
+    }
+  };
+  const release = (e: React.PointerEvent) => {
+    const tile = dragging.current;
+    dragging.current = null;
+    origin.current = null;
+    if (tile === null) return;
+    if (moved.current) {
+      const el = document
+        .elementFromPoint(e.clientX, e.clientY)
+        ?.closest("[data-tile-cell]");
+      if (el) place(tile, Number(el.getAttribute("data-tile-cell")));
+      else if (
+        document
+          .elementFromPoint(e.clientX, e.clientY)
+          ?.closest("[data-tile-tray]")
+      ) {
+        const next = [...layout.value];
+        next[tile] = -1;
+        change(next);
+      }
+    }
+  };
+  const check = g.me!.tileCheck;
+  return (
+    <>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm text-muted">
+          {selected === null
+            ? "Choose a tile, then a cell"
+            : `Place ${g.letters[selected]} in a cell`}
+        </p>
+        <button className="chip" onClick={() => setZoom((z) => !z)}>
+          {zoom ? "Fit board" : "Zoom in"}
+        </button>
+      </div>
+      <div ref={scroll} className="tile-workspace">
+        <div
+          className={`tile-grid ${zoom ? "zoomed" : ""}`}
+          role="group"
+          aria-label="Nine by nine crossword workspace"
+        >
+          {Array.from({ length: 81 }, (_, cell) => {
+            const tile = layout.value.indexOf(cell);
+            return (
+              <button
+                key={cell}
+                data-tile-cell={cell}
+                className={`tile-cell ${tile >= 0 ? "filled" : ""} ${selected === tile && tile >= 0 ? "selected" : ""}`}
+                aria-label={`Row ${Math.floor(cell / 9) + 1}, column ${(cell % 9) + 1}${tile >= 0 ? ": " + g.letters[tile] : ": empty"}`}
+                onPointerDown={(e) => {
+                  if (tile >= 0 && selected === null) press(e, tile);
+                }}
+                onPointerMove={move}
+                onPointerUp={(e) => {
+                  if (dragging.current !== null) release(e);
+                }}
+                onPointerCancel={() => {
+                  dragging.current = null;
+                }}
+                onClick={() => {
+                  if (moved.current) {
+                    moved.current = false;
+                    return;
+                  }
+                  if (selected !== null) place(selected, cell);
+                  else if (tile >= 0) setSelected(tile);
+                }}
+              >
+                {tile >= 0 ? g.letters[tile] : ""}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div
+        data-tile-tray
+        className="tile-tray"
+        aria-label="Your remaining tiles"
+      >
+        {g.letters.map((c, i) =>
+          layout.value[i] === -1 ? (
+            <button
+              key={i}
+              className={`tray-tile ${selected === i ? "selected" : ""}`}
+              aria-label={`Choose ${c}, tile ${i + 1}`}
+              onPointerDown={(e) => press(e, i)}
+              onPointerMove={move}
+              onPointerUp={release}
+              onPointerCancel={() => {
+                dragging.current = null;
+              }}
+              onClick={() => {
+                if (moved.current) {
+                  moved.current = false;
+                  return;
+                }
+                setSelected((tile) => (tile === i ? null : i));
+              }}
+            >
+              {c}
+            </button>
+          ) : null,
+        )}
+      </div>
+      <p className="text-sm text-muted">
+        Drag tiles, or tap a tile and then a cell. You can swap occupied cells.
+        Zoom and scroll for larger touch targets.
+      </p>
+      <div className="grid grid-cols-3 gap-2">
+        <button
+          className="btn btn-ghost"
+          disabled={!history.length}
+          onClick={() => {
+            const prev = history[history.length - 1];
+            setHistory((h) => h.slice(0, -1));
+            layout.update(prev);
+            save(prev);
+          }}
+        >
+          ↶ Undo
+        </button>
+        <button
+          className="btn btn-ghost"
+          onClick={() => change(g.letters.map(() => -1))}
+        >
+          Clear
+        </button>
+        <button
+          className="btn btn-ghost"
+          disabled={selected === null}
+          onClick={() => {
+            if (selected !== null) {
+              const next = [...layout.value];
+              next[selected] = -1;
+              change(next);
+              setSelected(null);
+            }
+          }}
+        >
+          To tray
+        </button>
+      </div>
+      <p role="status" className="text-sm font-bold">
+        {layout.saving
+          ? "Saving layout…"
+          : check?.connected
+            ? check.invalid.length
+              ? `Repair: ${check.invalid.join(", ")}`
+              : `Saved crossword: ${check.points} points`
+            : "Make one connected crossword to score."}
+      </p>
+      {!!check?.words.length && (
+        <p className="text-sm text-muted">{check.words.join(" · ")}</p>
+      )}
+      <button
+        className="btn btn-primary"
+        disabled={layout.saving}
+        onClick={() => void layout.flush(true)}
+      >
+        Lock my crossword
+      </button>
+    </>
+  );
+}
+function MemoryDash({
+  g,
+  send,
+  draftKey,
+}: {
+  g: ArcadeView;
+  send: SendFn;
+  draftKey: string;
+}) {
+  const [saved, save] = useLocalDraft<(string | null)[]>(
+      draftKey,
+      g.me!.memory,
+      (v) =>
+        Array.isArray(v) &&
+        v.every((x) => x === null || g.palette.includes(x)) &&
+        new Set(v.filter((x) => x !== null)).size ===
+          v.filter((x) => x !== null).length,
+    ),
+    [selected, setSelected] = useState<string | null>(null);
+  const draft = useAutosave(
+    saved,
+    (values, final) => send({ type: "memory", values, final }),
+    g.meta.pausedMs === null,
+  );
+  const place = (cell: number) => {
+    const next = [...draft.value];
+    if (selected) {
+      const previous = next.indexOf(selected);
+      if (previous >= 0) next[previous] = next[cell];
+      next[cell] = selected;
+      setSelected(null);
+    } else if (next[cell]) {
+      setSelected(next[cell]);
+      next[cell] = null;
+    }
+    draft.update(next);
+    save(next);
+  };
+  return (
+    <>
+      <p className="text-muted">
+        Tap a symbol, then its remembered position. Tap a placed symbol to move
+        it.
+      </p>
+      <div
+        className="letter-board"
+        style={{
+          gridTemplateColumns: `repeat(${draft.value.length === 6 ? 3 : Math.ceil(Math.sqrt(draft.value.length))},minmax(0,1fr))`,
+        }}
+      >
+        {draft.value.map((c, i) => (
+          <button
+            key={i}
+            className="letter-cell memory-cell"
+            onClick={() => place(i)}
+            aria-label={`Position ${i + 1}: ${c ?? "empty"}`}
+          >
+            {c ?? <span className="text-muted">{i + 1}</span>}
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-wrap justify-center gap-2">
+        {g.palette.map((c) => (
+          <button
+            key={c}
+            className={`symbol-pick ${selected === c ? "selected" : ""}`}
+            onClick={() => setSelected(c)}
+            disabled={draft.value.includes(c)}
+            aria-label={`Choose ${c}`}
+          >
+            {c}
+          </button>
+        ))}
+      </div>
+      <p className="text-center text-sm text-muted">
+        {draft.saving ? "Saving…" : "Your placement is saved as you go."}
+      </p>
+      <button
+        className="btn btn-primary"
+        disabled={draft.saving}
+        onClick={() => void draft.flush(true)}
+      >
+        Lock my remembered board
+      </button>
+    </>
+  );
+}
+function Codebreak({ g, send }: { g: ArcadeView; send: SendFn }) {
+  const [digits, setDigits] = useState<number[]>(Array(g.codeLength).fill(1)),
+    [busy, setBusy] = useState(false);
+  return (
+    <>
+      <p className="text-muted">
+        Digits 1–6. Repeated digits are allowed. ● means right digit, right
+        place; ◇ means right digit, wrong place.
+      </p>
+      <div className="flex justify-center gap-2">
+        {digits.map((n, i) => (
+          <button
+            key={i}
+            className="code-digit"
+            aria-label={`Code position ${i + 1}: ${n}. Tap to change.`}
+            onClick={() =>
+              setDigits((v) => v.map((x, j) => (j === i ? (x % 6) + 1 : x)))
+            }
+          >
+            {n}
+          </button>
+        ))}
+      </div>
+      <p className="text-center text-sm text-muted">
+        Tap each digit to change it. Attempt {(g.me?.guesses.length ?? 0) + 1}{" "}
+        of 10.
+      </p>
+      <button
+        className="btn btn-primary"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          await send({ type: "guess", digits, attempt: g.me!.guesses.length });
+          setBusy(false);
+        }}
+      >
+        {busy ? "Checking…" : "Try this code"}
+      </button>
+      <ol className="space-y-3">
+        {g.me?.guesses.map((guess, i) => (
+          <li
+            key={i}
+            className="flex items-center justify-between gap-3 border-b border-line pb-3"
+          >
+            <strong className="font-display text-xl tracking-[.3em]">
+              {guess.digits.join(" ")}
+            </strong>
+            <span className="text-right text-sm">
+              <span className="text-good">● {guess.exact} exact</span>
+              <br />
+              <span className="text-accent">◇ {guess.misplaced} misplaced</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </>
+  );
+}
+function QuickSort({
+  g,
+  send,
+  draftKey,
+}: {
+  g: ArcadeView;
+  send: SendFn;
+  draftKey: string;
+}) {
+  const [saved, save] = useLocalDraft<string[]>(
+      draftKey,
+      g.me!.order,
+      (v) =>
+        Array.isArray(v) &&
+        new Set(v).size === v.length &&
+        v.every((x) => g.items.some((item) => item.id === x)),
+    ),
+    drag = useRef<string | null>(null),
+    moved = useRef(false),
+    startY = useRef(0);
+  const draft = useAutosave(
+    saved,
+    (order, final) => send({ type: "order", order, final }),
+    g.meta.pausedMs === null,
+  );
+  const move = (from: number, to: number) => {
+    if (to < 0 || to >= draft.value.length || from === to) return;
+    const next = [...draft.value],
+      item = next.splice(from, 1)[0];
+    next.splice(to, 0, item);
+    draft.update(next);
+    save(next);
+  };
+  return (
+    <>
+      <p className="text-muted">
+        Drag by the handle, or use the arrows. The first item belongs at the
+        top.
+      </p>
+      <ol className="sort-list">
+        {draft.value.map((id, i) => (
+          <li key={id} data-sort-row={id} className="sort-row">
+            <button
+              className="sort-handle"
+              aria-label={`Drag ${g.items.find((x) => x.id === id)?.label}`}
+              onPointerDown={(e) => {
+                drag.current = id;
+                startY.current = e.clientY;
+                moved.current = false;
+                e.currentTarget.setPointerCapture(e.pointerId);
+              }}
+              onPointerMove={(e) => {
+                if (drag.current && Math.abs(e.clientY - startY.current) > 8)
+                  moved.current = true;
+              }}
+              onPointerUp={(e) => {
+                const from = drag.current;
+                drag.current = null;
+                if (!from || !moved.current) return;
+                const target = document
+                  .elementFromPoint(e.clientX, e.clientY)
+                  ?.closest("[data-sort-row]")
+                  ?.getAttribute("data-sort-row");
+                if (target)
+                  move(draft.value.indexOf(from), draft.value.indexOf(target));
+              }}
+              onPointerCancel={() => {
+                drag.current = null;
+              }}
+            >
+              ⠿
+            </button>
+            <span className="text-muted">{i + 1}</span>
+            <strong className="min-w-0 flex-1 break-words">
+              {g.items.find((x) => x.id === id)?.label}
+            </strong>
+            <div className="flex flex-col">
+              <button
+                aria-label={`Move ${g.items.find((x) => x.id === id)?.label} up`}
+                disabled={i === 0}
+                onClick={() => move(i, i - 1)}
+              >
+                ↑
+              </button>
+              <button
+                aria-label={`Move ${g.items.find((x) => x.id === id)?.label} down`}
+                disabled={i === draft.value.length - 1}
+                onClick={() => move(i, i + 1)}
+              >
+                ↓
+              </button>
+            </div>
+          </li>
+        ))}
+      </ol>
+      <p className="text-center text-sm text-muted">
+        {draft.saving ? "Saving your order…" : "Your order is saved as you go."}
+      </p>
+      <button
+        className="btn btn-primary"
+        disabled={draft.saving}
+        onClick={() => void draft.flush(true)}
+      >
+        Lock this order
+      </button>
+    </>
+  );
+}
+function PatternPanic({ g, send }: { g: ArcadeView; send: SendFn }) {
+  const now = useRoundNow(g),
+    [input, setInput] = useState<number[]>([]),
+    [busy, setBusy] = useState(false),
+    p = g.me!,
+    watching = p.watchAt !== null && now < (p.watchEndsAt ?? 0),
+    active = watching ? Math.floor((now - p.watchAt! - 800) / 650) : -1;
+  const choose = async (n: number) => {
+    if (busy || watching || p.watchAt === null) return;
+    const next = [...input, n];
+    setInput(next);
+    if (next.length === p.level) {
+      setBusy(true);
+      await send({ type: "pattern", values: next, level: p.level });
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <div className="flex justify-between font-bold">
+        <span>
+          Sequence {p.level} · Best {p.best}
+        </span>
+        <span>
+          {"♥".repeat(p.lives)}
+          {"♡".repeat(2 - p.lives)}
+        </span>
+      </div>
+      <p className="text-center text-lg font-bold">
+        {p.watchAt === null
+          ? "Ready to watch?"
+          : watching
+            ? "Watch the numbered lights"
+            : busy
+              ? "Checking…"
+              : `Repeat ${p.level} lights · ${input.length} entered`}
+      </p>
+      <div className="pattern-grid">
+        {COLORS.map((color, i) => (
+          <button
+            key={i}
+            className={`pattern-pad ${watching && p.sequence[active] === i ? "lit" : ""}`}
+            style={{ "--pad-color": color } as React.CSSProperties}
+            aria-label={`Light ${i + 1}, ${COLOR_NAMES[i]}`}
+            disabled={busy || watching || p.watchAt === null}
+            onClick={() => void choose(i)}
+          >
+            <strong>{i + 1}</strong>
+            <span>{COLOR_NAMES[i]}</span>
+          </button>
+        ))}
+      </div>
+      {p.watchAt === null ? (
+        <button
+          className="btn btn-primary"
+          disabled={busy}
+          onClick={() => send({ type: "watch", level: p.level })}
+        >
+          Show this sequence
+        </button>
+      ) : (
+        !watching && (
+          <button
+            className="btn btn-ghost"
+            disabled={busy || !input.length}
+            onClick={() => setInput([])}
+          >
+            Clear my input
+          </button>
+        )
+      )}
+      <p className="text-sm text-muted">
+        The pattern grows by one light each time. Two mistakes end your round.
+        Numbers make the pattern playable without relying on color.
+      </p>
+    </>
+  );
+}
+function TapTarget({ g, send }: { g: ArcadeView; send: SendFn }) {
+  const now = useRoundNow(g),
+    index = Math.max(0, Math.floor((now - g.startedAt) / g.tapWindow)),
+    frame = g.tapDeck[index],
+    attempt = g.me?.tapAttempts[String(index)],
+    [busy, setBusy] = useState(false);
+  if (!frame)
+    return (
+      <Status
+        emoji="⏱️"
+        title="That's the last target"
+        body="The reveal is coming."
+      />
+    );
+  return (
+    <>
+      <p className="text-center font-bold uppercase tracking-wide text-muted">
+        Find the {label(frame.target)}
+      </p>
+      <div
+        className="target-heading"
+        style={{ color: COLORS[Math.floor(frame.target / 4)] }}
+      >
+        {SHAPES[frame.target % 4]}
+      </div>
+      <div className="target-grid">
+        {frame.cells.map((n, i) => (
+          <button
+            key={i}
+            className="target-cell"
+            style={{ color: COLORS[Math.floor(n / 4)] }}
+            aria-label={label(n)}
+            disabled={busy || attempt !== undefined || g.meta.pausedMs !== null}
+            onClick={async () => {
+              setBusy(true);
+              await send({ type: "tap", cell: i, index });
+              setBusy(false);
+            }}
+          >
+            {SHAPES[n % 4]}
+          </button>
+        ))}
+      </div>
+      <p aria-live="polite" className="text-center font-bold">
+        {attempt === true
+          ? "✓ Correct"
+          : attempt === false
+            ? "Miss! Wait for the next target."
+            : busy
+              ? "Checking…"
+              : "One tap. Make it count."}
+      </p>
+      <p className="text-center text-sm text-muted">
+        {g.me?.tapPoints} points · correct +100 with a small speed bonus · miss
+        −25
+      </p>
+    </>
+  );
+}
+function RiskIt({ g, send }: { g: ArcadeView; send: SendFn }) {
+  const p = g.me!,
+    [busy, setBusy] = useState(false);
+  const act = async (a: object) => {
+    setBusy(true);
+    await send({ ...a, question: p.riskIndex });
+    setBusy(false);
+  };
+  return (
+    <>
+      <div className="flex justify-between border-b border-line pb-4">
+        <span className="text-muted">Your unbanked pot</span>
+        <strong className="text-3xl text-accent">{p.pot}</strong>
+      </div>
+      {p.riskDecision ? (
+        <>
+          <Status
+            emoji="✓"
+            title="Correct!"
+            body={`Bank ${p.pot}, or risk it for ${p.pot * 2}. A wrong answer loses this round's pot.`}
+          />
+          <button
+            className="btn btn-primary"
+            disabled={busy}
+            onClick={() => void act({ type: "bank" })}
+          >
+            Bank {p.pot} points
+          </button>
+          <button
+            className="btn"
+            disabled={busy}
+            onClick={() => void act({ type: "risk" })}
+          >
+            Risk it for {p.pot * 2}
+          </button>
+        </>
+      ) : (
+        <>
+          <p className="text-sm text-muted">Question {p.riskIndex + 1} of 6</p>
+          <h2 className="text-2xl font-bold">{p.riskQuestion?.prompt}</h2>
+          {p.riskQuestion?.options.map((answer, i) => (
+            <button
+              key={i}
+              className="btn min-h-16 text-left"
+              disabled={busy}
+              onClick={() => void act({ type: "riskVote", choice: i })}
+            >
+              {String.fromCharCode(65 + i)}. {answer}
+            </button>
+          ))}
+        </>
+      )}
+      <p className="text-sm text-muted">
+        Bank before the round timer ends. A wrong answer or unbanked pot at the
+        deadline scores zero for this round.
+      </p>
+    </>
+  );
+}
+function CategoryReview({ g, send }: { g: ArcadeView; send: SendFn }) {
+  return (
+    <>
+      <p className="text-muted">
+        Check that each answer fits {g.category} and begins with {g.letter}. Tap
+        an answer to reject or restore it. Accepted answers score once; unique
+        answers score double.
+      </p>
+      <div className="flex flex-col gap-2">
+        {g.review?.map((answer) => (
+          <button
+            key={answer.key}
+            className={`btn flex items-center justify-between gap-3 ${answer.accepted ? "border-good/50" : "opacity-60"}`}
+            aria-pressed={answer.accepted}
+            onClick={() =>
+              send({
+                type: "judge",
+                key: answer.key,
+                accepted: !answer.accepted,
+              })
+            }
+          >
+            <strong className="min-w-0 break-words text-left">
+              {answer.text}
+            </strong>
+            <span className="shrink-0 text-sm">
+              {answer.accepted ? "✓ Accepted" : "✕ Rejected"} ·{" "}
+              {answer.players.length}
+            </span>
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+export function ArcadeSettings({
+  hub,
+  settings,
+  sendHub,
+}: {
+  hub: HubView;
+  settings: unknown;
+  sendHub: SendFn;
+}) {
+  const s = settings as Settings,
+    id = hub.selectedGame;
+  const patch = (p: Partial<Settings>) =>
+    sendHub({ type: "gameSettings", patch: p });
+  return (
+    <div className="flex flex-col gap-5">
+      <Choice
+        label="Rounds"
+        value={s.rounds}
+        options={[3, 5].map((value) => ({ value, label: String(value) }))}
+        onChange={(rounds) => patch({ rounds })}
+      />
+      <Choice
+        label="Round time"
+        value={s.seconds}
+        options={[30, 45, 60, 90, 120, 180].map((value) => ({
+          value,
+          label: value < 60 ? `${value}s` : `${value / 60} min`,
+        }))}
+        onChange={(seconds) => patch({ seconds })}
+      />
+      {["memorydash", "codebreak", "taptarget"].includes(id) && (
+        <Choice
+          label={id === "taptarget" ? "Target speed" : "Difficulty"}
+          value={s.difficulty}
+          options={[
+            {
+              value: "easy",
+              label: id === "taptarget" ? "Comfortable" : "Easy",
+            },
+            { value: "standard", label: "Standard" },
+            { value: "hard", label: id === "taptarget" ? "Fast" : "Hard" },
+          ]}
+          onChange={(difficulty) =>
+            patch({ difficulty: difficulty as Settings["difficulty"] })
+          }
+        />
+      )}
+      <Choice
+        label="After each reveal"
+        value={s.autoNext}
+        options={[
+          { value: false, label: "Host starts next round" },
+          { value: true, label: "Automatic countdown" },
+        ]}
+        onChange={(autoNext) => patch({ autoNext })}
+      />
+      {id === "wordrush" && (
+        <Choice
+          label="Words that score"
+          value={s.uniqueWords}
+          options={[
+            { value: false, label: "Every word you find" },
+            { value: true, label: "Only unique-to-you words" },
+          ]}
+          onChange={(uniqueWords) => patch({ uniqueWords })}
+        />
+      )}{" "}
+      {id === "riskit" && (
+        <fieldset>
+          <legend className="mb-2 text-sm font-bold uppercase text-muted">
+            Question packs
+          </legend>
+          <div className="flex flex-wrap gap-2">
+            {PACKS.map((p) => (
+              <button
+                key={p.id}
+                className="chip"
+                aria-pressed={s.packs.includes(p.id)}
+                onClick={() =>
+                  patch({
+                    packs: s.packs.includes(p.id)
+                      ? s.packs.filter((x) => x !== p.id)
+                      : [...s.packs, p.id],
+                  })
+                }
+              >
+                {p.icon} {p.name}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      )}
+    </div>
+  );
+}
+export const arcadeSummary = (s: Settings) => [
+  `${s.rounds} rounds`,
+  `${s.seconds}s per round`,
+  s.autoNext ? "Automatic next round" : "Host controls reveals",
+];

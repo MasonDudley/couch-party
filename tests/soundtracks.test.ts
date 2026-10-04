@@ -1,3 +1,4 @@
+import { GAMES } from "@/games/catalog";
 import { describe, it, expect } from "vitest";
 import {
   MUSIC_PROFILES,
@@ -7,9 +8,10 @@ import {
 } from "@/lib/client/soundtracks";
 describe("Original soundtrack library", () => {
   it("covers every current game and menus with three distinct arrangements", () => {
+    for (const g of GAMES) expect(musicScene(g.id)).toBe(g.id);
     const titles = Object.values(MUSIC_PROFILES).flatMap((p) => p.titles);
-    expect(titles).toHaveLength(27);
-    expect(new Set(titles).size).toBe(27);
+    expect(titles).toHaveLength(57);
+    expect(new Set(titles).size).toBe(57);
     for (const [scene, p] of Object.entries(MUSIC_PROFILES)) {
       expect(musicScene(scene)).toBe(scene);
       expect(p.bpm).toBeGreaterThanOrEqual(70);

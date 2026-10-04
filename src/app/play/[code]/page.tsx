@@ -163,6 +163,13 @@ function Lobby({ view, send }: { view: HubView; send: Send }) {
 }
 
 function HostLobby({ view, send }: { view: HubView; send: Send }) {
+  const [filter, setFilter] = useState("All");
+  const groups: Record<string, string[]> = {
+    Party: ["sway", "thinkalike", "twotruths", "bluff", "mafia", "doodle"],
+    Words: ["wordrush", "tiletangle", "categorysprint", "oneletter"],
+    Puzzles: ["memorydash", "codebreak", "quicksort", "patternpanic"],
+    Arcade: ["taptarget", "riskit", "trivia", "closecall"],
+  };
   const selected = view.selectedGame;
   const info = GAME_INFO[selected];
   const screens = SCREENS[selected];
@@ -173,8 +180,11 @@ function HostLobby({ view, send }: { view: HubView; send: Send }) {
         <h1 className="font-display text-3xl font-extrabold">👑 Pick a game</h1>
         <p className="text-muted">You&apos;re the host. Players, TV sound, and the house deck are in ⚙️.</p>
       </div>
+      <div className="flex flex-wrap gap-2" aria-label="Game categories">
+        {["All", ...Object.keys(groups)].map(category => <button key={category} className={`chip ${filter === category ? "border-accent text-accent" : ""}`} aria-pressed={filter === category} onClick={() => setFilter(category)}>{category}{category === "All" ? " · 18" : ""}</button>)}
+      </div>
       <div className="grid grid-cols-2 gap-3" role="radiogroup" aria-label="Games">
-        {GAMES.map((g) => {
+        {GAMES.filter(g => filter === "All" || groups[filter].includes(g.id)).map((g) => {
           const on = g.id === selected;
           return (
             <button
@@ -300,7 +310,7 @@ function TopBar({ view, onMenu }: { view: HubView; onMenu: () => void }) {
               pt{score === 1 ? "" : "s"}
             </>
           )}
-          {me.trophies > 0 && ` · ${"🏆".repeat(Math.min(me.trophies, 3))}`}
+          {me.trophies > 0 && ` · 🏆 ${me.trophies}`}
         </div>
       </div>
       {view.game?.view.meta.badge && <span className="text-sm text-muted">{view.game.view.meta.badge.replace(/^\D+/, "")}</span>}

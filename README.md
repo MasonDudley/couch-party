@@ -23,6 +23,16 @@ The original `debate-party.vercel.app` address continues to work.
 | Close Call | Estimate a number, then put two chips on the estimates you trust. Closest without going over pays out. | 3–12 |
 | Mafia | Secret roles, private night actions, doctor protection, detective investigations, and daytime voting. | 5–12 |
 | Doodle Telephone | Draw a secret prompt, guess someone else's drawing, and pass it on. Replay each chain on the TV. | 3–12 |
+| Word Rush | Trace neighboring letters on the same 5×5 board. | 1–12 |
+| Tile Tangle | Arrange the same 24 tiles into a connected crossword on a 9×9 workspace. | 1–12 |
+| Category Sprint | List answers for a category and letter; host reviews before scoring. | 1–12 |
+| Memory Dash | Study a shared symbol board, then rebuild it from memory. | 1–12 |
+| Codebreak | Deduce a secret code from exact and misplaced digit feedback. | 1–12 |
+| Quick Sort | Put six items in order; earn points for correctly ordered pairs. | 1–12 |
+| Pattern Panic | Watch and repeat increasingly long sequences with two lives. | 1–12 |
+| One Letter Away | Build a dictionary word ladder by changing one letter each step. | 1–12 |
+| Tap Target | Match the requested color and shape before the target changes. | 1–12 |
+| Risk It | Answer trivia, then bank your pot or risk it to double it. | 1–12 |
 
 Winners earn trophies across the night. Ties award each winner a trophy. Mafia
 awards trophies to the winning team, including eliminated teammates. Doodle
@@ -36,8 +46,8 @@ Telephone is cooperative and awards no competitive trophies.
   You cannot vote for an option you wrote.
 - **Trivia:** each correct answer earns 100 points. Speed mode adds up to 100 more,
   based on remaining time on the server. Answers lock on the first tap. Relaxed
-  mode removes the speed bonus. The starter bank contains 96 original questions,
-  with 12 per pack; a small selected pool caps the number of rounds.
+  mode removes the speed bonus. The bank contains 406 original questions,
+  across eight packs; a small selected pool caps the number of rounds.
 - **Close Call:** use exactly two chips, either stacked or split. Payouts are shown
   before betting, from 2:1 to 6:1. The highest estimate no greater than the answer
   wins. The zero floor is available if all estimates seem too high. Exactly
@@ -66,7 +76,8 @@ pnpm test                     # rules, privacy, scoring, timers, roles, chains
 pnpm typecheck
 pnpm lint
 pnpm build
-node scripts/bots.mjs CODE 4   # bots support all eight games
+node scripts/bots.mjs CODE 4   # bots support all 18 games
+node scripts/simulate-arcade.mjs http://localhost:3000 # three rounds in each of ten arcade games
 node scripts/simulate.mjs     # complete Sway Crowd-mode game
 node scripts/simulate-hub.mjs http://localhost:3000 # all seven additional games
 ```
@@ -141,13 +152,31 @@ can pause or extend timers; manual pace preserves host-controlled reveals. Speed
 bonuses start with the actual answer clock, after the hidden countdown, and every
 new question gets a full answer window even after server or polling delays.
 
-The synthesized music library has 27 named arrangements across all eight games
+The synthesized music library has 57 named arrangements across all eighteen games
 and menus, with distinct melodies, grooves, instruments, and phase changes. Tracks
 vary between rooms and game visits. Existing volume/mute controls remain on the
 host's phone; readiness, question opening, drawing, betting, and secret-role phases
 have additional cues. Music is generated locally with no audio download. Physical
 TV playback, volume balance, and group comfort still need a real game-night check.
 
-See [next game designs](docs/NEXT_GAMES.md) for Word Rush, the 9×9 Tile Tangle
-concept, and more competitive mobile game ideas. These are designs, not released
-games in the picker.
+See [the arcade rulebook](docs/NEXT_GAMES.md) for Word Rush, the 9×9 Tile Tangle
+workspace, and the eight other new competitive games. All ten are playable in the picker.
+
+## Arcade game rules
+
+See [the implemented rulebook](docs/NEXT_GAMES.md) for the ten new games. All use a
+shared five-second ready countdown, server deadlines, three/five rounds, configurable
+round time, cumulative scores and tied trophies. The host can advance reveals manually
+or enable automatic countdowns. Memory adds a twelve-second study period. Late joiners
+play next round. Pausing freezes the timer and animation clocks.
+
+The offline English dictionary is `word-list@4.1.0` (MIT; atebits Words provenance).
+Full attribution is in `src/games/arcade/WORD_LIST_LICENSE.txt`. Listed inflections
+and plurals are accepted; this is a broad word-game lexicon, not a curated school
+vocabulary. Word Rush scores words of three or more letters; Tile Tangle accepts
+listed two-letter crossings but only scores distinct words of three or more letters.
+The dictionary and answer keys stay in server modules, never in phone bundles.
+
+The soundtrack library has 57 original synthesized arrangements across the menu and
+18 games. TV audio requires the browser's first user gesture; phones remain quiet.
+Automated tests and browser checks do not replace a physical phone/TV play session.

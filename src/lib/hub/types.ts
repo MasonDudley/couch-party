@@ -1,7 +1,25 @@
 // Hub-level types: the room, its players, and the plug-in game slot.
 // Each game keeps its own state inside `game.state`, shaped however it likes.
 
-export type GameId = "sway" | "thinkalike" | "twotruths" | "bluff" | "trivia" | "closecall" | "mafia" | "doodle";
+export type GameId =
+  | "sway"
+  | "thinkalike"
+  | "twotruths"
+  | "bluff"
+  | "trivia"
+  | "closecall"
+  | "mafia"
+  | "doodle"
+  | "wordrush"
+  | "tiletangle"
+  | "categorysprint"
+  | "memorydash"
+  | "codebreak"
+  | "quicksort"
+  | "patternpanic"
+  | "oneletter"
+  | "taptarget"
+  | "riskit";
 
 export interface SoundLevels {
   music: number;

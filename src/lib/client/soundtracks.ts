@@ -9,7 +9,17 @@ export type MusicScene =
   | "trivia"
   | "closecall"
   | "mafia"
-  | "doodle";
+  | "doodle"
+  | "wordrush"
+  | "tiletangle"
+  | "categorysprint"
+  | "memorydash"
+  | "codebreak"
+  | "quicksort"
+  | "patternpanic"
+  | "oneletter"
+  | "taptarget"
+  | "riskit";
 export interface MusicProfile {
   titles: readonly [string, string, string];
   bpm: number;
@@ -21,6 +31,106 @@ export interface MusicProfile {
   density: number;
 }
 export const MUSIC_PROFILES: Record<MusicScene, MusicProfile> = {
+  wordrush: {
+    titles: ["Letter Chase", "Word Current", "Found It"],
+    bpm: 116,
+    roots: [36, 31, 33, 29],
+    minor: false,
+    lead: "triangle",
+    groove: "break",
+    brightness: 1800,
+    density: 0.5,
+  },
+  tiletangle: {
+    titles: ["Crossing Paths", "Tile Garden", "Pieces Together"],
+    bpm: 88,
+    roots: [36, 31, 33, 29],
+    minor: false,
+    lead: "sine",
+    groove: "swing",
+    brightness: 1930,
+    density: 0.535,
+  },
+  categorysprint: {
+    titles: ["Name That", "Brainstorm Bounce", "Alphabet Alley"],
+    bpm: 112,
+    roots: [36, 31, 33, 29],
+    minor: false,
+    lead: "square",
+    groove: "swing",
+    brightness: 2060,
+    density: 0.5700000000000001,
+  },
+  memorydash: {
+    titles: ["Picture This", "Echo Garden", "Remember When"],
+    bpm: 80,
+    roots: [36, 31, 33, 29],
+    minor: false,
+    lead: "sine",
+    groove: "sparse",
+    brightness: 2190,
+    density: 0.605,
+  },
+  codebreak: {
+    titles: ["Cipher Room", "Lock Pick", "Hidden Signals"],
+    bpm: 98,
+    roots: [33, 29, 38, 31],
+    minor: true,
+    lead: "triangle",
+    groove: "break",
+    brightness: 2320,
+    density: 0.64,
+  },
+  quicksort: {
+    titles: ["In Good Order", "Timeline Shuffle", "Before and After"],
+    bpm: 102,
+    roots: [36, 31, 33, 29],
+    minor: false,
+    lead: "triangle",
+    groove: "four",
+    brightness: 2450,
+    density: 0.675,
+  },
+  patternpanic: {
+    titles: ["Repeat After Me", "Neon Echo", "Loop Fever"],
+    bpm: 120,
+    roots: [33, 29, 38, 31],
+    minor: true,
+    lead: "square",
+    groove: "break",
+    brightness: 2580,
+    density: 0.71,
+  },
+  oneletter: {
+    titles: ["Small Steps", "Bridge Words", "Letter Ladder"],
+    bpm: 92,
+    roots: [36, 31, 33, 29],
+    minor: false,
+    lead: "sine",
+    groove: "swing",
+    brightness: 2710,
+    density: 0.745,
+  },
+  taptarget: {
+    titles: ["Hit the Spot", "Target Practice", "Fast Fingers"],
+    bpm: 124,
+    roots: [33, 29, 38, 31],
+    minor: true,
+    lead: "sawtooth",
+    groove: "four",
+    brightness: 2840,
+    density: 0.78,
+  },
+  riskit: {
+    titles: ["Double or Nothing", "Bank on It", "One More"],
+    bpm: 108,
+    roots: [33, 29, 38, 31],
+    minor: true,
+    lead: "triangle",
+    groove: "sparse",
+    brightness: 2970,
+    density: 0.815,
+  },
   menu: {
     titles: ["Take a Seat", "House Lights", "Friends Arriving"],
     bpm: 96,
