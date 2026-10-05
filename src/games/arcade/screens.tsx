@@ -887,14 +887,16 @@ function WordRush({ g, send }: { g: ArcadeView; send: SendFn }) {
     const word = pathRef.current.map((i) => g.board[i]).join("");
     setFeedback("");
     const ok = await send({ type: "word", path: pathRef.current });
-    // A rejected word shows the server's reason as a toast; either way the
-    // board resets so the next trace starts clean.
-    if (ok)
-      setFeedback(
-        g.me?.words.includes(word.toLowerCase())
+    // A rejected word shows the server's reason as a small top toast that taps
+    // pass through, plus a note here by the word list; either way the board
+    // resets so the next trace starts clean.
+    setFeedback(
+      !ok
+        ? `✗ ${word.toUpperCase()} · not accepted`
+        : g.me?.words.includes(word.toLowerCase())
           ? `${word.toUpperCase()} · already found`
           : `✓ ${word.toUpperCase()}`,
-      );
+    );
     update([]);
     setBusy(false);
   };
@@ -984,7 +986,10 @@ function WordRush({ g, send }: { g: ArcadeView; send: SendFn }) {
           {busy ? "Saving…" : "Submit word"}
         </button>
       </div>
-      <p role="status" className="text-center font-bold text-good">
+      <p
+        role="status"
+        className={`min-h-6 text-center font-bold ${feedback.startsWith("✗") ? "text-accent" : "text-good"}`}
+      >
         {feedback}
       </p>
       <p className="text-sm text-muted">

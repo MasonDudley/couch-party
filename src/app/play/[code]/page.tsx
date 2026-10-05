@@ -129,10 +129,11 @@ function Controller({ code, seat, onLostSeat }: { code: string; seat: Seat; onLo
         <HostMenu view={view} send={send} sendGame={sendGame} token={seat.token} onClose={closeMenu} />
       )}
       {actionError && (
+        // A small toast pinned to the top that taps pass straight through, so it
+        // can never cover or block a game's buttons (e.g. Word Rush's Submit).
         <div
           role="alert"
-          className="fixed inset-x-4 bottom-4 z-50 rounded-2xl bg-white px-4 py-3 text-center font-semibold text-bg shadow-2xl"
-          onClick={clearActionError}
+          className="action-toast pointer-events-none fixed inset-x-0 z-[70] mx-auto w-fit max-w-[calc(100%-2rem)] rounded-2xl bg-white px-4 py-2 text-center text-sm font-semibold text-bg shadow-2xl"
         >
           {actionError}
         </div>

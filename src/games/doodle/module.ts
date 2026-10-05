@@ -32,6 +32,8 @@ export interface Entry {
   author: string | null;
   text?: string;
   strokes?: Stroke[];
+  /** Drawing canvas width ÷ height; older drawings are the 3:2 original. */
+  aspect?: number;
 }
 export interface Chain {
   owner: string;
@@ -88,6 +90,71 @@ const PROMPTS = [
   "A lion with a bad haircut",
   "A squirrel stealing a crown",
   "A vampire sunbathing",
+  "A volcano erupting",
+  "A sandcastle hit by a wave",
+  "A cowboy riding a giant snail",
+  "A haunted house",
+  "A shark at a birthday party",
+  "A tree house with a slide",
+  "A dog stuck in a sweater",
+  "Brain freeze",
+  "A rainy day",
+  "A traffic jam of ducks",
+  "A lighthouse in a storm",
+  "A sloth napping in a hammock",
+  "An alien beaming up a cow",
+  "A grandma on a motorcycle",
+  "A bee making honey",
+  "A camel in the snow",
+  "Spaghetti and meatballs",
+  "A treasure map",
+  "A kangaroo with boxing gloves",
+  "A beaver building a dam",
+  "A melting ice cream cone",
+  "A tornado picking up a house",
+  "A caveman discovering fire",
+  "A llama at the hair salon",
+  "A mail carrier running from a dog",
+  "A teddy bear picnic",
+  "A hippo in a bubble bath",
+  "A rocket launching",
+  "A roller coaster loop",
+  "Stepping on a toy brick",
+  "A cat knocking a cup off a table",
+  "Pizza delivered by helicopter",
+  "A family road trip",
+  "A mouse sneaking cheese from a trap",
+  "A polar bear at the beach",
+  "Monday morning",
+  "A sunflower taller than a house",
+  "A knight fighting a tiny dragon",
+  "An owl reading a bedtime story",
+  "A popcorn explosion",
+  "A cactus giving a hug",
+  "Butterflies in your stomach",
+  "A whale wearing a top hat",
+  "A sock puppet show",
+  "A shooting star",
+  "A bunny pulling a magician out of a hat",
+  "A goldfish escaping its bowl",
+  "A dragon guarding a pile of donuts",
+  "A train going through a tunnel",
+  "A skunk at a perfume store",
+  "A detective with a magnifying glass",
+  "An umbrella flipped inside out",
+  "A pig in a mud puddle",
+  "A monster hiding under the bed",
+  "A queen bee on her throne",
+  "An elephant parade",
+  "A giant sneeze",
+  "A worm with a backpack",
+  "A snowball fight",
+  "Noah's ark",
+  "A hedgehog getting a hug",
+  "A clown juggling on a unicycle",
+  "A dentist pulling a giant tooth",
+  "Fireworks over a city",
+  "A runaway shopping cart",
 ];
 function host(ctx: GameCtx, a: Actor) {
   if (!ctx.isHost(a)) throw new GameError("Only the host can do that.", 403);
@@ -139,6 +206,17 @@ export function cleanStrokes(raw: unknown): Stroke[] {
     );
   return strokes;
 }
+export function cleanAspect(raw: unknown): number {
+  if (raw === undefined || raw === null) return 1.5;
+  if (typeof raw !== "number" || !Number.isFinite(raw) || raw < 0.5 || raw > 2)
+    throw new GameError("That drawing couldn't be read. Try again.");
+  return Math.round(raw * 1000) / 1000;
+}
+/**
+ * Phones pass on whatever is on the whiteboard as the clock runs out, so the
+ * drawing phase stays open briefly past zero for those last-second sends.
+ */
+export const DRAW_GRACE_MS = 3000;
 function chainFor(s: State, id: string) {
   return s.chains.findIndex(
     (_, i) => s.players[(i + s.step) % s.players.length] === id,
@@ -317,6 +395,7 @@ export const doodle: GameModule<State, Settings> = {
         kind: "draw",
         author: actor.id,
         strokes: cleanStrokes(a.strokes),
+        aspect: cleanAspect(a.aspect),
       };
       return;
     }
@@ -333,8 +412,9 @@ export const doodle: GameModule<State, Settings> = {
     const active = s.players.filter(
       (id) => ctx.connected(id) && ctx.players.some((p) => p.id === id),
     );
+    const grace = s.phase === "draw" ? DRAW_GRACE_MS : 0;
     if (
-      timerExpired(s.timer, ctx.now) ||
+      timerExpired(s.timer, ctx.now - grace) ||
       (active.length > 0 && active.every((id) => id in s.submissions))
     )
       passOn(s, ctx);

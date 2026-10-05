@@ -116,7 +116,13 @@ export function useRoom(code: string, token: string | null) {
     if (!endsAt) return;
     const wait = Math.max(0, endsAt - (Date.now() + offset.current)) + 350;
     const t = setTimeout(() => void refresh(), wait);
-    return () => clearTimeout(t);
+    // Some phases (e.g. drawing) stay open a few seconds past the clock for
+    // last-second auto-submits; check again once that grace has passed.
+    const late = setTimeout(() => void refresh(), wait + 3000);
+    return () => {
+      clearTimeout(t);
+      clearTimeout(late);
+    };
   }, [endsAt, refresh]);
 
   const send = useCallback(

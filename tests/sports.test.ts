@@ -79,12 +79,12 @@ describe("Fixed-step physical simulation", () => {
     expect(validCue({ x: 24, y: 24 }, [])).toBe(false);
   });
   it("holes an introductory putt and samples continuous motion", () => {
-    const a = simulateGolf(COURSES[0].start, 0, 48, COURSES[0]);
+    const a = simulateGolf(COURSES[0].start, 0, 62, COURSES[0]);
     expect(a.holed).toBe(true);
-    expect(a.frames.at(-1)!.balls[0].x).toBe(760);
+    expect(a.frames.at(-1)!.balls[0].x).toBe(1150);
     const mid = sampleShot(a, a.duration / 2)[0];
-    expect(mid.x).toBeGreaterThan(130);
-    expect(mid.x).toBeLessThan(760);
+    expect(mid.x).toBeGreaterThan(180);
+    expect(mid.x).toBeLessThan(1150);
     expect(sampleShot(a, 99)[0].sunk).toBe(true);
   });
   it("bounces off barriers, slows in sand and returns water shots to the last position", () => {
@@ -121,11 +121,40 @@ describe("Fixed-step physical simulation", () => {
           for (const b of f.balls) {
             expect(Number.isFinite(b.x + b.y)).toBe(true);
             expect(b.x).toBeGreaterThan(0);
-            expect(b.x).toBeLessThan(900);
+            expect(b.x).toBeLessThan(c.w);
             expect(b.y).toBeGreaterThan(0);
-            expect(b.y).toBeLessThan(500);
+            expect(b.y).toBeLessThan(c.h);
           }
       }
+  });
+});
+describe("Mini golf course layouts", () => {
+  it("are larger than the old 900×500 green and never let a ball through walls or out of bounds", () => {
+    for (const c of COURSES) {
+      expect(c.w * c.h).toBeGreaterThan(900 * 500);
+      const blocks = c.walls.concat(c.outside);
+      for (let k = 0; k < 48; k++) {
+        const angle = (k / 48) * Math.PI * 2 - Math.PI,
+          shot = simulateGolf(c.start, angle, 30 + (k % 8) * 10, c, k * 997);
+        for (const f of shot.frames) {
+          const b = f.balls[0];
+          expect(
+            blocks.some(
+              (r) =>
+                b.x > r.x + 2 &&
+                b.x < r.x + r.w - 2 &&
+                b.y > r.y + 2 &&
+                b.y < r.y + r.h - 2,
+            ),
+            c.name,
+          ).toBe(false);
+          expect(b.x).toBeGreaterThanOrEqual(25);
+          expect(b.x).toBeLessThanOrEqual(c.w - 25);
+          expect(b.y).toBeGreaterThanOrEqual(25);
+          expect(b.y).toBeLessThanOrEqual(c.h - 25);
+        }
+      }
+    }
   });
 });
 describe("Mini golf game rules", () => {
@@ -139,12 +168,12 @@ describe("Mini golf game rules", () => {
     expect(() =>
       act(r, "p0", { type: "shoot", angle: 0, power: 101, stroke: 0 }),
     ).toThrow(/power/);
-    act(r, "p0", { type: "shoot", angle: 0, power: 48, stroke: 0 });
+    act(r, "p0", { type: "shoot", angle: 0, power: 62, stroke: 0 });
     expect(s.players.p0.done).toBe(true);
     expect(() =>
-      act(r, "p0", { type: "shoot", angle: 0, power: 48, stroke: 0 }),
+      act(r, "p0", { type: "shoot", angle: 0, power: 62, stroke: 0 }),
     ).toThrow(/finished/);
-    act(r, "p1", { type: "shoot", angle: 0, power: 48, stroke: 0 });
+    act(r, "p1", { type: "shoot", angle: 0, power: 62, stroke: 0 });
     expect(s.phase).toBe("play");
     r.tick(13000);
     expect(s.phase).toBe("reveal");
@@ -160,18 +189,18 @@ describe("Mini golf game rules", () => {
     act(r, "p0", { type: "pause" });
     r.tick(5000);
     expect(() =>
-      act(r, "p1", { type: "shoot", angle: 0, power: 48, stroke: 0 }),
+      act(r, "p1", { type: "shoot", angle: 0, power: 62, stroke: 0 }),
     ).toThrow(/playing/);
     act(r, "p0", { type: "resume" });
     expect(s.players.p0.until).toBe(until + 5000);
     expect(s.players.p0.shot!.at).toBe(at + 5000);
     r.tick(13000);
     expect(() =>
-      act(r, "p0", { type: "shoot", angle: 0, power: 48, stroke: 0 }),
+      act(r, "p0", { type: "shoot", angle: 0, power: 62, stroke: 0 }),
     ).toThrow(/already/);
     r.clock.now = s.timer.endsAt!;
     expect(() =>
-      act(r, "p1", { type: "shoot", angle: 0, power: 48, stroke: 0 }),
+      act(r, "p1", { type: "shoot", angle: 0, power: 62, stroke: 0 }),
     ).toThrow(/Time is up/);
     r.tick(0);
     expect(s.phase).toBe("reveal");
@@ -205,7 +234,7 @@ describe("Mini golf game rules", () => {
     expect(s.players.p0.shot!.water).toBe(true);
     r.hub.players.push({ ...r.hub.players[1], id: "late", name: "Late" });
     expect(() =>
-      act(r, "late", { type: "shoot", angle: 0, power: 48, stroke: 0 }),
+      act(r, "late", { type: "shoot", angle: 0, power: 62, stroke: 0 }),
     ).toThrow(/next hole/);
   });
 });

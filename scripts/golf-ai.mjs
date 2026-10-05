@@ -1,9 +1,9 @@
 // QA/bot helper: plans using only the public course and that player's own ball.
 import { simulateGolf } from "../src/games/sports/physics.ts";
 export function planGolf(ball, course, at = 0) {
-  const cols = 29,
-    rows = 15,
-    step = 30,
+  const step = 30,
+    cols = Math.floor(((course.w ?? 900) - 70) / step) + 1,
+    rows = Math.floor(((course.h ?? 500) - 70) / step) + 1,
     point = (i) => ({
       x: 35 + (i % cols) * step,
       y: 35 + Math.floor(i / cols) * step,
@@ -16,7 +16,9 @@ export function planGolf(ball, course, at = 0) {
   const blocked = Array.from({ length: cols * rows }, (_, i) => {
     const p = point(i);
     return (
-      [...course.walls, ...course.water].some((r) => inside(p, r)) ||
+      [...course.walls, ...(course.outside ?? []), ...course.water].some((r) =>
+        inside(p, r),
+      ) ||
       course.bumpers.some(
         (b) => !b.travel && Math.hypot(p.x - b.x, p.y - b.y) < b.r + 12,
       )

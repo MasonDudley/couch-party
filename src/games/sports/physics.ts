@@ -39,139 +39,160 @@ export const POCKETS: Point[] = [
 export interface Course {
   name: string;
   par: number;
+  /** Course size in world units; the green is inset 25 from every edge. */
+  w: number;
+  h: number;
   start: Point;
   cup: Point;
   walls: Rect[];
+  /** Out-of-bounds blocks that shape doglegs and corridors; they bounce like walls. */
+  outside: Rect[];
   water: Rect[];
   sand: Rect[];
   slopes: (Rect & { ax: number; ay: number })[];
-  bumpers: (Point & { r: number; travel: number; period: number })[];
+  bumpers: (Point & { r: number; travel: number; period: number; axis?: "x" | "y" })[];
 }
+const hole = (c: Partial<Course> & Pick<Course, "name" | "par" | "start" | "cup">): Course => ({
+  w: 1400,
+  h: 700,
+  walls: [],
+  outside: [],
+  water: [],
+  sand: [],
+  slopes: [],
+  bumpers: [],
+  ...c,
+});
 export const COURSES: Course[] = [
-  {
+  hole({
     name: "First Putt",
     par: 2,
-    start: { x: 130, y: 250 },
-    cup: { x: 760, y: 250 },
-    walls: [],
-    water: [],
-    sand: [],
-    slopes: [],
-    bumpers: [],
-  },
-  {
-    name: "Bank Holiday",
+    start: { x: 180, y: 350 },
+    cup: { x: 1150, y: 350 },
+    outside: [
+      { x: 25, y: 25, w: 1350, h: 120 },
+      { x: 25, y: 555, w: 1350, h: 120 },
+    ],
+    sand: [
+      { x: 1290, y: 260, w: 70, h: 180 },
+    ],
+  }),
+  hole({
+    name: "The Dogleg",
     par: 3,
-    start: { x: 130, y: 340 },
-    cup: { x: 760, y: 150 },
-    walls: [{ x: 420, y: 190, w: 35, h: 280 }],
-    water: [],
-    sand: [],
-    slopes: [],
-    bumpers: [],
-  },
-  {
+    start: { x: 190, y: 560 },
+    cup: { x: 1210, y: 160 },
+    outside: [
+      { x: 25, y: 25, w: 900, h: 390 },
+    ],
+    sand: [{ x: 1220, y: 520, w: 140, h: 140 }],
+    walls: [{ x: 700, y: 415, w: 30, h: 110 }],
+  }),
+  hole({
     name: "The Island",
     par: 3,
-    start: { x: 110, y: 250 },
-    cup: { x: 790, y: 250 },
-    walls: [],
+    start: { x: 160, y: 350 },
+    cup: { x: 1130, y: 350 },
     water: [
-      { x: 400, y: 25, w: 120, h: 150 },
-      { x: 400, y: 325, w: 120, h: 150 },
+      { x: 760, y: 25, w: 130, h: 260 },
+      { x: 760, y: 415, w: 130, h: 260 },
+      { x: 890, y: 25, w: 485, h: 150 },
+      { x: 890, y: 525, w: 485, h: 150 },
+      { x: 1290, y: 175, w: 85, h: 350 },
     ],
-    sand: [],
-    slopes: [],
-    bumpers: [],
-  },
-  {
-    name: "Sand Trap",
+    sand: [{ x: 480, y: 120, w: 160, h: 140 }],
+  }),
+  hole({
+    name: "Sand Dunes",
     par: 3,
-    start: { x: 110, y: 360 },
-    cup: { x: 780, y: 140 },
-    walls: [{ x: 330, y: 300, w: 220, h: 30 }],
-    water: [],
-    sand: [{ x: 390, y: 90, w: 170, h: 180 }],
-    slopes: [],
-    bumpers: [],
-  },
-  {
+    start: { x: 170, y: 570 },
+    cup: { x: 1230, y: 150 },
+    walls: [
+      { x: 420, y: 420, w: 380, h: 30 },
+      { x: 980, y: 25, w: 30, h: 190 },
+    ],
+    sand: [
+      { x: 470, y: 110, w: 260, h: 220 },
+      { x: 880, y: 330, w: 230, h: 220 },
+      { x: 1180, y: 300, w: 180, h: 110 },
+    ],
+  }),
+  hole({
     name: "Moving Day",
     par: 3,
-    start: { x: 100, y: 250 },
-    cup: { x: 795, y: 250 },
-    walls: [],
-    water: [],
-    sand: [],
-    slopes: [],
-    bumpers: [{ x: 445, y: 250, r: 38, travel: 150, period: 4 }],
-  },
-  {
-    name: "Switchback",
-    par: 4,
-    start: { x: 105, y: 90 },
-    cup: { x: 790, y: 400 },
-    walls: [
-      { x: 300, y: 25, w: 30, h: 300 },
-      { x: 590, y: 175, w: 30, h: 300 },
+    start: { x: 160, y: 350 },
+    cup: { x: 1240, y: 350 },
+    outside: [
+      { x: 480, y: 25, w: 440, h: 215 },
+      { x: 480, y: 460, w: 440, h: 215 },
     ],
-    water: [],
-    sand: [],
-    slopes: [],
-    bumpers: [],
-  },
-  {
+    bumpers: [
+      { x: 700, y: 350, r: 38, travel: 70, period: 3.5 },
+      { x: 1060, y: 350, r: 40, travel: 190, period: 5 },
+    ],
+  }),
+  hole({
+    name: "Switchback",
+    par: 5,
+    start: { x: 180, y: 130 },
+    cup: { x: 1260, y: 150 },
+    walls: [
+      { x: 380, y: 25, w: 36, h: 470 },
+      { x: 720, y: 205, w: 36, h: 470 },
+      { x: 1060, y: 25, w: 36, h: 470 },
+    ],
+    sand: [{ x: 790, y: 40, w: 160, h: 110 }],
+    slopes: [{ x: 440, y: 520, w: 260, h: 140, ax: 0, ay: -90 }],
+  }),
+  hole({
     name: "Downhill Run",
     par: 3,
-    start: { x: 110, y: 250 },
-    cup: { x: 785, y: 250 },
-    walls: [],
+    start: { x: 160, y: 350 },
+    cup: { x: 1150, y: 350 },
+    slopes: [{ x: 360, y: 210, w: 480, h: 280, ax: 150, ay: 0 }],
     water: [
-      { x: 620, y: 25, w: 220, h: 115 },
-      { x: 620, y: 360, w: 220, h: 115 },
+      { x: 930, y: 25, w: 330, h: 175 },
+      { x: 930, y: 500, w: 330, h: 175 },
     ],
-    sand: [{ x: 710, y: 185, w: 130, h: 130 }],
-    slopes: [{ x: 320, y: 180, w: 280, h: 140, ax: 130, ay: 0 }],
-    bumpers: [],
-  },
-  {
+    sand: [{ x: 1260, y: 250, w: 100, h: 200 }],
+  }),
+  hole({
     name: "Pinball Garden",
     par: 4,
-    start: { x: 100, y: 100 },
-    cup: { x: 800, y: 400 },
-    walls: [],
-    water: [],
-    sand: [{ x: 370, y: 350, w: 150, h: 100 }],
-    slopes: [],
+    start: { x: 160, y: 150 },
+    cup: { x: 1250, y: 560 },
+    sand: [{ x: 380, y: 520, w: 230, h: 140 }],
     bumpers: [
-      { x: 310, y: 210, r: 42, travel: 0, period: 4 },
-      { x: 520, y: 260, r: 42, travel: 85, period: 5 },
-      { x: 680, y: 130, r: 42, travel: 0, period: 4 },
+      { x: 450, y: 300, r: 42, travel: 0, period: 4 },
+      { x: 700, y: 170, r: 42, travel: 0, period: 4 },
+      { x: 700, y: 470, r: 42, travel: 0, period: 4 },
+      { x: 950, y: 320, r: 42, travel: 90, period: 5 },
+      { x: 1180, y: 190, r: 42, travel: 0, period: 4 },
+      { x: 1010, y: 580, r: 36, travel: 110, period: 4.5, axis: "x" },
     ],
-  },
-  {
+  }),
+  hole({
     name: "Final Approach",
     par: 4,
-    start: { x: 100, y: 400 },
-    cup: { x: 795, y: 100 },
+    start: { x: 160, y: 580 },
+    cup: { x: 1250, y: 150 },
     walls: [
-      { x: 250, y: 180, w: 30, h: 290 },
-      { x: 490, y: 25, w: 30, h: 290 },
-      { x: 690, y: 240, w: 30, h: 230 },
+      { x: 380, y: 250, w: 36, h: 425 },
+      { x: 900, y: 25, w: 36, h: 390 },
     ],
-    water: [{ x: 530, y: 340, w: 120, h: 135 }],
-    sand: [{ x: 730, y: 45, w: 110, h: 110 }],
-    slopes: [],
-    bumpers: [],
-  },
+    water: [{ x: 520, y: 490, w: 280, h: 185 }],
+    slopes: [{ x: 470, y: 60, w: 360, h: 170, ax: 120, ay: 0 }],
+    sand: [{ x: 1110, y: 40, w: 120, h: 110 }],
+    bumpers: [
+      { x: 1150, y: 420, r: 40, travel: 110, period: 4, axis: "x" },
+    ],
+  }),
 ];
 const inside = (p: Point, r: Rect) =>
   p.x > r.x && p.x < r.x + r.w && p.y > r.y && p.y < r.y + r.h;
 export function bumperAt(b: Course["bumpers"][number], seconds: number) {
-  return {
-    x: b.x,
-    y: b.y + Math.sin((seconds * 2 * Math.PI) / b.period) * b.travel,
-  };
+  const shift = Math.sin((seconds * 2 * Math.PI) / b.period) * b.travel;
+  return b.axis === "x" ? { x: b.x + shift, y: b.y } : { x: b.x, y: b.y + shift };
 }
 export function validCue(p: Point, balls: Ball[]) {
   return (
@@ -353,19 +374,19 @@ export function simulateGolf(
       b.x = 25 + r;
       b.vx = Math.abs(b.vx) * 0.75;
     }
-    if (b.x > 875 - r) {
-      b.x = 875 - r;
+    if (b.x > course.w - 25 - r) {
+      b.x = course.w - 25 - r;
       b.vx = -Math.abs(b.vx) * 0.75;
     }
     if (b.y < 25 + r) {
       b.y = 25 + r;
       b.vy = Math.abs(b.vy) * 0.75;
     }
-    if (b.y > 475 - r) {
-      b.y = 475 - r;
+    if (b.y > course.h - 25 - r) {
+      b.y = course.h - 25 - r;
       b.vy = -Math.abs(b.vy) * 0.75;
     }
-    for (const wall of course.walls) {
+    for (const wall of course.walls.concat(course.outside)) {
       const nearest = {
         x: Math.max(wall.x, Math.min(wall.x + wall.w, b.x)),
         y: Math.max(wall.y, Math.min(wall.y + wall.h, b.y)),

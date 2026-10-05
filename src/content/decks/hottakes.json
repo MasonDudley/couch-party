@@ -114,6 +114,396 @@
       "sideB": "Night owl",
       "context": "Who gets more done?",
       "heat": 1
+    },
+    {
+      "id": "hot-016",
+      "text": "Ketchup belongs in the fridge.",
+      "heat": 1
+    },
+    {
+      "id": "hot-017",
+      "text": "The middle seat gets both armrests.",
+      "heat": 1
+    },
+    {
+      "id": "hot-018",
+      "text": "Water is wet.",
+      "heat": 1
+    },
+    {
+      "id": "hot-019",
+      "text": "Ranch dressing goes with everything.",
+      "heat": 1
+    },
+    {
+      "id": "hot-020",
+      "text": "Toilet paper should roll over the top, not under.",
+      "heat": 1
+    },
+    {
+      "id": "hot-021",
+      "text": "A burrito is just a big wrap.",
+      "heat": 1
+    },
+    {
+      "id": "hot-022",
+      "text": "Mint chocolate chip is the best ice cream flavor.",
+      "heat": 1
+    },
+    {
+      "id": "hot-023",
+      "text": "Naps are a skill everyone should practice.",
+      "heat": 1
+    },
+    {
+      "id": "hot-024",
+      "text": "Thanksgiving is the best holiday of the year.",
+      "heat": 1
+    },
+    {
+      "id": "hot-025",
+      "text": "Breakfast for dinner is the best dinner.",
+      "heat": 1
+    },
+    {
+      "id": "hot-026",
+      "text": "Crunchy peanut butter beats smooth.",
+      "heat": 1
+    },
+    {
+      "id": "hot-027",
+      "text": "Summer is overrated.",
+      "heat": 1
+    },
+    {
+      "id": "hot-028",
+      "text": "Every family needs a weekly game night.",
+      "heat": 1
+    },
+    {
+      "id": "hot-029",
+      "text": "The crust is the best part of the pizza.",
+      "heat": 1
+    },
+    {
+      "id": "hot-030",
+      "text": "You should always read the instructions first.",
+      "heat": 1
+    },
+    {
+      "id": "hot-031",
+      "text": "Going to the movie theater is worth the price.",
+      "heat": 1
+    },
+    {
+      "id": "hot-032",
+      "text": "Brushing your teeth before breakfast makes no sense.",
+      "heat": 1
+    },
+    {
+      "id": "hot-033",
+      "text": "Snow days are the best days of the year.",
+      "heat": 1
+    },
+    {
+      "id": "hot-034",
+      "text": "Everyone should know how to change a tire.",
+      "heat": 1
+    },
+    {
+      "id": "hot-035",
+      "text": "Cats secretly run the household.",
+      "heat": 1
+    },
+    {
+      "id": "hot-036",
+      "text": "The back row is the best seat in the car.",
+      "heat": 1
+    },
+    {
+      "id": "hot-037",
+      "text": "Wearing pajamas all day on Saturday is a perfect plan.",
+      "heat": 1
+    },
+    {
+      "id": "hot-038",
+      "text": "Sequels are never as good as the original.",
+      "heat": 1
+    },
+    {
+      "id": "hot-039",
+      "text": "Homemade cookies beat store-bought every single time.",
+      "heat": 1
+    },
+    {
+      "id": "hot-040",
+      "text": "A spoiler can't ruin a truly good story.",
+      "heat": 1
+    },
+    {
+      "id": "hot-041",
+      "text": "Showering at night is better than showering in the morning.",
+      "heat": 1
+    },
+    {
+      "id": "hot-042",
+      "text": "Hot chocolate is better than coffee.",
+      "heat": 1
+    },
+    {
+      "id": "hot-043",
+      "text": "Puns are the highest form of humor.",
+      "heat": 1
+    },
+    {
+      "id": "hot-044",
+      "text": "Fruit counts as dessert.",
+      "heat": 1
+    },
+    {
+      "id": "hot-045",
+      "text": "Every kid should learn to play an instrument.",
+      "heat": 1
+    },
+    {
+      "id": "hot-046",
+      "text": "Grocery shopping is relaxing.",
+      "heat": 1
+    },
+    {
+      "id": "hot-047",
+      "text": "Camping beats staying in a hotel.",
+      "heat": 1
+    },
+    {
+      "id": "hot-048",
+      "text": "Gift cards are a thoughtful gift.",
+      "heat": 1
+    },
+    {
+      "id": "hot-049",
+      "text": "Long car rides are secretly fun.",
+      "heat": 1
+    },
+    {
+      "id": "hot-050",
+      "text": "Mondays aren't actually that bad.",
+      "heat": 1
+    },
+    {
+      "id": "hot-051",
+      "text": "Cold pizza is better than reheated pizza.",
+      "heat": 1
+    },
+    {
+      "id": "hot-052",
+      "text": "Dancing badly is better than not dancing at all.",
+      "heat": 1
+    },
+    {
+      "id": "hot-053",
+      "text": "The best part of a vacation is coming home.",
+      "heat": 1
+    },
+    {
+      "id": "hot-054",
+      "text": "Singing in the car is mandatory.",
+      "heat": 1
+    },
+    {
+      "id": "hot-055",
+      "text": "Rainy days are better than sunny days.",
+      "heat": 1
+    },
+    {
+      "id": "hot-056",
+      "text": "Phones should be banned at the dinner table.",
+      "heat": 2
+    },
+    {
+      "id": "hot-057",
+      "text": "Participation trophies do more harm than good.",
+      "heat": 2
+    },
+    {
+      "id": "hot-058",
+      "text": "Homework should be optional.",
+      "heat": 2
+    },
+    {
+      "id": "hot-059",
+      "text": "Kids should get paid for doing chores.",
+      "heat": 2
+    },
+    {
+      "id": "hot-060",
+      "text": "It's okay to regift a present.",
+      "heat": 2
+    },
+    {
+      "id": "hot-061",
+      "text": "Friends should split the bill evenly, no matter who ordered what.",
+      "heat": 2
+    },
+    {
+      "id": "hot-062",
+      "text": "Everyone should have to work a customer service job at least once.",
+      "heat": 2
+    },
+    {
+      "id": "hot-063",
+      "text": "Teenagers should still have a set bedtime.",
+      "heat": 2
+    },
+    {
+      "id": "hot-064",
+      "text": "It's rude to show up to a party empty-handed.",
+      "heat": 2
+    },
+    {
+      "id": "hot-065",
+      "text": "Group projects teach more than they cost.",
+      "heat": 2
+    },
+    {
+      "id": "hot-v06",
+      "sideA": "Pancakes",
+      "sideB": "Waffles",
+      "context": "Saturday morning breakfast. Pick one forever.",
+      "heat": 1
+    },
+    {
+      "id": "hot-v07",
+      "sideA": "Summer",
+      "sideB": "Winter",
+      "context": "You can only have one season all year.",
+      "heat": 1
+    },
+    {
+      "id": "hot-v08",
+      "sideA": "Talk to animals",
+      "sideB": "Speak every human language",
+      "context": "Which gift is more useful?",
+      "heat": 1
+    },
+    {
+      "id": "hot-v09",
+      "sideA": "Free flights for life",
+      "sideB": "Free food for life",
+      "context": "Which would change your life more?",
+      "heat": 1
+    },
+    {
+      "id": "hot-v10",
+      "sideA": "Live in a castle",
+      "sideB": "Live on a houseboat",
+      "context": "Your new forever home.",
+      "heat": 1
+    },
+    {
+      "id": "hot-v11",
+      "sideA": "Visit the past",
+      "sideB": "Visit the future",
+      "context": "One trip, one day, no changing anything.",
+      "heat": 1
+    },
+    {
+      "id": "hot-v12",
+      "sideA": "Cake",
+      "sideB": "Pie",
+      "context": "The only dessert at every birthday from now on.",
+      "heat": 1
+    },
+    {
+      "id": "hot-v13",
+      "sideA": "Pirates",
+      "sideB": "Ninjas",
+      "context": "Who wins in a fair fight?",
+      "heat": 1
+    },
+    {
+      "id": "hot-v14",
+      "sideA": "Never need sleep",
+      "sideB": "Never need to eat",
+      "context": "Which would you rather give up?",
+      "heat": 1
+    },
+    {
+      "id": "hot-v15",
+      "sideA": "Theme park",
+      "sideB": "Water park",
+      "context": "A free day for the whole family.",
+      "heat": 1
+    },
+    {
+      "id": "hot-v16",
+      "sideA": "Road trip",
+      "sideB": "Flight",
+      "context": "You're going 500 miles for vacation.",
+      "heat": 1
+    },
+    {
+      "id": "hot-v17",
+      "sideA": "Read minds",
+      "sideB": "See five minutes into the future",
+      "context": "Which is the better power?",
+      "heat": 1
+    },
+    {
+      "id": "hot-v18",
+      "sideA": "Fries",
+      "sideB": "Onion rings",
+      "context": "The only side dish at every restaurant.",
+      "heat": 1
+    },
+    {
+      "id": "hot-v19",
+      "sideA": "A giant hamster",
+      "sideB": "A tiny elephant",
+      "context": "Your new pet. Pick one.",
+      "heat": 1
+    },
+    {
+      "id": "hot-v20",
+      "sideA": "Sweet snacks",
+      "sideB": "Salty snacks",
+      "context": "Only one aisle at movie night.",
+      "heat": 1
+    },
+    {
+      "id": "hot-v21",
+      "sideA": "Be a superhero",
+      "sideB": "Be a wizard",
+      "context": "Pick your new life.",
+      "heat": 1
+    },
+    {
+      "id": "hot-v22",
+      "sideA": "Teleport anywhere",
+      "sideB": "Pause time",
+      "context": "You can use it once a day.",
+      "heat": 1
+    },
+    {
+      "id": "hot-v23",
+      "sideA": "Cookies",
+      "sideB": "Brownies",
+      "context": "The bake sale only has room for one.",
+      "heat": 1
+    },
+    {
+      "id": "hot-v24",
+      "sideA": "A robot that does chores",
+      "sideB": "A personal chef",
+      "context": "Free for the rest of your life.",
+      "heat": 1
+    },
+    {
+      "id": "hot-v25",
+      "sideA": "Always 10 minutes late",
+      "sideB": "Always 30 minutes early",
+      "context": "For everything, forever.",
+      "heat": 1
     }
   ]
 }

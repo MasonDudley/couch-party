@@ -412,6 +412,12 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outlin
 /* Shared physical game surface. Phone boards rotate into portrait for precise aiming. */
 .sports-board {display:block;width:100%;max-height:53vh;aspect-ratio:2/1;user-select:none;overflow:visible;}
 .sports-board.phone-board {height:clamp(220px,calc(100svh - 440px),620px);width:auto;max-width:100%;max-height:none;aspect-ratio:1/2;margin:0 auto;touch-action:none;}
+.sports-board.phone-board.golf-board {height:clamp(320px,calc(100svh - 250px),1100px);}
+.golf-power {display:flex;flex-direction:column;gap:6px;}
+.golf-power-bar {height:10px;border-radius:999px;background:var(--panel-2);overflow:hidden;}
+.golf-power-bar>span {display:block;height:100%;border-radius:inherit;transition:width .05s linear;}
+.golf-fine>summary {cursor:pointer;text-align:center;padding:6px 0;}
+.golf-fine .sports-controls {position:static;border-top:0;}
 .sports-tv {display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:28px;min-height:0;flex:1;padding-top:12px;}
 .sports-tv>section {display:flex;flex-direction:column;gap:16px;min-height:0;}
 .sports-tv .game-title {font-size:clamp(30px,4vw,58px);line-height:1.1;}
@@ -465,3 +471,6 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outlin
 .doodle-step.now {opacity:1;border-color:var(--accent);box-shadow:0 0 0 4px color-mix(in oklab,var(--accent) 30%,transparent);transform:scale(1.12);}
 .tv-crossword {display:grid;grid-auto-rows:2.1rem;gap:3px;max-width:100%;overflow:hidden;}
 .tv-crossword .tile {display:grid;place-items:center;border-radius:.3rem;background:#f5e6b8;color:#20242f;font-family:var(--font-display),sans-serif;font-size:1.2rem;font-weight:800;}
+
+.action-toast {top:calc(10px + env(safe-area-inset-top));animation:toast-drop .2s ease-out;}
+@keyframes toast-drop {from {opacity:0;transform:translateY(-8px);} to {opacity:1;transform:none;}}

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { makeRoom, type TestRoom } from "./helpers";
 import {
+  DRAW_GRACE_MS,
+  cleanAspect,
   cleanStrokes,
   type State,
   type DoodleView,
@@ -63,7 +65,7 @@ describe("Doodle Telephone", () => {
   });
   it("passes on timeouts, permits ending early, and rejects malformed or enormous drawings", () => {
     const r = room();
-    r.tick(91000);
+    r.tick(90000 + DRAW_GRACE_MS + 1000);
     expect(st(r).phase).toBe("guess");
     expect(st(r).chains.every((c) => c.entries[1].kind === "pass")).toBe(true);
     for (const invalid of [
@@ -86,5 +88,21 @@ describe("Doodle Telephone", () => {
     expect(() => act(r, "p1", { type: "replay", chain: 0, entry: 1 })).toThrow(
       /host/,
     );
+  });
+  it("keeps a drawing auto-submitted as the clock runs out, with its canvas shape", () => {
+    const r = room();
+    const [late, other] = st(r).players;
+    r.tick(90000);
+    act(r, late, { type: "draw", strokes: sketch, aspect: 0.6 });
+    r.tick(DRAW_GRACE_MS - 500);
+    expect(st(r).phase).toBe("draw");
+    r.tick(1000);
+    expect(st(r).phase).toBe("guess");
+    const chains = st(r).chains;
+    const drawn = chains.flatMap((c) => c.entries).find((e) => e.author === late);
+    expect(drawn).toMatchObject({ kind: "draw", aspect: 0.6 });
+    expect(chains.flatMap((c) => c.entries).find((e) => e.author === other)!.kind).toBe("pass");
+    expect(cleanAspect(undefined)).toBe(1.5);
+    for (const bad of [0.1, 5, NaN, "wide"]) expect(() => cleanAspect(bad)).toThrow();
   });
 });

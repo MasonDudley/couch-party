@@ -35,7 +35,8 @@ function Frame({
       {entry.kind === "draw" ? (
         <DrawingPicture
           strokes={entry.strokes ?? []}
-          className={large ? "max-h-[45vh]" : ""}
+          aspect={entry.aspect}
+          maxHeight={large ? "45vh" : "32vh"}
         />
       ) : (
         <p
@@ -244,7 +245,11 @@ export function DoodlePhone({
             {g.phase === "draw" ? "Draw this" : "What's this drawing?"}
           </h1>
           {g.me.prompt?.kind === "draw" ? (
-            <DrawingPicture strokes={g.me.prompt.strokes ?? []} />
+            <DrawingPicture
+              strokes={g.me.prompt.strokes ?? []}
+              aspect={g.me.prompt.aspect}
+              maxHeight="55svh"
+            />
           ) : (
             <p className="border-l-4 border-side-a bg-panel p-4 text-2xl font-bold break-words">
               {g.me.prompt?.kind === "pass"
@@ -256,7 +261,16 @@ export function DoodlePhone({
             <DrawingPad
               key={g.step}
               draftKey={`cp.drawing.${hub.code}.${hub.gameNumber}.${g.step}.${hub.me?.id}`}
-              onSubmit={(strokes) => send({ type: "draw", strokes })}
+              prompt={
+                g.me.prompt?.kind === "pass"
+                  ? "Anything funny! (The last person missed their turn.)"
+                  : (g.me.prompt?.text ?? "")
+              }
+              seconds={seconds}
+              paused={g.meta.pausedMs !== null}
+              onSubmit={(strokes, aspect) =>
+                send({ type: "draw", strokes, aspect })
+              }
             />
           ) : (
             <AnswerBox

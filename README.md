@@ -46,12 +46,15 @@ awards trophies to the winning team, including eliminated teammates. Doodle
 Telephone is cooperative and awards no competitive trophies.
 
 Sports use server-resolved physics and synchronized shot replays. The TV has a shared
-landscape board; phones have a portrait board, aim guide, fine adjustment, power
-slider and explicit shot button. Music includes 63 arrangements across the lineup.
+landscape board. Pool phones have a portrait board, aim guide, fine adjustment, power
+slider and explicit shot button. Golf phones putt like a slingshot: drag back from
+anywhere on the tall course board and let go; pull distance sets the power, and a
+"Precise aim and power" drawer keeps the slider controls. Music includes 63 arrangements across the lineup.
 
 ### Rules worth knowing
 
-- **Mini Golf:** everyone plays their own ball on the same hole. Water adds a penalty
+- **Mini Golf:** nine 1400×700 holes with doglegs, corridors, an island green, sand,
+  water, slopes and moving bumpers. Everyone plays their own ball on the same hole. Water adds a penalty
   stroke and returns the ball to its previous spot. Sand slows the ball; later holes
   include slopes and moving bumpers. Unfinished holes score 12. Late arrivals join
   the next hole with 12 strokes for missed holes. Lowest total wins.
@@ -83,8 +86,11 @@ slider and explicit shot button. Music includes 63 arrangements across the lineu
 - **Doodle Telephone:** each player starts a different chain. Work rotates to a new
   player each pass, alternating drawing and guessing, up to one pass per player.
   Missed turns pass on a placeholder instead of blocking the room. The host advances
-  the replay one frame at a time, or selects another chain. Sketches have ink colors,
-  an eraser, undo, and locally saved drafts.
+  the replay one frame at a time, or selects another chain. Drawing happens on a
+  fullscreen whiteboard (shrink it to reach host controls) with ink colors, an eraser,
+  undo, and locally saved drafts. When the clock runs out, whatever is on the board is
+  passed on automatically; the server keeps the drawing phase open three extra seconds
+  for those last-second sends.
 
 Late arrivals can play from the next round in round-based games. Mafia and Doodle
 Telephone keep their original roster; late arrivals watch until the next game.

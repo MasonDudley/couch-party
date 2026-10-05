@@ -83,6 +83,69 @@ function Ready({ seconds, name }: { seconds: number | null; name: string }) {
     </div>
   );
 }
+// GamePigeon-style pull-back: a rubber band behind the ball and a dotted aim
+// line ahead of it whose length and colour track the power.
+function SlingshotGuide({
+  ball,
+  pull,
+  r,
+}: {
+  ball: Point;
+  pull: { angle: number; power: number };
+  r: number;
+}) {
+  const dx = Math.cos(pull.angle),
+    dy = Math.sin(pull.angle),
+    t = pull.power / 100,
+    color = `hsl(${Math.round(120 - 120 * t)} 90% 60%)`,
+    ahead = 70 + 330 * t,
+    back = 24 + 150 * t;
+  return (
+    <g pointerEvents="none">
+      <line
+        x1={ball.x}
+        y1={ball.y}
+        x2={ball.x - dx * back}
+        y2={ball.y - dy * back}
+        stroke="#ffffff"
+        strokeOpacity=".35"
+        strokeWidth={10 - 5 * t}
+        strokeLinecap="round"
+      />
+      <circle
+        cx={ball.x - dx * back}
+        cy={ball.y - dy * back}
+        r="9"
+        fill="#ffffff"
+        fillOpacity=".45"
+      />
+      <line
+        x1={ball.x + dx * (r + 6)}
+        y1={ball.y + dy * (r + 6)}
+        x2={ball.x + dx * ahead}
+        y2={ball.y + dy * ahead}
+        stroke={color}
+        strokeWidth="6"
+        strokeDasharray="2 14"
+        strokeLinecap="round"
+      />
+      <path
+        d="M 0 -13 L 20 0 L 0 13 Z"
+        fill={color}
+        transform={`translate(${ball.x + dx * ahead},${ball.y + dy * ahead}) rotate(${(pull.angle * 180) / Math.PI})`}
+      />
+      <circle
+        cx={ball.x}
+        cy={ball.y}
+        r={r + 8 + 14 * t}
+        fill="none"
+        stroke={color}
+        strokeWidth="3"
+        opacity=".8"
+      />
+    </g>
+  );
+}
 function Board({
   pool = false,
   course,
@@ -93,6 +156,9 @@ function Board({
   placement,
   onAim,
   onPlace,
+  onGesture,
+  pull,
+  golf = false,
   interactive = false,
 }: {
   pool?: boolean;
@@ -104,20 +170,32 @@ function Board({
   placement?: Point | null;
   onAim?: (angle: number) => void;
   onPlace?: (p: Point) => void;
+  /** Raw drag input in course coordinates; replaces onAim/onPlace when given. */
+  onGesture?: (kind: "down" | "move" | "up" | "cancel", p: Point, e: React.PointerEvent) => void;
+  /** Golf slingshot: the shot direction and power (1–100) while pulling back. */
+  pull?: { angle: number; power: number } | null;
+  /** The tall slingshot golf board on phones. */
+  golf?: boolean;
   interactive?: boolean;
 }) {
   const surface = useRef<SVGGElement>(null),
     dragging = useRef(false),
     id = useId().replace(/:/g, "");
-  const w = pool ? 1000 : 900,
-    h = 500,
+  const w = pool ? 1000 : (course?.w ?? 900),
+    h = pool ? 500 : (course?.h ?? 500),
+    ballR = pool ? 14 : 12,
     ball = balls.find((b) => b.id === 0 && !b.sunk);
-  const pick = (e: React.PointerEvent) => {
+  const toCourse = (e: React.PointerEvent) => {
     const matrix = surface.current?.getScreenCTM();
-    if (!matrix) return;
+    if (!matrix) return null;
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(
       matrix.inverse(),
     );
+    return { x: p.x, y: p.y };
+  };
+  const pick = (e: React.PointerEvent) => {
+    const p = toCourse(e);
+    if (!p) return;
     if (onPlace) onPlace({ x: p.x, y: p.y });
     else if (ball && onAim) onAim(Math.atan2(p.y - ball.y, p.x - ball.x));
   };
@@ -131,7 +209,7 @@ function Board({
       [28, ball.x, dx],
       [w - 28, ball.x, dx],
       [28, ball.y, dy],
-      [472, ball.y, dy],
+      [h - 28, ball.y, dy],
     ] as const) {
       const d = (edge - at) / axis;
       if (d > 0) distance = Math.min(distance, d);
@@ -152,24 +230,34 @@ function Board({
   }
   return (
     <svg
-      className={`sports-board ${phone ? "phone-board" : ""}`}
-      viewBox={phone ? `0 0 500 ${w}` : `0 0 ${w} 500`}
+      className={`sports-board ${phone ? "phone-board" : ""} ${golf ? "golf-board" : ""}`}
+      viewBox={phone ? `0 0 ${h} ${w}` : `0 0 ${w} ${h}`}
       role="img"
       aria-label={pool ? "Pool table" : `${course?.name} mini golf course`}
       onPointerDown={(e) => {
         if (!interactive) return;
         dragging.current = true;
         e.currentTarget.setPointerCapture(e.pointerId);
-        pick(e);
+        const p = onGesture && toCourse(e);
+        if (p) onGesture("down", p, e);
+        else pick(e);
       }}
       onPointerMove={(e) => {
-        if (dragging.current) pick(e);
+        if (!dragging.current) return;
+        const p = onGesture && toCourse(e);
+        if (p) onGesture("move", p, e);
+        else pick(e);
       }}
-      onPointerUp={() => {
+      onPointerUp={(e) => {
+        if (!dragging.current) return;
         dragging.current = false;
+        const p = onGesture && toCourse(e);
+        if (p) onGesture("up", p, e);
       }}
-      onPointerCancel={() => {
+      onPointerCancel={(e) => {
         dragging.current = false;
+        const p = onGesture && toCourse(e);
+        if (p) onGesture("cancel", p, e);
       }}
       style={{ touchAction: interactive ? "none" : "auto" }}
     >
@@ -185,10 +273,10 @@ function Board({
         <pattern
           id={`${id}grass`}
           width="110"
-          height="500"
+          height={h}
           patternUnits="userSpaceOnUse"
         >
-          <rect width="55" height="500" fill="#ffffff" opacity=".025" />
+          <rect width="55" height={h} fill="#ffffff" opacity=".025" />
         </pattern>
         <filter id={`${id}shadow`}>
           <feDropShadow dx="1" dy="3" stdDeviation="2" floodOpacity=".55" />
@@ -196,14 +284,21 @@ function Board({
       </defs>
       <g
         ref={surface}
-        transform={phone ? "translate(500,0) rotate(90)" : undefined}
+        transform={
+          // Golf phones put the tee at the bottom so you putt up the screen.
+          phone
+            ? golf
+              ? `translate(0,${w}) rotate(-90)`
+              : `translate(${h},0) rotate(90)`
+            : undefined
+        }
       >
         <rect width={w} height={h} rx="30" fill={`url(#${id}rail)`} />
         <rect
           x="22"
           y="22"
           width={w - 44}
-          height="456"
+          height={h - 44}
           rx="20"
           fill={pool ? "#12615d" : "#29895b"}
           stroke={pool ? "#093e3b" : "#57ac78"}
@@ -213,7 +308,7 @@ function Board({
           x="27"
           y="27"
           width={w - 54}
-          height="446"
+          height={h - 54}
           rx="16"
           fill={`url(#${id}grass)`}
         />
@@ -245,6 +340,19 @@ function Board({
         ) : (
           course && (
             <>
+              {course.outside?.map((a, i) => (
+                <rect
+                  key={`o${i}`}
+                  x={a.x - 4}
+                  y={a.y - 4}
+                  width={a.w + 8}
+                  height={a.h + 8}
+                  rx="18"
+                  fill={`url(#${id}rail)`}
+                  stroke="#57ac78"
+                  strokeWidth="8"
+                />
+              ))}
               {course.sand.map((a, i) => (
                 <rect
                   key={`s${i}`}
@@ -279,28 +387,34 @@ function Board({
                   />
                 </g>
               ))}
-              {course.slopes.map((a, i) => (
-                <g key={`sl${i}`}>
-                  <rect
-                    x={a.x}
-                    y={a.y}
-                    width={a.w}
-                    height={a.h}
-                    rx="10"
-                    fill="#9acf7d"
-                    opacity=".25"
-                  />
-                  {[70, 140, 210].map((dx) => (
-                    <path
-                      key={dx}
-                      d={`M ${a.x + dx - 12} ${a.y + a.h / 2 - 12} l 12 12 -12 12`}
-                      stroke="#b7e1a4"
-                      strokeWidth="5"
-                      fill="none"
+              {course.slopes.map((a, i) => {
+                const along = a.w >= a.h,
+                  n = Math.max(1, Math.floor(Math.max(a.w, a.h) / 90)),
+                  turn = (Math.atan2(a.ay, a.ax) * 180) / Math.PI;
+                return (
+                  <g key={`sl${i}`}>
+                    <rect
+                      x={a.x}
+                      y={a.y}
+                      width={a.w}
+                      height={a.h}
+                      rx="10"
+                      fill="#9acf7d"
+                      opacity=".25"
                     />
-                  ))}
-                </g>
-              ))}
+                    {Array.from({ length: n }, (_, k) => (
+                      <path
+                        key={k}
+                        d="M -6 -14 l 12 14 -12 14"
+                        transform={`translate(${along ? a.x + ((k + 0.5) * a.w) / n : a.x + a.w / 2},${along ? a.y + a.h / 2 : a.y + ((k + 0.5) * a.h) / n}) rotate(${turn})`}
+                        stroke="#b7e1a4"
+                        strokeWidth="5"
+                        fill="none"
+                      />
+                    ))}
+                  </g>
+                );
+              })}
               {course.walls.map((a, i) => (
                 <rect
                   key={`r${i}`}
@@ -334,7 +448,7 @@ function Board({
               <circle
                 cx={course.cup.x}
                 cy={course.cup.y}
-                r="18"
+                r="19"
                 fill="#082e1e"
                 stroke="#a6d3b5"
                 strokeWidth="3"
@@ -379,6 +493,9 @@ function Board({
             )}
           </g>
         )}
+        {pull && ball && (
+          <SlingshotGuide ball={ball} pull={pull} r={ballR} />
+        )}
         {balls
           .filter((b) => !b.sunk)
           .map((b) => (
@@ -388,7 +505,7 @@ function Board({
               filter={`url(#${id}shadow)`}
             >
               <circle
-                r={pool ? 14 : 10}
+                r={ballR}
                 fill={
                   pool
                     ? b.id === 0
@@ -422,12 +539,12 @@ function Board({
               )}
               {!pool && b.label && (
                 <text
-                  y="-18"
+                  y="-20"
                   textAnchor="middle"
                   fontSize="13"
                   fontWeight="800"
                   fill="#fff"
-                  transform={phone ? "rotate(-90)" : undefined}
+                  transform={phone ? (golf ? "rotate(90)" : "rotate(-90)") : undefined}
                 >
                   {b.label}
                 </text>
@@ -647,13 +764,75 @@ function GolfAim({
   const p = g.me!,
     [angle, setAngle] = useState(
       Math.atan2(g.course.cup.y - p.ball.y, g.course.cup.x - p.ball.x),
-    );
+    ),
+    [pull, setPull] = useState<{ angle: number; power: number } | null>(null),
+    [busy, setBusy] = useState(false),
+    [hint, setHint] = useState("");
+  const drag = useRef<{ course: Point; x: number; y: number; reach: number } | null>(null);
   const active =
     g.phase === "play" &&
     g.meta.pausedMs === null &&
     !p.done &&
-    time >= p.until;
+    time >= p.until &&
+    !busy;
   const ball = animated([{ id: 0, ...p.ball, sunk: p.holed }], p.shot, time);
+  const putt = async (a: number, power: number) => {
+    setBusy(true);
+    try {
+      navigator.vibrate?.(15);
+    } catch {}
+    try {
+      await send({ type: "shoot", angle: a, power, stroke: p.strokes });
+    } finally {
+      setBusy(false);
+    }
+  };
+  // Slingshot putting: touch anywhere, pull back away from where you want the
+  // ball to go, and let go. Pull distance (on screen) sets the power.
+  const gesture = (
+    kind: "down" | "move" | "up" | "cancel",
+    at: Point,
+    e: React.PointerEvent,
+  ) => {
+    if (kind === "down") {
+      const box = e.currentTarget.getBoundingClientRect();
+      drag.current = {
+        course: at,
+        x: e.clientX,
+        y: e.clientY,
+        reach: Math.max(110, 0.42 * Math.min(box.width, box.height)),
+      };
+      setHint("");
+      return;
+    }
+    const d = drag.current;
+    if (!d) return;
+    if (kind === "cancel") {
+      drag.current = null;
+      setPull(null);
+      return;
+    }
+    const pixels = Math.hypot(e.clientX - d.x, e.clientY - d.y),
+      power = Math.round(Math.min(100, (pixels / d.reach) * 100)),
+      vx = d.course.x - at.x,
+      vy = d.course.y - at.y,
+      a = Math.hypot(vx, vy) > 0.5 ? Math.atan2(vy, vx) : angle;
+    // Short pulls cancel, so a tap or sliding back to the start never putts.
+    const pulled = pixels >= 16;
+    if (kind === "move") {
+      setAngle(a);
+      setPull(pulled ? { angle: a, power: Math.max(1, power) } : null);
+      return;
+    }
+    drag.current = null;
+    setPull(null);
+    if (!pulled) {
+      setHint("Pull back further from the ball's path, then let go.");
+      return;
+    }
+    setAngle(a);
+    void putt(a, Math.max(1, power));
+  };
   return (
     <>
       <Board
@@ -661,9 +840,11 @@ function GolfAim({
         balls={ball}
         time={time - g.courseEpoch}
         phone
-        aim={active ? angle : undefined}
+        golf
+        aim={active && !pull ? angle : undefined}
+        pull={active ? pull : null}
         interactive={active}
-        onAim={setAngle}
+        onGesture={gesture}
       />
       {p.shot?.water && (
         <p className="text-center text-accent">
@@ -681,15 +862,40 @@ function GolfAim({
           }
         />
       ) : (
-        <Controls
-          angle={angle}
-          setAngle={setAngle}
-          canShoot={active}
-          label="Putt"
-          send={(power) =>
-            send({ type: "shoot", angle, power, stroke: p.strokes })
-          }
-        />
+        <>
+          <div className="golf-power" aria-live="polite">
+            <div className="golf-power-bar">
+              <span
+                style={{
+                  width: `${pull?.power ?? 0}%`,
+                  background: `hsl(${Math.round(120 - 1.2 * (pull?.power ?? 0))} 90% 55%)`,
+                }}
+              />
+            </div>
+            <p className="text-center text-sm text-muted">
+              {busy
+                ? "Putting…"
+                : !active
+                  ? "Wait for your ball to stop."
+                  : pull
+                    ? `Power ${pull.power}% · let go to putt, slide back to cancel`
+                    : hint ||
+                      "Drag back from anywhere, like a slingshot. Let go to putt."}
+            </p>
+          </div>
+          <details className="golf-fine">
+            <summary className="text-sm text-muted">Precise aim and power</summary>
+            <Controls
+              angle={angle}
+              setAngle={setAngle}
+              canShoot={active}
+              label="Putt"
+              send={(power) =>
+                send({ type: "shoot", angle, power, stroke: p.strokes })
+              }
+            />
+          </details>
+        </>
       )}
       <p className="text-center text-sm text-muted">
         {p.strokes} strokes · Par {g.course.par} · Water +1 · Maximum 12
@@ -1081,8 +1287,9 @@ export function GolfSetup({
         }
       />
       <p className="text-sm text-muted">
-        Nine original holes with banks, sand, water, slopes and moving bumpers.
-        Everybody gets the same course.
+        Nine big original holes with doglegs, an island green, sand, water,
+        slopes and moving bumpers. Drag back and let go to putt. Everybody gets
+        the same course.
       </p>
     </>
   );
