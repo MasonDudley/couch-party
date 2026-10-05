@@ -18,6 +18,21 @@ export interface HouseCard extends Card {
   createdAt: number;
 }
 
+export const FEEDBACK_CATEGORIES = ["bug", "error", "improvement", "game_request"] as const;
+export type FeedbackCategory = (typeof FEEDBACK_CATEGORIES)[number];
+
+export interface Feedback {
+  id: string;
+  gameName: string;
+  roomCode: string;
+  playerName: string;
+  category: FeedbackCategory;
+  message: string;
+  createdAt: string;
+}
+
+export type NewFeedback = Omit<Feedback, "id" | "createdAt">;
+
 export interface Store {
   kind: "memory" | "supabase";
   createRoom(state: RoomState, ipHash: string): Promise<boolean>;
@@ -32,6 +47,9 @@ export interface Store {
   addHouse(keyHash: string, cards: HouseSaveCard[], roomCode: string): Promise<void>;
   updateHouse(keyHash: string, id: string, card: Partial<Card>): Promise<boolean>;
   deleteHouse(keyHash: string, id: string): Promise<boolean>;
+  addFeedback(entry: NewFeedback): Promise<void>;
+  /** Newest first. */
+  listFeedback(filter: { gameName?: string; category?: string; limit?: number }): Promise<Feedback[]>;
 }
 
 // ---------------------------------------------------------------------------
@@ -41,12 +59,14 @@ interface MemoryData {
   rooms: Map<string, StoredRoom & { updatedAt: number; createdAt: number; ipHash: string }>;
   presence: Map<string, Presence>;
   house: Map<string, HouseCard[]>;
+  feedback: Feedback[];
 }
 
 const globalForStore = globalThis as unknown as { __cpMemory?: MemoryData };
 
 function memoryStore(): Store {
-  const data = (globalForStore.__cpMemory ??= { rooms: new Map(), presence: new Map(), house: new Map() });
+  const data = (globalForStore.__cpMemory ??= { rooms: new Map(), presence: new Map(), house: new Map(), feedback: [] as Feedback[] });
+  data.feedback ??= []; // a memory store created before feedback existed (dev hot reload)
   return {
     kind: "memory",
     async createRoom(state, ipHash) {
@@ -112,6 +132,16 @@ function memoryStore(): Store {
       const next = list.filter((h) => h.houseCardId !== id);
       data.house.set(keyHash, next);
       return next.length !== list.length;
+    },
+    async addFeedback(entry) {
+      data.feedback.push({ ...entry, id: crypto.randomUUID(), createdAt: new Date().toISOString() });
+    },
+    async listFeedback({ gameName, category, limit = 500 }) {
+      return data.feedback
+        .filter((f) => (!gameName || f.gameName === gameName) && (!category || f.category === category))
+        .reverse()
+        .slice(0, limit)
+        .map((f) => ({ ...f }));
     },
   };
 }
@@ -259,6 +289,36 @@ function supabaseStore(db: SupabaseClient): Store {
         .select("id");
       fail(error);
       return (data?.length ?? 0) > 0;
+    },
+    async addFeedback(entry) {
+      const { error } = await db.from("game_feedback").insert({
+        game_name: entry.gameName,
+        room_code: entry.roomCode,
+        player_name: entry.playerName,
+        category: entry.category,
+        message: entry.message,
+      });
+      fail(error);
+    },
+    async listFeedback({ gameName, category, limit = 500 }) {
+      let q = db
+        .from("game_feedback")
+        .select("id, game_name, room_code, player_name, category, message, created_at")
+        .order("created_at", { ascending: false })
+        .limit(limit);
+      if (gameName) q = q.eq("game_name", gameName);
+      if (category) q = q.eq("category", category);
+      const { data, error } = await q;
+      fail(error);
+      return (data ?? []).map((r) => ({
+        id: String(r.id),
+        gameName: r.game_name,
+        roomCode: r.room_code,
+        playerName: r.player_name,
+        category: r.category,
+        message: r.message,
+        createdAt: r.created_at,
+      }));
     },
   };
 }

@@ -95,6 +95,17 @@ anywhere on the tall course board and let go; pull distance sets the power, and 
 Late arrivals can play from the next round in round-based games. Mafia and Doodle
 Telephone keep their original roster; late arrivals watch until the next game.
 
+## Player feedback
+
+When a game ends, every phone gets a small feedback sticker over the bottom of the
+leaderboard: tap Bug, Error, Improvement or Game request, add an optional line, and
+send. Skip ✕ closes it for that game; the leaderboard and host buttons stay
+scrollable above it. Submissions go to the `game_feedback` table
+(`supabase/migrations/20261005000000_game_feedback.sql`). Read them at `/feedback`
+(not linked in the app), newest first, filtered by game and type. Its admin key is
+`FEEDBACK_ADMIN_KEY`, or `CRON_SECRET` when that isn't set; the in-memory dev
+server needs no key.
+
 ## Development
 
 ```bash
@@ -112,6 +123,7 @@ node scripts/simulate-hub.mjs http://localhost:3000 # all seven additional games
 node scripts/qa-screens.mjs "wordrush,pool" # TV + phone screenshots in /tmp/qa (needs Chrome)
 BOTS=10 node scripts/qa-flow.mjs   # lobby, recap and play-again screens with a full room
 node scripts/qa-phones.mjs trivia  # phones-only room: invite, room screen, full screen
+BASE=http://localhost:3001 node scripts/qa-feedback.mjs  # feedback sticker: send, skip, admin inbox
 ```
 
 Without Supabase credentials, rooms stay in memory and disappear when the server

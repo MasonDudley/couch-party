@@ -17,6 +17,7 @@ import { AnimatedNumber, Avatar, QR } from "@/components/ui";
 import { setNoTv, Status, tv } from "@/components/game";
 import { JoinForm } from "./JoinForm";
 import { RoomScreen } from "./RoomScreen";
+import { FeedbackSticker } from "./FeedbackSticker";
 import { HostMenu, hostNeedsAttention } from "./HostMenu";
 
 type Send = (a: unknown) => Promise<boolean>;
@@ -124,6 +125,11 @@ function Controller({ code, seat, onLostSeat }: { code: string; seat: Seat; onLo
           )}
         </div>
         {view.game?.finished && view.me.isHost && <AfterGame view={view} send={send} />}
+        <FeedbackSticker
+          code={code}
+          token={seat.token}
+          finished={view.game?.finished ? { id: view.game.id, number: view.gameNumber } : null}
+        />
       </div>
       {menuOpen && view.me.isHost && (
         <HostMenu view={view} send={send} sendGame={sendGame} token={seat.token} onClose={closeMenu} />

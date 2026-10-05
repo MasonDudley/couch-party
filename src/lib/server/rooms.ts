@@ -7,8 +7,9 @@ import { after } from "next/server";
 import { GameError } from "@/lib/hub/kit";
 import { addPlayer, applyHubAction, createHubState, maintainHub, moduleFor } from "@/lib/hub/engine";
 import { buildHubView, type HubView } from "@/lib/hub/view";
-import type { Actor, HouseSaveCard, HubState } from "@/lib/hub/types";
-import { getStore, type Store } from "./store";
+import type { Actor, GameId, HouseSaveCard, HubState } from "@/lib/hub/types";
+import { GAME_INFO } from "@/games/catalog";
+import { FEEDBACK_CATEGORIES, getStore, type FeedbackCategory, type Store } from "./store";
 
 const CODE_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ"; // no vowels: avoids accidental words and I/O confusion
 export const ROOM_TTL_MS = 6 * 60 * 60 * 1000;
@@ -260,4 +261,32 @@ export async function refreshHouseCount(code: string) {
   await mutate(code, async (draft) => {
     if (draft.houseKeyHash) draft.houseCount = (await store.listHouse(draft.houseKeyHash)).length;
   });
+}
+
+// ---------------------------------------------------------------------------
+// Post-game feedback. Any seated player may send it; the room's state is untouched.
+
+export const FEEDBACK_MAX_LENGTH = 500;
+
+export async function submitFeedback(code: string, token: string | null, body: Record<string, unknown>) {
+  const store = getStore();
+  const room = await loadOrThrow(store, code);
+  const actor = authenticate(room.state, token);
+  if (actor?.kind !== "player") throw new GameError("You're not in this room.", 401);
+  const player = room.state.players.find((p) => p.id === actor.id)!;
+  const category = String(body.category ?? "") as FeedbackCategory;
+  if (!FEEDBACK_CATEGORIES.includes(category)) throw new GameError("Pick a feedback type.");
+  const message = String(body.message ?? "").trim().slice(0, FEEDBACK_MAX_LENGTH);
+  // The phone names the game it just finished; the host may already have moved on.
+  const sent = String(body.game ?? "") as GameId;
+  const gameId = Object.hasOwn(GAME_INFO, sent) ? sent : room.state.game?.id;
+  if (!gameId) throw new GameError("No game to give feedback on.");
+  await store.addFeedback({
+    gameName: GAME_INFO[gameId].name,
+    roomCode: code,
+    playerName: player.name,
+    category,
+    message,
+  });
+  return { ok: true };
 }
