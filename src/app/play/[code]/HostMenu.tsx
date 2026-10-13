@@ -116,17 +116,30 @@ export function HostMenu({
 
           <Section title="Game">
             {inGame && (
-              <button
-                className="btn btn-danger"
-                onClick={() => {
-                  if (confirm(`End ${GAME_INFO[view.game!.id].name} now and show the results?`)) {
-                    void send({ type: "endGame" });
-                    onClose();
-                  }
-                }}
-              >
-                End this game
-              </button>
+              <>
+                <button
+                  className="btn btn-danger"
+                  onClick={() => {
+                    if (confirm(`End ${GAME_INFO[view.game!.id].name} now? The current leader gets the trophy.`)) {
+                      void send({ type: "endGame" });
+                      onClose();
+                    }
+                  }}
+                >
+                  🏆 End now and crown the leader
+                </button>
+                <button
+                  className="btn"
+                  onClick={() => {
+                    if (confirm(`End ${GAME_INFO[view.game!.id].name} now without awarding trophies?`)) {
+                      void send({ type: "endGame", award: false });
+                      onClose();
+                    }
+                  }}
+                >
+                  End now, no trophies
+                </button>
+              </>
             )}
             {view.game && (
               <button

@@ -144,4 +144,4 @@ export type SwayAction =
   | { type: "requestSkip" }
   | { type: "report" }
   | { type: "keepVote"; keep: boolean }
-  | { type: "hostKeep"; keep: boolean };
+  | { type: "hostKeep"; keep: boolean; phaseId?: number };

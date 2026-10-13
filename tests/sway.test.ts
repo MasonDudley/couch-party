@@ -123,3 +123,30 @@ describe("sway flow", () => {
     expect(r.hub.pendingHouseSaves).toHaveLength(1);
   });
 });
+
+describe("sway upkeep", () => {
+  it("drops a removed player's points so they can't take the trophy", () => {
+    const r = makeRoom(4, (h) => (h.gameSettings.sway = { decks: ["christianity"], maxHeat: 2, rounds: 3 }));
+    r.act("p0", { type: "startGame" });
+    sway(r).stats.p1 = { score: 3, persuasion: 3, openness: 0 };
+    sway(r).stats.p3 = { score: 9, persuasion: 9, openness: 0 };
+    r.act("p0", { type: "removePlayer", playerId: "p3" });
+    r.act("p0", { type: "endGame" });
+    expect(sway(r).stats.p3).toBeUndefined();
+    expect(r.hub.players.find((p) => p.id === "p1")!.trophies).toBe(1);
+  });
+  it("keeps only the cards a set-length game can reach", () => {
+    const r = makeRoom(4, (h) => (h.gameSettings.sway = { decks: ["christianity"], maxHeat: 2, rounds: 3 }));
+    r.act("p0", { type: "startGame" });
+    expect(sway(r).queue.length).toBeLessThanOrEqual(3 + 20 - 1);
+  });
+  it("holds a paused vote even when everyone has voted", () => {
+    const r = makeRoom(4, (h) => (h.gameSettings.sway = { decks: ["christianity"], maxHeat: 2, rounds: 3 }));
+    r.act("p0", { type: "startGame" });
+    r.game("p0", { type: "pause" });
+    voteAll(r, { p0: "A", p1: "A", p2: "B", p3: "B" });
+    expect(sway(r).phase).toBe("opening_vote");
+    r.game("p0", { type: "resume" });
+    expect(sway(r).phase).toBe("split");
+  });
+});

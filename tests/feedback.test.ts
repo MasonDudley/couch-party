@@ -71,6 +71,14 @@ describe("post-game feedback", () => {
     expect((await getView(code, guest.token)).game?.finished).toBe(false);
   });
 
+  it("throttles a player who sends a flood of notes", async () => {
+    const { code, guest, host } = await room();
+    for (let i = 0; i < 10; i++) await submitFeedback(code, guest.token, { game: "trivia", category: "bug", message: String(i) });
+    await expect(submitFeedback(code, guest.token, { game: "trivia", category: "bug" })).rejects.toMatchObject({ status: 429 });
+    // Others in the room are unaffected.
+    await submitFeedback(code, host.token, { game: "trivia", category: "bug" });
+  });
+
   it("lists newest first with game and type filters, behind the admin key", async () => {
     const { code, guest } = await room();
     await submitFeedback(code, guest.token, { game: "trivia", category: "bug", message: "one" });

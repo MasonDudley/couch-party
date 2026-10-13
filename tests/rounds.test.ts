@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeRoom, type TestRoom } from "./helpers";
+import { applyHubAction } from "@/lib/hub/engine";
 import type { RoundId, RoundView, State } from "@/games/rounds/module";
 import { QUESTIONS, WORDS, NUMBERS } from "@/games/rounds/content";
 import { PACKS, QUESTION_COUNTS } from "@/games/rounds/packs";
@@ -97,6 +98,28 @@ describe("Trivia Night", () => {
     expect(state(r).scores.p0).toBeGreaterThan(state(r).scores.p1);
     expect(state(r).scores.p1).toBeGreaterThanOrEqual(100);
   });
+  it("scores speed from when the tap arrived, not when a busy room saved it", () => {
+    const r = room("trivia");
+    const correct = state(r).options.find((o) => o.truth)!;
+    const arrived = r.clock.now;
+    r.clock.now += 2000; // two seconds of write retries
+    applyHubAction(
+      r.hub,
+      { kind: "player", id: "p1" },
+      { type: "game", action: { type: "vote", choice: correct.id, phaseId: state(r).phaseId } },
+      { now: r.clock.now, presence: r.present(), receivedAt: arrived },
+    );
+    expect(state(r).earned.p1).toBe(200);
+  });
+  it("holds answers while the host has paused the question", () => {
+    const r = room("trivia");
+    const correct = state(r).options.find((o) => o.truth)!;
+    act(r, "p0", { type: "pause" });
+    expect(() => act(r, "p1", { type: "vote", choice: correct.id })).toThrow(/paused/);
+    act(r, "p0", { type: "resume" });
+    act(r, "p1", { type: "vote", choice: correct.id });
+    expect(state(r).choices.p1).toBe(correct.id);
+  });
   it("plays five rounds through the hub and awards exactly one trophy", () => {
     const r = room("trivia");
     for (let n = 0; n < 5; n++) {
@@ -184,6 +207,13 @@ describe("Close Call", () => {
       expect(() => act(r, "p0", { type: "answer", text })).toThrow(/number/);
     act(r, "p0", { type: "answer", text: "123.5" });
     expect(JSON.stringify(r.view("p1"))).not.toContain("123.5");
+  });
+  it("accepts estimates typed with thousands separators", () => {
+    const r = room("closecall");
+    act(r, "p0", { type: "answer", text: "1,500" });
+    act(r, "p1", { type: "answer", text: "2 000 000" });
+    expect(state(r).submissions.p0).toBe("1500");
+    expect(state(r).submissions.p1).toBe("2000000");
   });
 });
 
@@ -283,5 +313,25 @@ describe("Trivia countdown and automatic pace", () => {
     expect(state(manual).phase).toBe("reveal");
     advance(manual);
     expect(state(manual).phase).toBe("ready");
+  });
+});
+
+describe("round upkeep", () => {
+  it("only carries the questions the game will ask", () => {
+    const r = room("trivia");
+    expect(state(r).deck).toHaveLength(4); // five rounds, one on screen
+  });
+  it("accepts an answer that arrived before the deadline but saved after it", () => {
+    const r = room("trivia");
+    const correct = state(r).options.find((o) => o.truth)!;
+    const endsAt = state(r).timer.endsAt!;
+    r.clock.now = endsAt + 200;
+    applyHubAction(
+      r.hub,
+      { kind: "player", id: "p1" },
+      { type: "game", action: { type: "vote", choice: correct.id, phaseId: state(r).phaseId } },
+      { now: r.clock.now, presence: r.present(), receivedAt: endsAt - 300 },
+    );
+    expect(state(r).choices.p1).toBe(correct.id);
   });
 });

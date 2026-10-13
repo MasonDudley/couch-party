@@ -3,16 +3,53 @@
 // Phones-only rooms: every phone carries a small copy of the TV ("the room
 // screen"). It's the real TV layout rendered in a fixed-size frame and scaled to
 // fit, so every game works without a phone-specific results screen. Tap it to
-// fill the phone sideways.
+// fill the phone sideways. The frame doesn't fetch anything itself: this page
+// hands it the snapshots it already has.
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { HubView } from "@/lib/hub/view";
+import { ROOM_SCREEN_READY, ROOM_SCREEN_VIEW } from "@/lib/client/roomScreen";
 
 const W = 1024;
 const H = 640;
 const HIDDEN_KEY = "cp.roomScreenHidden";
 
-export function RoomScreen({ code, inline = true }: { code: string; inline?: boolean }) {
+export function RoomScreen({
+  code,
+  view,
+  serverNow,
+  inline = true,
+}: {
+  code: string;
+  view: HubView;
+  serverNow: () => number;
+  inline?: boolean;
+}) {
   const box = useRef<HTMLButtonElement>(null);
+  const iframe = useRef<HTMLIFrameElement>(null);
+  const latest = useRef({ view, serverNow });
+  const post = useCallback(() => {
+    const { view: v, serverNow: now } = latest.current;
+    iframe.current?.contentWindow?.postMessage(
+      { type: ROOM_SCREEN_VIEW, view: v, offset: now() - Date.now() },
+      window.location.origin,
+    );
+  }, []);
+
+  // A newly mounted frame says it's ready; answer with the current snapshot.
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (e.origin !== window.location.origin || e.source !== iframe.current?.contentWindow) return;
+      if ((e.data as { type?: string })?.type === ROOM_SCREEN_READY) post();
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [post]);
+  // …and every fresh snapshot after that.
+  useEffect(() => {
+    latest.current = { view, serverNow };
+    post();
+  }, [view, serverNow, post]);
   const [width, setWidth] = useState(0);
   const [full, setFull] = useState(false);
   const [hidden, setHidden] = useState(() => {
@@ -80,6 +117,7 @@ export function RoomScreen({ code, inline = true }: { code: string; inline?: boo
 
   const frame = (
     <iframe
+      ref={iframe}
       src={`/tv/${code}?screen`}
       title="Room screen"
       className="pointer-events-none block border-0"

@@ -209,7 +209,7 @@ export function buildSwayView(state: SwayState, viewerId: string | null, ctx: Ga
       reported: Boolean(round?.reports.includes(viewerId)),
       keepVote: round?.keep && viewerId in round.keep.votes ? round.keep.votes[viewerId] : null,
       canKeepVote: Boolean(round?.keep?.eligible.includes(viewerId)) && state.settings.keepThreshold !== "host",
-      isAuthor: round?.card.authorId === viewerId,
+      isAuthor: state.settings.authorReveal !== "never" && round?.card.authorId === viewerId,
       submissions: state.submissions.filter((s) => s.authorId === viewerId).map((s) => ({ id: s.id, card: publicCard(s.card) })),
     };
   }
@@ -228,7 +228,9 @@ export function buildSwayView(state: SwayState, viewerId: string | null, ctx: Ga
   }
 
   const timed = ["opening_vote", "discussion", "final_vote"].includes(state.phase);
-  const progressPhase = ["submit", "opening_vote", "final_vote", "keep"].includes(state.phase);
+  const progressPhase =
+    ["submit", "opening_vote", "final_vote"].includes(state.phase) ||
+    (state.phase === "keep" && state.settings.authorReveal !== "never");
   const result = round?.result;
   const meta: GameMeta = {
     // Keep-vote resolution changes the screen too, so include it.

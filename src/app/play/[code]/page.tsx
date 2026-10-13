@@ -19,6 +19,7 @@ import { JoinForm } from "./JoinForm";
 import { RoomScreen } from "./RoomScreen";
 import { FeedbackSticker } from "./FeedbackSticker";
 import { HostMenu, hostNeedsAttention } from "./HostMenu";
+import { ProfileSheet } from "./ProfileSheet";
 
 type Send = (a: unknown) => Promise<boolean>;
 
@@ -54,7 +55,10 @@ function Controller({ code, seat, onLostSeat }: { code: string; seat: Seat; onLo
   const countdown = useCountdown(view, serverNow);
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
-  const sendGame = useCallback((action: unknown) => send({ type: "game", action }), [send]);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const closeProfile = useCallback(() => setProfileOpen(false), []);
+  const gameNumber = view?.gameNumber;
+  const sendGame = useCallback((action: unknown) => send({ type: "game", gameNumber, action }), [send, gameNumber]);
 
   useEffect(() => {
     if (error?.status === 401) onLostSeat("Your old seat wasn't found, so join again with your name.");
@@ -108,14 +112,14 @@ function Controller({ code, seat, onLostSeat }: { code: string; seat: Seat; onLo
 
   return (
     <Shell>
-      <TopBar view={view} onMenu={() => setMenuOpen(true)} />
+      <TopBar view={view} onMenu={() => setMenuOpen(true)} onProfile={() => setProfileOpen(true)} />
       {offline && (
         <div role="status" className="mx-4 rounded-xl bg-accent px-4 py-2 text-center font-bold text-black">
           Reconnecting… your seat is saved.
         </div>
       )}
       <div className="flex flex-1 flex-col gap-6 px-4 pt-4 pb-8" onPointerDown={unlockAudio}>
-        {view.noTv && view.game && <RoomScreen code={code} inline={view.game.id !== "minigolf" && view.game.id !== "pool"} />}
+        {view.noTv && view.game && <RoomScreen code={code} view={view} serverNow={serverNow} inline={view.game.id !== "minigolf" && view.game.id !== "pool"} />}
         {view.noTv && !view.game && <Invite code={code} />}
         <div key={stageKey} className="anim-phase flex flex-col gap-6">
           {view.game && screens ? (
@@ -131,6 +135,7 @@ function Controller({ code, seat, onLostSeat }: { code: string; seat: Seat; onLo
           finished={view.game?.finished ? { id: view.game.id, number: view.gameNumber } : null}
         />
       </div>
+      {profileOpen && <ProfileSheet me={view.me} send={send} onClose={closeProfile} />}
       {menuOpen && view.me.isHost && (
         <HostMenu view={view} send={send} sendGame={sendGame} token={seat.token} onClose={closeMenu} />
       )}
@@ -353,16 +358,20 @@ function Shell({ children }: { children: React.ReactNode }) {
   return <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col bg-bg">{children}</main>;
 }
 
-function TopBar({ view, onMenu }: { view: HubView; onMenu: () => void }) {
+function TopBar({ view, onMenu, onProfile }: { view: HubView; onMenu: () => void; onProfile: () => void }) {
   const me = view.me!;
   const meta = view.game?.view.meta;
   const score = (meta?.displayScores ?? meta?.scores)?.[me.id];
   const unit = meta?.scoreUnit ?? "pts";
   return (
     <header className="sticky top-0 z-40 flex items-center gap-3 border-b border-white/10 bg-bg/95 px-4 py-3 backdrop-blur">
-      <Avatar player={me} size={40} />
+      <button className="shrink-0 rounded-full" aria-label="Change your name or icon" onClick={onProfile}>
+        <Avatar player={me} size={40} />
+      </button>
       <div className="min-w-0 flex-1">
-        <div className="truncate font-bold">{me.name}</div>
+        <button className="block max-w-full truncate text-left font-bold" onClick={onProfile}>
+          {me.name} <span className="text-xs font-normal text-muted">✏️</span>
+        </button>
         <div className="truncate text-sm text-muted">
           {me.isHost ? "👑 Host" : view.game ? GAME_INFO[view.game.id].name : "Lobby"}
           {score !== undefined && (

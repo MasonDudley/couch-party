@@ -15,6 +15,10 @@ export interface Frame {
   t: number;
   balls: Ball[];
 }
+// Replay frames only feed the animation, so they're stored coarsely (a tenth of
+// a table unit, a millisecond); the final frame keeps exact positions.
+const tenth = (n: number) => Math.round(n * 10) / 10;
+const ms = (n: number) => Math.round(n * 1000) / 1000;
 export interface Shot {
   id: number;
   at: number;
@@ -309,8 +313,8 @@ export function simulatePool(
       }
     if (step % 6 === 0)
       frames.push({
-        t,
-        balls: balls.map(({ id, x, y, sunk }) => ({ id, x, y, sunk })),
+        t: ms(t),
+        balls: balls.map(({ id, x, y, sunk }) => ({ id, x: tenth(x), y: tenth(y), sunk })),
       });
     if (balls.every((b) => b.sunk || Math.hypot(b.vx, b.vy) < 3)) break;
   }
@@ -453,7 +457,7 @@ export function simulateGolf(
           b.vy += slope.ay * dt;
         }
     if (step % 6 === 0)
-      frames.push({ t, balls: [{ id: 0, x: b.x, y: b.y, sunk: false }] });
+      frames.push({ t: ms(t), balls: [{ id: 0, x: tenth(b.x), y: tenth(b.y), sunk: false }] });
     if (Math.hypot(b.vx, b.vy) < 3) break;
   }
   frames.push({ t, balls: [{ id: 0, x: b.x, y: b.y, sunk: holed }] });
@@ -469,6 +473,16 @@ export function simulateGolf(
     water,
     holed,
   };
+}
+/**
+ * The shot as screens need it: once its replay is over (with a margin for slow
+ * clocks) the frames are dropped, since nothing samples them any more and they
+ * are most of the payload.
+ */
+export function settledShot(shot: Shot | null, now: number): Shot | null {
+  return shot && shot.frames.length && now > shot.at + shot.duration * 1000 + 1500
+    ? { ...shot, frames: [] }
+    : shot;
 }
 export function sampleShot(shot: Shot, seconds: number): Ball[] {
   const frames = shot.frames;

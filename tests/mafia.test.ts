@@ -98,4 +98,36 @@ describe("Mafia", () => {
     r.tick(31000);
     expect(st(r).phase).toBe("verdict");
   });
+  it("shows Mafia their teammates' night picks, and nobody else", () => {
+    const r = room(8);
+    const roles = st(r).roles;
+    const [m1, m2] = Object.keys(roles).filter((id) => roles[id] === "mafia");
+    const villager = Object.keys(roles).find((id) => roles[id] === "villager")!;
+    advance(r);
+    act(r, m1, { type: "nightAction", target: villager });
+    const mine = (id: string) => (r.view(id).game!.view as MafiaView).me!;
+    expect(mine(m2).teamPicks).toEqual({ [m1]: villager });
+    expect(mine(m1).teamPicks).toEqual({});
+    expect(mine(villager).teamPicks).toEqual({});
+    expect(JSON.stringify(r.view("display"))).not.toContain(`"${m1}":"${villager}"`);
+  });
+  it("keeps the detective's past results", () => {
+    const r = room();
+    fixed(r);
+    advance(r);
+    act(r, "p3", { type: "nightAction", target: "p4" });
+    advance(r); // dawn
+    advance(r); // discuss
+    advance(r); // vote
+    advance(r); // verdict: nobody voted
+    advance(r); // night 2
+    act(r, "p3", { type: "nightAction", target: "p1" });
+    advance(r);
+    const me = (r.view("p3").game!.view as MafiaView).me!;
+    expect(me.intelHistory).toEqual([
+      { day: 1, target: "p4", mafia: false },
+      { day: 2, target: "p1", mafia: true },
+    ]);
+    expect((r.view("p2").game!.view as MafiaView).me!.intelHistory).toEqual([]);
+  });
 });

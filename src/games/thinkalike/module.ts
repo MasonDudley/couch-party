@@ -332,15 +332,19 @@ export const thinkAlike: GameModule<State, Settings> = {
     }
   },
   maintain(s, ctx) {
-    if (s.phase !== "answer") return;
+    if (s.phase !== "answer" || s.timer.pausedMs !== null) return;
     const active = s.participants.filter((id) => ctx.connected(id));
     const answered = Object.keys(s.answers).length;
     if (
       timerExpired(s.timer, ctx.now) ||
       (answered > 0 && active.every((id) => s.answers[id]))
     ) {
-      if (answered === 0)
-        return setPhase(s, "answer", s.settings.seconds * 1000, ctx.now); // nobody answered; try again
+      if (answered === 0) {
+        // Nobody answered: try again, but not in an empty room (that would
+        // rewrite the room every round forever and it would never expire).
+        if (!ctx.players.some((p) => ctx.connected(p.id))) return;
+        return setPhase(s, "answer", s.settings.seconds * 1000, ctx.now);
+      }
       closeAnswers(s, ctx);
     }
   },
@@ -357,13 +361,14 @@ export const thinkAlike: GameModule<State, Settings> = {
     );
     return leaders(eligible);
   },
-  onPlayerRemoved(s, id) {
+  onPlayerRemoved(s, id, ctx) {
     s.participants = s.participants.filter((p) => p !== id);
     delete s.answers[id];
     delete s.scores[id];
     for (const g of s.groups) g.members = g.members.filter((m) => m !== id);
     s.groups = s.groups.filter((g) => g.members.length > 0);
     if (s.sheep === id) s.sheep = null;
+    if (s.phase === "group" && s.groups.length <= 1) reveal(s, ctx);
   },
   view: buildView,
 };

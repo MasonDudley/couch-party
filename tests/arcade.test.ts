@@ -276,7 +276,7 @@ describe("Puzzle games", () => {
   });
 });
 describe("Arcade and risk games", () => {
-  it("accepts only one tap per target with a narrow previous-frame grace", () => {
+  it("accepts only one tap per target with a short previous-frame grace", () => {
     const r = room("taptarget");
     play(r);
     const frame = s(r).item.tap[0];
@@ -296,10 +296,25 @@ describe("Arcade and risk games", () => {
       cell: frame.cells.indexOf(frame.target),
     });
     expect(s(r).players.p1.tapPoints).toBe(100);
-    r.tick(151);
+    r.tick(701);
     expect(() => act(r, "p1", { type: "tap", index: 0, cell: 0 })).toThrow(
       /changed/,
     );
+  });
+  it("deals more targets when the host adds time", () => {
+    const r = room("taptarget");
+    play(r);
+    const before = s(r).item.tap.length;
+    act(r, "p0", { type: "addTime", seconds: 15 });
+    expect(s(r).item.tap.length).toBeGreaterThanOrEqual(
+      Math.ceil(s(r).timer.total! / 2200) + 1,
+    );
+    expect(s(r).item.tap.length).toBeGreaterThan(before);
+    r.tick(30000 + 1000);
+    const index = Math.floor((r.clock.now - s(r).startedAt) / 2200);
+    const frame = s(r).item.tap[index];
+    act(r, "p1", { type: "tap", index, cell: frame.cells.indexOf(frame.target) });
+    expect(s(r).players.p1.tapPoints).toBeGreaterThanOrEqual(100);
   });
   it("keeps trivia truth private and makes bank versus risk meaningful", () => {
     const r = room("riskit");

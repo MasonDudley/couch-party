@@ -197,7 +197,7 @@ export function PhoneRecap({
   const rankNo = 1 + Object.values(scores).filter((s) => s > score).length;
   const tied = Object.values(scores).filter((s) => s === score).length > 1;
   const won = winnerIds ? winnerIds.includes(me.id) : rankNo === 1 && score > 0;
-  if (!winnerIds && Object.values(scores).every((s) => s <= 0))
+  if (!winnerIds?.length && Object.values(scores).every((s) => s <= 0))
     return (
       <Status
         emoji="🎬"

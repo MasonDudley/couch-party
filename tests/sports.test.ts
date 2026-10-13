@@ -12,6 +12,7 @@ import {
 import {
   resolvePool,
   type PoolState,
+  type PoolView,
 } from "@/games/sports/pool";
 import type { GolfState, GolfView } from "@/games/sports/golf";
 const golf = (r: TestRoom) => r.state<GolfState>(),
@@ -269,6 +270,22 @@ describe("Pool rules and multiplayer turns", () => {
     act(r, s.shooter, { type: "place", x: 200, y: 200 });
     expect(s.ballInHand).toBe(false);
   });
+  it("hands the break to a teammate if the shooter is removed during the countdown", () => {
+    const r = makeRoom(4, (h) => {
+      h.selectedGame = "pool";
+    });
+    r.act("p0", { type: "startGame" });
+    const s = pool(r);
+    expect(s.phase).toBe("ready");
+    expect(s.shooter).toBe("p0");
+    r.act("p0", { type: "passHost", playerId: "p1" });
+    r.act("p1", { type: "removePlayer", playerId: "p0" });
+    expect(s.shooter).toBe("p2");
+    r.tick(5000);
+    expect(s.phase).toBe("turn");
+    act(r, "p2", { type: "shoot", angle: 0, power: 100 });
+    expect(s.phase).toBe("rolling");
+  });
   it("handles scratch, no contact, wrong group, legal pockets and eight-ball wins/losses", () => {
     const r = room("pool"),
       s = pool(r);
@@ -380,5 +397,34 @@ describe("Sports pause retries", () => {
     r.tick(2000); act(r,"p0",{type:"pause"});
     expect(s.pausedAt).toBe(frozen);
     expect((r.view("display").game!.view as GolfView).now).toBe(frozen);
+  });
+});
+
+describe("Replay payloads and idle tables", () => {
+  it("drops pool replay frames from views once the replay is over", () => {
+    const r = room("pool"),
+      s = pool(r);
+    act(r, "p0", { type: "shoot", angle: 0, power: 100 });
+    const frames = s.shot!.frames.length;
+    expect((r.view("p1").game!.view as PoolView).shot!.frames).toHaveLength(frames);
+    r.tick(s.shot!.duration * 1000 + 2000);
+    expect((r.view("p1").game!.view as PoolView).shot!.frames).toEqual([]);
+    expect(s.shot!.frames).toHaveLength(frames); // the stored shot is untouched
+  });
+  it("drops golf replay frames from views once the ball has stopped", () => {
+    const r = room("minigolf");
+    act(r, "p0", { type: "shoot", angle: 0, power: 30, stroke: 0 });
+    const shot = golf(r).players.p0.shot!;
+    expect((r.view("p1").game!.view as GolfView).players.p0.shot!.frames.length).toBeGreaterThan(0);
+    r.tick(shot.duration * 1000 + 2000);
+    const view = r.view("p0").game!.view as GolfView;
+    expect(view.players.p0.shot!.frames).toEqual([]);
+    expect(view.me!.shot!.frames).toEqual([]);
+  });
+  it("doesn't pass turns around an empty table", () => {
+    const r = room("pool");
+    const phaseId = pool(r).phaseId;
+    r.tick(10 * 60_000, ["p0", "p1"]);
+    expect(pool(r).phaseId).toBe(phaseId);
   });
 });

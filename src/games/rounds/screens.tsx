@@ -358,12 +358,14 @@ export function RoundPhone({
               }))}
               value={g.me?.choice ?? null}
               onPick={(choice) => send({ type: "vote", choice })}
-              disabled={g.me?.choice !== null}
+              disabled={g.me?.choice !== null || g.meta.pausedMs !== null}
             />
             <p className="text-center text-sm text-muted">
               {g.me?.choice !== null
                 ? `🔒 Locked in. Watch ${tv()} for the answer.`
-                : g.settings.speed
+                : g.meta.pausedMs !== null
+                  ? "⏸️ The host paused the question."
+                  : g.settings.speed
                   ? "Correct answers score 100 points, plus up to 100 for speed."
                   : "Every correct answer scores 100 points."}
             </p>

@@ -2,18 +2,27 @@
 // house-deck syncing, and realtime notification.
 
 import "server-only";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomInt } from "node:crypto";
 import { after } from "next/server";
+import { isDeepStrictEqual } from "node:util";
+import { trackChanges } from "@/lib/hub/changes";
 import { GameError } from "@/lib/hub/kit";
 import { addPlayer, applyHubAction, createHubState, maintainHub, moduleFor } from "@/lib/hub/engine";
 import { buildHubView, type HubView } from "@/lib/hub/view";
-import type { Actor, GameId, HouseSaveCard, HubState } from "@/lib/hub/types";
+import type { Actor, GameId, HouseSaveCard, HubState, Presence } from "@/lib/hub/types";
 import { GAME_INFO } from "@/games/catalog";
 import { FEEDBACK_CATEGORIES, getStore, type FeedbackCategory, type Store } from "./store";
 
 const CODE_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ"; // no vowels: avoids accidental words and I/O confusion
 export const ROOM_TTL_MS = 6 * 60 * 60 * 1000;
-const ROOM_CREATE_LIMIT = 10; // per IP per hour
+// Per public IP per hour. A whole household shares one address (TV, phones-only
+// rooms, fresh rooms), so this only stops runaway scripts.
+const ROOM_CREATE_LIMIT = 30;
+const WRITE_ATTEMPTS = 20;
+// A player's last-seen time is only rewritten once it's this stale. Polls come
+// every 1–4 s and "connected" means seen in the last 15 s, so this saves most
+// presence writes without anyone flickering offline.
+const PRESENCE_REFRESH_MS = 5_000;
 
 export function hashSecret(value: string) {
   return createHash("sha256").update(value).digest("hex");
@@ -24,8 +33,7 @@ export function newToken() {
 }
 
 function newCode() {
-  const bytes = randomBytes(4);
-  return [...bytes].map((b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join("");
+  return Array.from({ length: 4 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join("");
 }
 
 export function normalizeCode(code: string) {
@@ -74,6 +82,11 @@ async function loadOrThrow(store: Store, code: string) {
   return room;
 }
 
+// Spread retries using full jitter, growing to 400ms, across both CAS paths.
+function writeBackoff(attempt: number) {
+  return new Promise((r) => setTimeout(r, 10 + Math.random() * Math.min(400, 20 * 2 ** attempt)));
+}
+
 /**
  * Load → clone → mutate → compare-and-set, retrying on concurrent writes.
  * `fn` may throw GameError; it runs against a fresh copy on every attempt.
@@ -83,7 +96,7 @@ async function mutate<T>(
   fn: (state: HubState, now: number) => Promise<T> | T,
 ): Promise<{ state: HubState; version: number; value: T }> {
   const store = getStore();
-  for (let attempt = 0; attempt < 8; attempt++) {
+  for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
     const room = await loadOrThrow(store, code);
     const draft = structuredClone(room.state);
     const now = Date.now();
@@ -93,10 +106,10 @@ async function mutate<T>(
     const saves = draft.pendingHouseSaves;
     if (saves.length && draft.houseKeyHash) {
       await store.addHouse(draft.houseKeyHash, saves, code);
-      draft.houseCount = (await store.listHouse(draft.houseKeyHash)).length;
+      draft.houseCount = await store.countHouse(draft.houseKeyHash);
       draft.pendingHouseSaves = [];
     }
-    if (JSON.stringify(draft) === JSON.stringify(room.state)) {
+    if (isDeepStrictEqual(draft, room.state)) {
       return { state: room.state, version: room.version, value };
     }
     if (await store.updateRoom(code, room.version, draft)) {
@@ -104,7 +117,7 @@ async function mutate<T>(
       after(() => notify(code, room.version + 1));
       return { state: draft, version: room.version + 1, value };
     }
-    await new Promise((r) => setTimeout(r, 15 + Math.random() * 40 * (attempt + 1)));
+    if (attempt + 1 < WRITE_ATTEMPTS) await writeBackoff(attempt);
   }
   throw new GameError("The room is busy. Try again.", 503);
 }
@@ -122,7 +135,7 @@ export async function createRoom(input: { houseKey: string | null; ip: string; n
   after(() => store.cleanup(Date.now() - ROOM_TTL_MS).catch(() => {}));
 
   const houseKeyHash = input.houseKey ? hashSecret(`house:${input.houseKey}`) : null;
-  const houseCount = houseKeyHash ? (await store.listHouse(houseKeyHash)).length : 0;
+  const houseCount = houseKeyHash ? await store.countHouse(houseKeyHash) : 0;
   const displayToken = newToken();
   for (let i = 0; i < 10; i++) {
     const code = newCode();
@@ -146,33 +159,28 @@ export async function createRoom(input: { houseKey: string | null; ip: string; n
  */
 export async function startFreshRoom(code: string, token: string | null, ip: string) {
   const store = getStore();
-  const old = await loadOrThrow(store, code);
-  const actor = authenticate(old.state, token);
-  // The TV itself or the current host may start over.
-  const allowed = actor?.kind === "display" || (actor?.kind === "player" && actor.id === old.state.hostId);
-  if (!allowed) throw new GameError("Only the host or the TV can start a fresh room.", 403);
-  if (old.state.movedTo) return { code: old.state.movedTo };
   const ipHash = hashSecret(`ip:${ip}`);
-  if ((await store.roomsCreatedSince(ipHash, Date.now() - 60 * 60 * 1000)) >= ROOM_CREATE_LIMIT) {
-    throw new GameError("Too many rooms created. Try again later.", 429);
-  }
-  for (let i = 0; i < 10; i++) {
+  for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
+    const old = await loadOrThrow(store, code);
+    const actor = authenticate(old.state, token);
+    const allowed = actor?.kind === "display" || (actor?.kind === "player" && actor.id === old.state.hostId);
+    if (!allowed) throw new GameError("Only the host or the TV can start a fresh room.", 403);
+    if (old.state.movedTo) return { code: old.state.movedTo };
+    const now = Date.now();
     const next = createHubState({
-      code: newCode(),
-      displayTokenHash: old.state.displayTokenHash,
-      houseKeyHash: old.state.houseKeyHash,
-      houseCount: old.state.houseCount,
-      now: Date.now(),
-      carryOver: old.state,
+      code: newCode(), displayTokenHash: old.state.displayTokenHash,
+      houseKeyHash: old.state.houseKeyHash, houseCount: old.state.houseCount,
+      now, carryOver: old.state,
     });
-    if (await store.createRoom(next, ipHash)) {
-      const { state } = await mutate(code, (draft) => {
-        draft.movedTo ??= next.code;
-      });
-      return { code: state.movedTo! };
+    const result = await store.createFreshRoom(code, old.version, next, ipHash, now - 60 * 60 * 1000, ROOM_CREATE_LIMIT);
+    if (result === "created") {
+      after(() => notify(code, old.version + 1));
+      return { code: next.code };
     }
+    if (result === "limited") throw new GameError("Too many rooms created. Try again later.", 429);
+    if (attempt + 1 < WRITE_ATTEMPTS) await writeBackoff(attempt);
   }
-  throw new GameError("Couldn't create a room. Try again.", 503);
+  throw new GameError("The room is busy. Try again.", 503);
 }
 
 export async function joinRoom(
@@ -186,24 +194,36 @@ export async function joinRoom(
   return { playerId, token };
 }
 
+/**
+ * Marks this player as seen now in `presence` (used for the reply), and in the
+ * store too once their stored time is getting stale. The write happens after
+ * the response; a failed one is retried by the next poll.
+ */
+function markSeen(store: Store, code: string, actor: Actor, presence: Presence, now: number) {
+  if (actor.kind !== "player") return;
+  const seen = presence[actor.id];
+  presence[actor.id] = now;
+  if (seen !== undefined && now - seen < PRESENCE_REFRESH_MS) return;
+  after(() => store.touchPresence(code, actor.id, now).catch(() => {}));
+}
+
 /** Fetch a viewer's snapshot. Also records presence and runs timed transitions. */
 export async function getView(code: string, token: string | null): Promise<HubView> {
   const store = getStore();
+  const presenceRead = store.getPresence(code);
+  presenceRead.catch(() => {}); // awaited below; don't report it twice if the room is missing
   const room = await loadOrThrow(store, code);
   const actor = authenticate(room.state, token);
   if (!actor) throw new GameError("You're not in this room.", 401);
+  const presence = await presenceRead;
   const now = Date.now();
-  if (actor.kind === "player") await store.touchPresence(code, actor.id, now);
-  const presence = await store.getPresence(code);
-  if (actor.kind === "player") presence[actor.id] = now;
+  markSeen(store, code, actor, presence, now);
 
   let { state, version } = room;
-  const probe = structuredClone(state);
-  maintainHub(probe, presence, now);
-  if (JSON.stringify(probe) !== JSON.stringify(state)) {
-    ({ state, version } = await mutate(code, async (draft, t) => {
-      maintainHub(draft, await store.getPresence(code), t);
-    }));
+  const probe = trackChanges(state);
+  maintainHub(probe.state, presence, now);
+  if (probe.changed()) {
+    ({ state, version } = await mutate(code, (draft, t) => maintainHub(draft, presence, t)));
   }
   return buildHubView(state, actor, presence, Date.now(), version);
 }
@@ -222,23 +242,31 @@ function needsHouse(hub: HubState, action: unknown): boolean {
 
 export async function act(code: string, token: string | null, action: unknown): Promise<HubView> {
   const store = getStore();
+  const receivedAt = Date.now();
+  // Presence is read once, alongside the first room read, and reused on retries
+  // and for the reply: a second or two of staleness doesn't change who's here.
+  const presenceRead = store.getPresence(code);
+  presenceRead.catch(() => {});
+  let stored: Presence | null = null;
   const { state, version } = await mutate(code, async (draft, now) => {
     const actor = authenticate(draft, token);
     if (!actor) throw new GameError("You're not in this room.", 401);
-    const presence = await store.getPresence(code);
+    stored ??= await presenceRead;
+    const presence = { ...stored };
     if (actor.kind === "player") presence[actor.id] = now;
     let houseCards: HouseSaveCard[] = [];
     if (draft.houseKeyHash && needsHouse(draft, action)) {
       houseCards = await store.listHouse(draft.houseKeyHash);
     }
-    applyHubAction(draft, actor, action, { now, presence, houseCards });
+    applyHubAction(draft, actor, action, { now, presence, houseCards, receivedAt });
     maintainHub(draft, presence, now);
   });
-  const room = { state, version };
-  const actor = authenticate(room.state, token)!;
-  if (actor.kind === "player") await store.touchPresence(code, actor.id, Date.now());
-  const presence = await store.getPresence(code);
-  return buildHubView(room.state, actor, presence, Date.now(), room.version);
+  const actor = authenticate(state, token);
+  if (!actor) throw new GameError("You're not in this room.", 401);
+  const presence = { ...(stored ?? (await presenceRead)) };
+  const now = Date.now();
+  markSeen(store, code, actor, presence, now);
+  return buildHubView(state, actor, presence, now, version);
 }
 
 // ---------------------------------------------------------------------------
@@ -259,7 +287,7 @@ export async function hostHouseDeck(code: string, token: string | null) {
 export async function refreshHouseCount(code: string) {
   const store = getStore();
   await mutate(code, async (draft) => {
-    if (draft.houseKeyHash) draft.houseCount = (await store.listHouse(draft.houseKeyHash)).length;
+    if (draft.houseKeyHash) draft.houseCount = await store.countHouse(draft.houseKeyHash);
   });
 }
 
@@ -267,6 +295,7 @@ export async function refreshHouseCount(code: string) {
 // Post-game feedback. Any seated player may send it; the room's state is untouched.
 
 export const FEEDBACK_MAX_LENGTH = 500;
+const FEEDBACK_LIMIT = 10; // per player per room, per 10 minutes
 
 export async function submitFeedback(code: string, token: string | null, body: Record<string, unknown>) {
   const store = getStore();
@@ -277,6 +306,9 @@ export async function submitFeedback(code: string, token: string | null, body: R
   const category = String(body.category ?? "") as FeedbackCategory;
   if (!FEEDBACK_CATEGORIES.includes(category)) throw new GameError("Pick a feedback type.");
   const message = String(body.message ?? "").trim().slice(0, FEEDBACK_MAX_LENGTH);
+  if ((await store.feedbackCountSince(code, player.name, Date.now() - 10 * 60 * 1000, player.id)) >= FEEDBACK_LIMIT) {
+    throw new GameError("Thanks! That's plenty of feedback for now. Try again in a few minutes.", 429);
+  }
   // The phone names the game it just finished; the host may already have moved on.
   const sent = String(body.game ?? "") as GameId;
   const gameId = Object.hasOwn(GAME_INFO, sent) ? sent : room.state.game?.id;
@@ -285,6 +317,7 @@ export async function submitFeedback(code: string, token: string | null, body: R
     gameName: GAME_INFO[gameId].name,
     roomCode: code,
     playerName: player.name,
+    playerId: player.id,
     category,
     message,
   });

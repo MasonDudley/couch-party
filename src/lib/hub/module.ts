@@ -6,8 +6,15 @@ import type { Actor, GameId, HouseSaveCard, HubPlayer } from "./types";
 
 export interface GameCtx {
   now: number;
+  /**
+   * When the player's request reached the server. Under contention a write can
+   * retry for a second or two; speed bonuses use this so waiting isn't penalized.
+   */
+  receivedAt?: number;
   players: HubPlayer[];
   hostId: string | null;
+  /** Phones-only room: each phone also renders the room screen from its own view. */
+  noTv: boolean;
   connected(id: string): boolean;
   isHost(actor: Actor): boolean;
   rand(): number;

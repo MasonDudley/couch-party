@@ -27,9 +27,11 @@ function Frame({
       <div className="flex items-center gap-2 text-muted">
         {author && <Avatar player={author} size={32} />}
         <span>
-          {author
-            ? `${author.name} ${entry.kind === "draw" ? "drew" : entry.kind === "guess" ? "guessed" : "missed this pass"}`
-            : "The original prompt"}
+          {entry.kind === "word"
+            ? "The original prompt"
+            : entry.kind === "pass" && entry.text === "Player left"
+              ? "A player left the room"
+              : `${author?.name ?? "A former player"} ${entry.kind === "draw" ? "drew" : entry.kind === "guess" ? "guessed" : "missed this pass"}`}
         </span>
       </div>
       {entry.kind === "draw" ? (
@@ -78,7 +80,7 @@ export function DoodleTv({
           {g.allChains?.map((c) => (
             <div key={c.owner} className="tv-option">
               <p className="mb-4 text-xl font-bold">
-                {player(hub, c.owner)?.name}&apos;s chain
+                {player(hub, c.owner)?.name ?? "A former player"}&apos;s chain
               </p>
               <div className="grid grid-cols-2 gap-4">
                 {c.entries.map((e, i) => (
@@ -98,7 +100,7 @@ export function DoodleTv({
         <div className="flex min-h-0 flex-col gap-5">
           <div>
             <p className="game-kicker">
-              {player(hub, g.chain.owner)?.name}&apos;s telephone chain
+              {player(hub, g.chain.owner)?.name ?? "A former player"}&apos;s telephone chain
             </p>
             <h1 className="game-title mt-2">
               {current.kind === "word"
@@ -280,6 +282,9 @@ export function DoodlePhone({
               maxLength={100}
               submitted={null}
               onSubmit={(text) => send({ type: "guess", text })}
+              seconds={seconds}
+              paused={g.meta.pausedMs !== null}
+              autoSubmit
             />
           )}
         </>
@@ -322,13 +327,17 @@ export function DoodleSettings({
         label="Chain length"
         value={s.steps}
         options={[
-          { value: 0, label: "Everyone gets a turn" },
+          { value: 0, label: "A pass per player" },
           { value: 4, label: "Up to 4 passes" },
           { value: 6, label: "Up to 6 passes" },
           { value: 8, label: "Up to 8 passes" },
         ]}
         onChange={(steps) => patch({ steps })}
       />
+      <p className="-mt-2 text-sm text-muted">
+        Chains always end on a guess, so an odd number of players skips one
+        pass.
+      </p>
       <Choice
         label="Drawing time"
         value={s.drawSeconds}
@@ -345,7 +354,7 @@ export function DoodleSettings({
   );
 }
 export const doodleSummary = (s: Settings) => [
-  s.steps ? `Up to ${s.steps} passes` : "A turn for everyone",
+  s.steps ? `Up to ${s.steps} passes` : "A pass per player",
   `${s.drawSeconds}s to draw`,
   "Just for laughs",
 ];

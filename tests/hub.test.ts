@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createHubState } from "@/lib/hub/engine";
 import { buildHubView } from "@/lib/hub/view";
-import { addPlayer, CONNECTED_MS, HOST_GRACE_MS } from "@/lib/hub/engine";
+import { addPlayer, CONNECTED_MS, HOST_GRACE_MS, HOST_GRACE_PLAYING_MS } from "@/lib/hub/engine";
 import { makeRoom } from "./helpers";
 import type { SwayState } from "@/games/sway/types";
 
@@ -44,12 +44,57 @@ describe("hub", () => {
 
   it("passes host after the grace period and keeps the old seat", () => {
     const r = makeRoom(4);
-    r.act("p0", { type: "startGame" });
     r.tick(CONNECTED_MS + 1, ["p0"]);
     expect(r.hub.hostId).toBe("p0");
     r.tick(HOST_GRACE_MS, ["p0"]);
     expect(r.hub.hostId).toBe("p1");
     expect(r.hub.players.find((p) => p.id === "p0")).toBeTruthy();
+  });
+
+  it("waits longer while a game runs on its own clock, then hands host back on return", () => {
+    const r = makeRoom(4);
+    r.act("p0", { type: "startGame" });
+    r.tick(CONNECTED_MS + 1, ["p0"]);
+    r.tick(HOST_GRACE_MS, ["p0"]);
+    expect(r.hub.hostId).toBe("p0");
+    r.tick(HOST_GRACE_PLAYING_MS, ["p0"]);
+    expect(r.hub.hostId).toBe("p1");
+    r.tick(1000);
+    expect(r.hub.hostId).toBe("p0");
+    expect(r.hub.awayHostId).toBeNull();
+  });
+
+  it("does not hand host back after an explicit pass", () => {
+    const r = makeRoom(3);
+    r.tick(CONNECTED_MS + 1, ["p0"]);
+    r.tick(HOST_GRACE_MS, ["p0"]);
+    expect(r.hub.hostId).toBe("p1");
+    r.act("p1", { type: "passHost", playerId: "p2" });
+    r.tick(1000);
+    expect(r.hub.hostId).toBe("p2");
+  });
+
+  it("can end a game without awarding trophies", () => {
+    const r = makeRoom(3, (h) => {
+      h.selectedGame = "trivia";
+    });
+    r.act("p0", { type: "startGame" });
+    r.hub.game!.state = { ...(r.hub.game!.state as object), scores: { p0: 100, p1: 0, p2: 0 } };
+    r.act("p0", { type: "endGame", award: false });
+    expect(r.hub.game!.awarded).toBe(true);
+    expect(r.hub.players.every((p) => p.trophies === 0)).toBe(true);
+    r.act("p0", { type: "startGame" });
+    r.hub.game!.state = { ...(r.hub.game!.state as object), scores: { p0: 100, p1: 0, p2: 0 } };
+    r.act("p0", { type: "endGame" });
+    expect(r.hub.players[0].trophies).toBe(1);
+  });
+
+  it("keeps names unique on rename", () => {
+    const r = makeRoom(2);
+    r.act("p1", { type: "rename", name: "p0", avatar: "🦊", color: "#ff5fa2" });
+    expect(r.hub.players[1]).toMatchObject({ name: "p0 2", avatar: "🦊", color: "#ff5fa2" });
+    r.act("p1", { type: "rename", name: "P1" });
+    expect(r.hub.players[1].name).toBe("P1");
   });
 
   it("lets the host remove others (never themselves) without blocking a vote", () => {
@@ -149,5 +194,22 @@ describe("Phones-only rooms", () => {
     expect(fresh.noTv).toBe(true);
     const tv = createHubState({ code: "TVTV", displayTokenHash: "d", houseKeyHash: null, houseCount: 0, now: 0 });
     expect(buildHubView(tv, { kind: "display" }, {}, 0, 1).noTv).toBe(false);
+  });
+});
+
+describe("game instances", () => {
+  it("rejects a game action tagged with an earlier game", () => {
+    const r = makeRoom(4, (h) => {
+      h.selectedGame = "thinkalike";
+      h.gameSettings.thinkalike = { rounds: 5, target: 0 };
+    });
+    r.act("p0", { type: "startGame" });
+    r.act("p0", { type: "endGame" });
+    r.act("p0", { type: "startGame" });
+    const answer = { type: "answer", text: "late" };
+    expect(() => r.act("p1", { type: "game", gameNumber: 1, action: answer })).toThrow(/ended/);
+    r.act("p1", { type: "game", gameNumber: 2, action: answer });
+    r.act("p2", { type: "game", action: answer }); // untagged (older phones) still works
+    expect(Object.keys(r.state<{ answers: object }>().answers)).toEqual(["p1", "p2"]);
   });
 });

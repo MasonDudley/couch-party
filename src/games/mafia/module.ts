@@ -32,6 +32,8 @@ export interface State {
   actions: Record<string, string>;
   votes: Record<string, string>;
   intel: Record<string, { target: string; mafia: boolean }>;
+  /** Every investigation, so the detective doesn't have to remember them. */
+  intelLog?: Record<string, { day: number; target: string; mafia: boolean }[]>;
   eliminated: string | null;
   message: string;
   winner: "town" | "mafia" | null;
@@ -96,11 +98,14 @@ function dawn(s: State, ctx: GameCtx) {
   s.eliminated =
     target && target !== saved && s.alive.includes(target) ? target : null;
   const detective = s.alive.find((id) => s.roles[id] === "detective");
-  if (detective && s.actions[detective])
-    s.intel[detective] = {
+  if (detective && s.actions[detective]) {
+    const result = {
       target: s.actions[detective],
       mafia: s.roles[s.actions[detective]] === "mafia",
     };
+    s.intel[detective] = result;
+    ((s.intelLog ??= {})[detective] ??= []).push({ day: s.day, ...result });
+  }
   if (s.eliminated) s.alive = s.alive.filter((id) => id !== s.eliminated);
   s.message = s.eliminated
     ? "One seat is empty this morning."
@@ -173,7 +178,9 @@ function view(s: State, viewerId: string | null) {
     badge: s.day ? `Day ${s.day}` : "Secret roles",
     hideStrip: s.phase === "night" || s.phase === "recap",
     hostCue:
-      s.phase === "dawn"
+      s.phase === "roles"
+        ? "start the night once everyone knows their role"
+        : s.phase === "dawn"
         ? "start the discussion"
         : s.phase === "verdict"
           ? "bring on the night"
@@ -213,6 +220,16 @@ function view(s: State, viewerId: string | null) {
             role === "detective" && s.phase !== "night"
               ? (s.intel[viewerId] ?? null)
               : null,
+          intelHistory: role === "detective" ? (s.intelLog?.[viewerId] ?? []) : [],
+          /** Mafia see where their teammates are aiming, so they can agree. */
+          teamPicks:
+            role === "mafia" && s.phase === "night"
+              ? Object.fromEntries(
+                  Object.entries(s.actions).filter(
+                    ([id]) => id !== viewerId && s.roles[id] === "mafia",
+                  ),
+                )
+              : {},
         }
       : null,
   };
@@ -330,12 +347,12 @@ export const mafia: GameModule<State, Settings> = {
     throw new GameError("That action isn't available right now.", 409);
   },
   maintain(s, ctx) {
+    if (s.timer.pausedMs !== null) return; // a paused step waits for the host
     const active = s.alive.filter((id) => ctx.connected(id));
     if (
       s.phase === "roles" &&
-      active.length === s.alive.length &&
-      active.length > 0 &&
-      active.every((id) => s.ready.includes(id))
+      s.alive.length > 0 &&
+      s.alive.every((id) => s.ready.includes(id))
     )
       night(s, ctx);
     else if (

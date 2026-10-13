@@ -344,17 +344,30 @@ export function MafiaPhone({
                       ? p.id !== hub.me!.id
                       : true,
                 )
-                .map((p) => ({
-                  value: p.id,
-                  label: (
-                    <span>
-                      {p.avatar} {p.name}
-                    </span>
-                  ),
-                }))}
+                .map((p) => {
+                  const by = Object.entries(me?.teamPicks ?? {})
+                    .filter(([, target]) => target === p.id)
+                    .map(([id]) => player(hub, id)?.name ?? "A teammate");
+                  return {
+                    value: p.id,
+                    label: (
+                      <span>
+                        {p.avatar} {p.name}
+                      </span>
+                    ),
+                    hint: by.length ? `🕵️ ${by.join(", ")} picked this` : undefined,
+                  };
+                })}
               value={me?.target ?? null}
               onPick={(target) => send({ type: "nightAction", target })}
             />
+          )}
+          {r === "mafia" && (me?.teammates.length ?? 0) > 0 && (
+            <p className="text-center text-sm text-muted">
+              {Object.keys(me?.teamPicks ?? {}).length
+                ? "Agree on one target: a split vote means no attack."
+                : "Your teammates' picks show up here as they choose."}
+            </p>
           )}
           {me?.ready && (
             <p className="text-center font-semibold text-good">
@@ -394,7 +407,7 @@ export function MafiaPhone({
               g.phase === "discuss"
                 ? "Talk together. Ask questions. Keep your story straight."
                 : g.eliminated
-                  ? `${player(hub, g.eliminated)?.name} is out.`
+                  ? `${player(hub, g.eliminated)?.name ?? "A player"} is out.`
                   : g.message
             }
           />
@@ -404,9 +417,19 @@ export function MafiaPhone({
                 For the detective only
               </p>
               <p className="mt-2 font-semibold">
-                {player(hub, me.intel.target)?.name}{" "}
+                {player(hub, me.intel.target)?.name ?? "That player"}{" "}
                 {me.intel.mafia ? "is Mafia." : "is not Mafia."}
               </p>
+              {me.intelHistory.length > 1 && (
+                <ul className="mt-3 flex flex-col gap-1 border-t border-line pt-3 text-sm text-muted">
+                  {me.intelHistory.slice(0, -1).map((h) => (
+                    <li key={h.day}>
+                      Night {h.day}: {player(hub, h.target)?.name ?? "A former player"}{" "}
+                      {h.mafia ? "is Mafia" : "is not Mafia"}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
         </>
@@ -446,6 +469,12 @@ export function MafiaSettings({
           label: `${value}s`,
         }))}
         onChange={(discussionSeconds) => patch({ discussionSeconds })}
+      />
+      <Choice
+        label="Voting"
+        value={s.voteSeconds}
+        options={[20, 30, 45].map((value) => ({ value, label: `${value}s` }))}
+        onChange={(voteSeconds) => patch({ voteSeconds })}
       />
       <Choice
         label="Reveal eliminated roles"

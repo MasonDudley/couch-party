@@ -21,7 +21,8 @@ page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
 page.on("console", (m) => m.type() === "error" && !m.text().includes("WebSocket") && problems.push(`console: ${m.text()}`));
 console.log("Browser:", await browser.version(), `${W}x${H}`);
 
-await page.goto(BASE + "/", { waitUntil: "networkidle2", timeout: 60000 });
+// /tv always hosts (the home page asks laptops which role they play).
+await page.goto(BASE + "/tv", { waitUntil: "networkidle2", timeout: 60000 });
 await page.waitForFunction(() => location.pathname.startsWith("/tv/"), { timeout: 30000 });
 const code = (await page.evaluate(() => location.pathname)).split("/").pop();
 await sleep(2500);

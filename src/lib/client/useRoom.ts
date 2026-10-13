@@ -5,148 +5,216 @@
 // every phase deadline so timers advance even if nobody taps anything.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { HubView as RoomView } from "@/lib/hub/view";
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const SUPABASE_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-const realtime = SUPABASE_URL && SUPABASE_ANON ? createClient(SUPABASE_URL, SUPABASE_ANON) : null;
-
-export interface RoomError {
-  status: number;
-  message: string;
+let sharedClient: SupabaseClient | null | undefined;
+function getRealtime(): SupabaseClient | null {
+  if (sharedClient !== undefined) return sharedClient;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  sharedClient = url && key ? createClient(url, key, { realtime: { params: { eventsPerSecond: 10 } } }) : null;
+  return sharedClient;
 }
 
 export function useRoom(code: string, token: string | null) {
   const [view, setView] = useState<RoomView | null>(null);
-  const [error, setError] = useState<RoomError | null>(null);
+  const [error, setError] = useState<{ status: number; message: string } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [joinOrigin, setJoinOrigin] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
-  // Whether the realtime push channel is actually connected. Older TV browsers
+  const [joinOrigin, setJoinOrigin] = useState<string | null>(() =>
+    typeof window !== "undefined" && !["localhost", "127.0.0.1"].includes(window.location.hostname)
+      ? window.location.origin : null,
+  );
+  // Whether the Realtime channel has actually subscribed. On a locked-down Wi-Fi
   // may never connect, so we poll quickly until it is.
   const [live, setLive] = useState(false);
   const offset = useRef(0);
+  const syncedAt = useRef(0);
+  const room = useRef(code);
   const version = useRef(0);
-  const inflight = useRef(false);
+  const snapshotNow = useRef(0);
+  const targetVersion = useRef(0);
+  const inflight = useRef<string | null>(null);
   const queued = useRef(false);
 
+  // Versions count per room: a fresh room starts over at 1, so never hold the
+  // previous room's counter (or a late reply from it) against the new one.
+  useEffect(() => {
+    if (room.current === code) return;
+    room.current = code;
+    version.current = 0;
+    snapshotNow.current = 0;
+    targetVersion.current = 0;
+    queued.current = false;
+    setView(null);
+    setError(null);
+    setActionError(null);
+    setOffline(false);
+  }, [code]);
+
   const accept = useCallback((next: RoomView, sentAt: number) => {
-    if (next.version < version.current) return;
+    if (next.code !== room.current || next.version < version.current ||
+      (next.version === version.current && next.now < snapshotNow.current)) return;
     version.current = next.version;
+    snapshotNow.current = next.now;
     const rtt = Date.now() - sentAt;
-    offset.current = next.now + rtt / 2 - Date.now();
+    // A reply that sat in write retries says little about the clock; only
+    // resync from it when there's been no quick reply for a while.
+    if (rtt < 800 || Date.now() - syncedAt.current > 30_000) {
+      offset.current = next.now + rtt / 2 - Date.now();
+      syncedAt.current = Date.now();
+    }
     setView(next);
   }, []);
 
-  const fetchOnce = useCallback(async () => {
+  const refresh = useCallback(async function refreshRoom() {
+    if (!token || room.current !== code) return;
+    if (inflight.current === code) {
+      queued.current = true;
+      return;
+    }
+    inflight.current = code;
     const sentAt = Date.now();
     try {
       const res = await fetch(`/api/rooms/${code}`, {
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
+        signal: AbortSignal.timeout(10_000),
       });
-      const body = await res.json();
+      const body = await res.json().catch(() => ({}));
+      if (room.current !== code) return;
       if (!res.ok) {
         setError({ status: res.status, message: body.error ?? "Something went wrong." });
       } else {
         setError(null);
         setOffline(false);
-        if (body.joinOrigin) setJoinOrigin(body.joinOrigin);
-        accept(body.view, sentAt);
+        accept(body as RoomView, sentAt);
       }
     } catch {
-      setOffline(true);
+      if (room.current === code) setOffline(true);
+    } finally {
+      if (inflight.current === code) inflight.current = null;
+      if (room.current === code && queued.current) {
+        queued.current = false;
+        void refreshRoom();
+      }
     }
   }, [code, token, accept]);
 
-  // Coalesces overlapping refresh requests into at most one follow-up fetch.
-  const refresh = useCallback(async () => {
-    if (!token) return;
-    if (inflight.current) {
-      queued.current = true;
+  // Resolve a phone-reachable origin when the host opened localhost.
+  useEffect(() => {
+    const host = window.location.hostname;
+    if (host !== "localhost" && host !== "127.0.0.1") {
       return;
     }
-    inflight.current = true;
-    try {
-      do {
-        queued.current = false;
-        await fetchOnce();
-      } while (queued.current);
-    } finally {
-      inflight.current = false;
-    }
-  }, [token, fetchOnce]);
+    fetch("/api/host-origin")
+      .then((r) => r.json())
+      .then((d: { origin?: string | null }) => setJoinOrigin(d.origin || window.location.origin))
+      .catch(() => setJoinOrigin(window.location.origin));
+  }, []);
 
-  // Polling + wake/reconnect.
+  // Poll + wake/online listeners.
+  const realtime = getRealtime();
   useEffect(() => {
     if (!token) return;
-    void refresh();
-    const every = live ? 4000 : 1200;
-    const id = setInterval(() => {
+    void Promise.resolve().then(refresh);
+    // Without a live push channel, poll every 1.2s; with one, every 4s as a safety net.
+    const interval = setInterval(() => {
       if (document.visibilityState === "visible") void refresh();
-    }, every);
-    const wake = () => document.visibilityState === "visible" && void refresh();
-    document.addEventListener("visibilitychange", wake);
-    window.addEventListener("online", wake);
-    window.addEventListener("focus", wake);
+    }, live ? 4000 : 1200);
+    const onWake = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    const onOnline = () => void refresh();
+    document.addEventListener("visibilitychange", onWake);
+    window.addEventListener("focus", onWake);
+    window.addEventListener("online", onOnline);
     return () => {
-      clearInterval(id);
-      document.removeEventListener("visibilitychange", wake);
-      window.removeEventListener("online", wake);
-      window.removeEventListener("focus", wake);
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onWake);
+      window.removeEventListener("focus", onWake);
+      window.removeEventListener("online", onOnline);
     };
   }, [token, refresh, live]);
 
-  // Realtime push.
+  // Realtime push. Pings name the version they announce: skip ones we already
+  // have (our own action's reply), and spread the rest out a little so a dozen
+  // screens don't all hit the server in the same instant.
   useEffect(() => {
     if (!token || !realtime) return;
+    let pending: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (pending !== undefined) return;
+      pending = setTimeout(() => {
+        pending = undefined;
+        void refresh().then(() => {
+          if (version.current < targetVersion.current) schedule();
+        });
+      }, 50 + Math.random() * 200);
+    };
     const channel = realtime
       .channel(`room-${code}`)
-      .on("broadcast", { event: "changed" }, () => void refresh())
+      .on("broadcast", { event: "changed" }, (msg) => {
+        const announced = Number((msg.payload as { version?: unknown } | undefined)?.version);
+        if (announced && announced <= version.current) return;
+        if (announced > targetVersion.current) targetVersion.current = announced;
+        schedule();
+      })
       .subscribe((status) => setLive(status === "SUBSCRIBED"));
     return () => {
+      clearTimeout(pending);
       void realtime.removeChannel(channel);
     };
-  }, [code, token, refresh]);
+  }, [code, token, refresh, realtime]);
 
-  // Refetch right after the current phase deadline.
+  // Refetch right after the current phase deadline. The TV goes first; phones
+  // follow at staggered moments (usually the TV's write has pinged them by then),
+  // so they don't all race to make the same transition.
   const endsAt = view?.game?.view.meta.endsAt ?? null;
+  const viewer = view?.viewer;
   useEffect(() => {
     if (!endsAt) return;
-    const wait = Math.max(0, endsAt - (Date.now() + offset.current)) + 350;
+    const stagger = viewer === "player" ? 300 + Math.random() * 600 : 0;
+    const wait = Math.max(0, endsAt - (Date.now() + offset.current)) + 350 + stagger;
     const t = setTimeout(() => void refresh(), wait);
     // Some phases (e.g. drawing) stay open a few seconds past the clock for
     // last-second auto-submits; check again once that grace has passed.
     const late = setTimeout(() => void refresh(), wait + 3000);
+    const followUp = setTimeout(() => void refresh(), wait + 3800);
     return () => {
       clearTimeout(t);
       clearTimeout(late);
+      clearTimeout(followUp);
     };
-  }, [endsAt, refresh]);
+  }, [endsAt, viewer, refresh]);
 
   const send = useCallback(
     async (action: unknown): Promise<boolean> => {
       if (!token) return false;
+      setActionError(null);
       const sentAt = Date.now();
       try {
         const res = await fetch(`/api/rooms/${code}/action`, {
           method: "POST",
           headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
           body: JSON.stringify(action),
+          signal: AbortSignal.timeout(12_000),
         });
-        const body = await res.json();
+        const body = await res.json().catch(() => ({}));
+        if (room.current !== code) return false;
         if (!res.ok) {
           setActionError(body.error ?? "That didn't work.");
           void refresh();
           return false;
         }
-        setActionError(null);
-        accept(body.view, sentAt);
+        setOffline(false);
+        accept(body as RoomView, sentAt);
         return true;
       } catch {
-        setActionError("Connection lost. Trying again…");
+        if (room.current !== code) return false;
         setOffline(true);
+        setActionError("Connection hiccup — your tap didn't go through.");
         return false;
       }
     },
@@ -154,8 +222,9 @@ export function useRoom(code: string, token: string | null) {
   );
 
   const serverNow = useCallback(() => Date.now() + offset.current, []);
+  const clearActionError = useCallback(() => setActionError(null), []);
 
-  return { view, error, actionError, clearActionError: () => setActionError(null), offline, send, refresh, serverNow, joinOrigin };
+  return { view, error, actionError, clearActionError, offline, send, refresh, serverNow, joinOrigin };
 }
 
 /** Seconds remaining in the current game timer, ticking locally against server time. */
@@ -163,12 +232,17 @@ export function useCountdown(view: RoomView | null, serverNow: () => number) {
   const meta = view?.game?.view.meta;
   const endsAt = meta?.endsAt ?? null;
   const pausedMs = meta?.pausedMs ?? null;
-  const [, force] = useState(0);
+  const syncedNow = view?.now ?? 0;
+  // Check four times a second, but only re-render when the shown second changes
+  // (React skips a state update to the same value).
+  const [, setShown] = useState(0);
   useEffect(() => {
     if (!endsAt) return;
-    const id = setInterval(() => force((n) => n + 1), 250);
+    const tick = () => setShown(Math.ceil(Math.max(0, endsAt - serverNow()) / 1000));
+    tick();
+    const id = setInterval(tick, 250);
     return () => clearInterval(id);
-  }, [endsAt]);
+  }, [endsAt, syncedNow, serverNow]);
   if (pausedMs !== null) return { seconds: Math.ceil(pausedMs / 1000), paused: true };
   if (!endsAt) return null;
   return { seconds: Math.ceil(Math.max(0, endsAt - serverNow()) / 1000), paused: false };

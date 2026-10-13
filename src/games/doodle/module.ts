@@ -198,13 +198,48 @@ export function cleanStrokes(raw: unknown): Stroke[] {
       return p.map((n) => Math.round(n * 1000) / 1000) as [number, number];
     });
     total += points.length;
-    return { color: str(s.color), width: s.width, points };
+    return { color: str(s.color), width: s.width, points: simplifyStroke(points) };
   });
   if (total > 4000)
     throw new GameError(
       "That's a very detailed drawing. Undo a few strokes before sending.",
     );
   return strokes;
+}
+/**
+ * Drops points that sit within `eps` of the line between their neighbours
+ * (Ramer–Douglas–Peucker). Invisible at whiteboard size, and it roughly halves
+ * what every room write and TV poll carries.
+ */
+export function simplifyStroke(points: [number, number][], eps = 0.0015): [number, number][] {
+  if (points.length < 3) return points;
+  const keep = points.map((_, i) => i === 0 || i === points.length - 1);
+  const spans: [number, number][] = [[0, points.length - 1]];
+  while (spans.length) {
+    const [a, b] = spans.pop()!;
+    const [ax, ay] = points[a],
+      [bx, by] = points[b];
+    const dx = bx - ax,
+      dy = by - ay,
+      len = Math.hypot(dx, dy);
+    let far = -1,
+      max = eps;
+    for (let i = a + 1; i < b; i++) {
+      const [px, py] = points[i];
+      const d = len
+        ? Math.abs(dy * px - dx * py + bx * ay - by * ax) / len
+        : Math.hypot(px - ax, py - ay);
+      if (d > max) {
+        max = d;
+        far = i;
+      }
+    }
+    if (far >= 0) {
+      keep[far] = true;
+      spans.push([a, far], [far, b]);
+    }
+  }
+  return points.filter((_, i) => keep[i]);
 }
 export function cleanAspect(raw: unknown): number {
   if (raw === undefined || raw === null) return 1.5;
@@ -213,10 +248,34 @@ export function cleanAspect(raw: unknown): number {
   return Math.round(raw * 1000) / 1000;
 }
 /**
- * Phones pass on whatever is on the whiteboard as the clock runs out, so the
- * drawing phase stays open briefly past zero for those last-second sends.
+ * Phones pass on whatever is on the whiteboard (or typed in the guess box) as
+ * the clock runs out, so each phase stays open briefly past zero for those
+ * last-second sends.
  */
 export const DRAW_GRACE_MS = 3000;
+
+/**
+ * Passes in a game: one per player, rounded down to an even number so every
+ * chain ends on a guess (the punchline) rather than a drawing nobody names.
+ */
+export function chainSteps(setting: number, players: number) {
+  const steps = Math.min(setting || players, players);
+  return Math.max(2, steps - (steps % 2));
+}
+
+/**
+ * What the next player works from. A missed turn leaves a placeholder in the
+ * chain, so look past it: drawers get the last word or guess, guessers get the
+ * last drawing. Only if there is none yet does the placeholder come through.
+ */
+export function promptFor(chain: Chain, phase: "draw" | "guess"): Entry {
+  const wanted = phase === "draw" ? ["word", "guess"] : ["draw"];
+  for (let i = chain.entries.length - 1; i >= 0; i--) {
+    const e = chain.entries[i];
+    if (wanted.includes(e.kind)) return e;
+  }
+  return chain.entries[chain.entries.length - 1];
+}
 function chainFor(s: State, id: string) {
   return s.chains.findIndex(
     (_, i) => s.players[(i + s.step) % s.players.length] === id,
@@ -225,8 +284,11 @@ function chainFor(s: State, id: string) {
 function passOn(s: State, ctx: GameCtx) {
   s.chains.forEach((chain, i) => {
     const id = s.players[(i + s.step) % s.players.length];
+    const seated = ctx.players.some((p) => p.id === id);
+    // Keep the original rotation slots so a removal cannot shift assignments
+    // or flip a chain's draw/guess parity. A missing slot still gets a pass.
     chain.entries.push(
-      s.submissions[id] ?? { kind: "pass", author: id, text: "Time ran out" },
+      s.submissions[id] ?? { kind: "pass", author: seated ? id : null, text: seated ? "Time ran out" : "Player left" },
     );
   });
   s.submissions = {};
@@ -251,8 +313,11 @@ function nextReplay(s: State, ctx: GameCtx) {
     s.replayEntry = 0;
   } else phase(s, "recap", null, ctx);
 }
-function view(s: State, viewerId: string | null) {
+function view(s: State, viewerId: string | null, ctx: GameCtx) {
   const revealed = s.phase === "replay" || s.phase === "recap";
+  // Only the TV draws the chains. A phone just needs the chain's length, except
+  // in phones-only rooms, where its view also feeds the room screen.
+  const full = viewerId === null || ctx.noTv;
   const i = viewerId ? chainFor(s, viewerId) : -1;
   const chain = i >= 0 ? s.chains[i] : null;
   const meta: GameMeta = {
@@ -274,7 +339,7 @@ function view(s: State, viewerId: string | null) {
     endsAt: s.timer.endsAt,
     pausedMs: s.timer.pausedMs,
     timerTotal: s.timer.total,
-    doneIds: revealed ? null : Object.keys(s.submissions),
+    doneIds: revealed ? null : Object.keys(s.submissions).filter((id) => ctx.players.some((p) => p.id === id)),
     scores: null,
     badge: revealed
       ? `Chain ${s.replayChain + 1} of ${s.chains.length}`
@@ -289,27 +354,30 @@ function view(s: State, viewerId: string | null) {
     settings: s.settings,
     step: s.step,
     steps: s.steps,
-    total: s.players.length,
-    done: Object.keys(s.submissions).length,
+    total: s.players.filter((id) => ctx.players.some((p) => p.id === id)).length,
+    done: Object.keys(s.submissions).filter((id) => ctx.players.some((p) => p.id === id)).length,
     replayChain: s.replayChain,
     replayEntry: s.replayEntry,
     chainCount: s.chains.length,
     chain: revealed
       ? {
           owner: s.chains[s.replayChain].owner,
-          entries:
-            s.phase === "recap"
+          entries: !full
+            ? []
+            : s.phase === "recap"
               ? s.chains[s.replayChain].entries
               : s.chains[s.replayChain].entries.slice(0, s.replayEntry + 1),
           length: s.chains[s.replayChain].entries.length,
         }
       : null,
-    allChains: s.phase === "recap" ? s.chains : null,
+    allChains: s.phase === "recap" && full ? s.chains : null,
     me: viewerId
       ? {
           canPlay: i >= 0,
           prompt:
-            !revealed && chain ? chain.entries[chain.entries.length - 1] : null,
+            !revealed && chain && (s.phase === "draw" || s.phase === "guess")
+              ? promptFor(chain, s.phase)
+              : null,
           submission: s.submissions[viewerId] ?? null,
         }
       : null,
@@ -341,7 +409,7 @@ export const doodle: GameModule<State, Settings> = {
       timer: startTimer(settings.drawSeconds * 1000, ctx.now),
       players,
       step: 0,
-      steps: Math.min(settings.steps || players.length, players.length),
+      steps: chainSteps(settings.steps, players.length),
       chains: players.map((owner, i) => ({
         owner,
         entries: [{ kind: "word", author: null, text: words[i] }],
@@ -408,13 +476,13 @@ export const doodle: GameModule<State, Settings> = {
     throw new GameError("That action isn't available right now.", 409);
   },
   maintain(s, ctx) {
-    if (s.phase !== "draw" && s.phase !== "guess") return;
+    // A paused pass stays put even if everyone finishes; resuming moves it on.
+    if ((s.phase !== "draw" && s.phase !== "guess") || s.timer.pausedMs !== null) return;
     const active = s.players.filter(
       (id) => ctx.connected(id) && ctx.players.some((p) => p.id === id),
     );
-    const grace = s.phase === "draw" ? DRAW_GRACE_MS : 0;
     if (
-      timerExpired(s.timer, ctx.now - grace) ||
+      timerExpired(s.timer, ctx.now - DRAW_GRACE_MS) ||
       (active.length > 0 && active.every((id) => id in s.submissions))
     )
       passOn(s, ctx);
@@ -424,5 +492,7 @@ export const doodle: GameModule<State, Settings> = {
   },
   finished: (s) => s.phase === "recap",
   winners: () => [],
+  // Submitted work and rotation slots survive a removal. passOn records a
+  // placeholder only if the removed player had not submitted this step.
   view,
 };

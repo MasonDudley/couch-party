@@ -319,7 +319,7 @@ function KeepScreen({ view, send }: { view: RoomView; send: Send }) {
       <Status emoji="🗑️" title="Card passed" body="It won't be saved." />
     );
   }
-  if (me.isAuthor) {
+  if (me.isAuthor && view.settings.authorReveal !== "never") {
     return <Status emoji="🤫" waiting title="This one's yours!" body="Keep a straight face. The room is deciding whether to keep it." />;
   }
   if (k.hostDecides) {
@@ -427,15 +427,15 @@ function HostPanel({ view, send }: { view: RoomView; send: Send }) {
         <div className="grid grid-cols-2 gap-2">
           {!round.keep.resolved && round.keep.hostDecides ? (
             <>
-              <button className="btn" onClick={() => send({ type: "hostKeep", keep: true })}>
+              <button className="btn" onClick={() => send({ type: "hostKeep", keep: true, phaseId: pid })}>
                 💎 Keep it
               </button>
-              <button className="btn" onClick={() => send({ type: "hostKeep", keep: false })}>
+              <button className="btn" onClick={() => send({ type: "hostKeep", keep: false, phaseId: pid })}>
                 🗑️ Toss it
               </button>
             </>
           ) : round.keep.resolved && round.keep.kept ? (
-            <button className="btn btn-danger col-span-2" onClick={() => send({ type: "hostKeep", keep: false })}>
+            <button className="btn btn-danger col-span-2" onClick={() => send({ type: "hostKeep", keep: false, phaseId: pid })}>
               Don&apos;t save this card
             </button>
           ) : null}

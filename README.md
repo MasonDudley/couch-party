@@ -3,14 +3,21 @@
 **One TV. Everyone's phone. A whole night of games.**
 
 Play at https://masondudley.com. Open `/tv` on the shared screen; phones scan
-its QR code or enter the four-letter code at `/join`.
+its QR code or enter the four-letter code at `/join`. The home page hosts by itself
+on TVs, sends phones to `/join`, and asks laptops and desktops which one they are.
 
 **No TV?** On `/join`, tap "Start a phones-only room". Friends join with the code, QR or
 share link, and every phone shows a scaled copy of the TV ("the room screen") above its
-controls; tap it to fill the phone sideways. Golf and Pool keep their own phone board
+controls (fed by the phone's own updates, so it adds no extra requests); tap it to fill the phone sideways. Golf and Pool keep their own phone board
 and open the room screen from a button. The first player is the host.
 They pick games, change settings, pause timers, and control TV sound from their phone.
-Everyone stays in the same room between games.
+Everyone stays in the same room between games. Tap your own icon or name at the top
+of your phone to change your name, icon or color.
+
+If the host's phone drops off, host passes to the longest-seated connected player
+after 30 seconds when the room is waiting on the host (lobby, reveals, pauses), or
+after two minutes while a game runs on its own clock. When the original host
+reconnects, host goes back to them, unless someone passed host on purpose.
 
 Sway is the debate game inside Couch Party. The project and private repository are
 now named `couch-party`: https://github.com/MasonDudley/couch-party.
@@ -43,7 +50,8 @@ The original `debate-party.vercel.app` address continues to work.
 
 Winners earn trophies across the night. Ties award each winner a trophy. Mafia
 awards trophies to the winning team, including eliminated teammates. Doodle
-Telephone is cooperative and awards no competitive trophies.
+Telephone is cooperative and awards no competitive trophies. A host ending a game
+early chooses between crowning the current leader and ending without trophies.
 
 Sports use server-resolved physics and synchronized shot replays. The TV has a shared
 landscape board. Pool phones have a portrait board, aim guide, fine adjustment, power
@@ -82,15 +90,19 @@ anywhere on the tall course board and let go; pull distance sets the power, and 
   Mafia attack votes resolve by unique plurality; ties mean no attack. The doctor
   may protect themselves. Day votes also use unique plurality, with a spare-everyone
   choice. Mafia win at parity; town wins when all Mafia are gone. Roles of eliminated
-  players are revealed by default, or kept secret by the host's setting.
+  players are revealed by default, or kept secret by the host's setting. Mafia
+  phones show where teammates are aiming at night so they can agree, and the
+  detective keeps a list of every investigation.
 - **Doodle Telephone:** each player starts a different chain. Work rotates to a new
   player each pass, alternating drawing and guessing, up to one pass per player.
-  Missed turns pass on a placeholder instead of blocking the room. The host advances
-  the replay one frame at a time, or selects another chain. Drawing happens on a
-  fullscreen whiteboard (shrink it to reach host controls) with ink colors, an eraser,
-  undo, and locally saved drafts. When the clock runs out, whatever is on the board is
-  passed on automatically; the server keeps the drawing phase open three extra seconds
-  for those last-second sends.
+  The pass count is rounded down to an even number so every chain ends on a guess.
+  A missed turn leaves a "missed this pass" frame, and the next player works from the
+  last real word, guess or drawing. Players removed mid-game are skipped. The host
+  advances the replay one frame at a time, or selects another chain. Drawing happens
+  on a fullscreen whiteboard (shrink it to reach host controls) with ink colors, an
+  eraser, undo, and locally saved drafts. When the clock runs out, whatever is on the
+  board or typed in the guess box is passed on automatically; the server keeps each
+  phase open three extra seconds for those last-second sends.
 
 Late arrivals can play from the next round in round-based games. Mafia and Doodle
 Telephone keep their original roster; late arrivals watch until the next game.
@@ -99,7 +111,8 @@ Telephone keep their original roster; late arrivals watch until the next game.
 
 When a game ends, every phone gets a small feedback sticker over the bottom of the
 leaderboard: tap Bug, Error, Improvement or Game request, add an optional line, and
-send. Skip ✕ closes it for that game; the leaderboard and host buttons stay
+send (up to ten notes per player per room every ten minutes). Skip ✕ closes it for
+that game; the leaderboard and host buttons stay
 scrollable above it. Submissions go to the `game_feedback` table
 (`supabase/migrations/20261005000000_game_feedback.sql`). Read them at `/feedback`
 (not linked in the app), newest first, filtered by game and type. Its admin key is
@@ -124,6 +137,7 @@ node scripts/qa-screens.mjs "wordrush,pool" # TV + phone screenshots in /tmp/qa 
 BOTS=10 node scripts/qa-flow.mjs   # lobby, recap and play-again screens with a full room
 node scripts/qa-phones.mjs trivia  # phones-only room: invite, room screen, full screen
 BASE=http://localhost:3001 node scripts/qa-feedback.mjs  # feedback sticker: send, skip, admin inbox
+node scripts/load-burst.mjs http://localhost:3001 12  # 12 phones answering Trivia at the same instant
 ```
 
 Without Supabase credentials, rooms stay in memory and disappear when the server
@@ -135,6 +149,9 @@ NEXT_PUBLIC_SUPABASE_URL='' NEXT_PUBLIC_SUPABASE_ANON_KEY='' \
 pnpm exec next dev -H 0.0.0.0 -p 3001
 node scripts/simulate-hub.mjs http://localhost:3001
 ```
+
+Add `COUCH_PARTY_STORE_DELAY_MS=40` to that server to give the in-memory store
+Supabase-like latency, so `load-burst.mjs` produces real write collisions.
 
 `COUCH_PARTY_BUILD_DIR` separates test or build artifacts from another running dev
 server. Example: `COUCH_PARTY_BUILD_DIR=.next-build pnpm build`.
@@ -149,7 +166,9 @@ answer keys, definitions' authors, drawings in flight, votes, and detective resu
 stay hidden until the appropriate reveal. Round-sensitive actions carry a phase ID
 so a stale tap cannot affect the next round. Drawing input and request size are bounded.
 
-Rooms live in a Supabase JSONB row with compare-and-set version checks and retries.
+Rooms live in a Supabase JSONB row with compare-and-set version checks and up to
+twenty retries with random backoff. Speed bonuses are timed from when a tap reached
+the server, so retries under a burst don't cost points.
 Seat tokens are random; the database stores their hashes. Supabase Realtime sends
 only a change notification, and clients fetch their own view; polling is the fallback.
 Anon access to the game tables is blocked by RLS. Host succession follows heartbeat

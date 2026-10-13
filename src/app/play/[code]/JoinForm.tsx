@@ -15,7 +15,7 @@ export function JoinForm({ code, notice }: { code: string; notice?: string }) {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (busy || !name.trim()) return;
     setBusy(true);
     setError(null);
     try {

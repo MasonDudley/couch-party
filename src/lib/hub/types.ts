@@ -51,6 +51,11 @@ export interface HubState {
   players: HubPlayer[];
   hostId: string | null;
   hostAwaySince: number | null;
+  /**
+   * A host who lost host by going offline (not by passing it). They get it back
+   * when their phone reconnects.
+   */
+  awayHostId?: string | null;
   sound: SoundLevels;
   /** Phones-only room: each phone also shows the shared "room screen". */
   noTv?: boolean;
@@ -92,8 +97,8 @@ export type HubAction =
   | { type: "gameSettings"; patch: unknown }
   | { type: "startGame" }
   | { type: "backToLobby" }
-  | { type: "endGame" }
-  | { type: "game"; action: unknown }
+  | { type: "endGame"; award?: boolean }
+  | { type: "game"; action: unknown; gameNumber?: number }
   | { type: "passHost"; playerId: string }
   | { type: "removePlayer"; playerId: string }
   | { type: "sound"; patch: Partial<SoundLevels> }

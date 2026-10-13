@@ -11,7 +11,7 @@ import {
   shuffle,
   type Timer,
 } from "@/lib/hub/kit";
-import { rack, simulatePool, validCue, type Ball, type Shot } from "./physics";
+import { rack, settledShot, simulatePool, validCue, type Ball, type Shot } from "./physics";
 export interface PoolSettings {
   racks: number;
   seconds: number;
@@ -249,7 +249,8 @@ export const pool: GameModule<PoolState, PoolSettings> = {
     }
     if (s.phase !== "turn" || s.timer.pausedMs !== null)
       throw new GameError("Wait for the table to be ready.", 409);
-    if (timerExpired(s.timer, ctx.now))
+    // Judged by arrival: a write retrying under load shouldn't cost the shot.
+    if (timerExpired(s.timer, ctx.receivedAt ?? ctx.now))
       throw new GameError("Your turn timer expired.", 409);
     if (actor.kind !== "player" || actor.id !== s.shooter)
       throw new GameError("It is another player’s shot.", 403);
@@ -310,6 +311,9 @@ export const pool: GameModule<PoolState, PoolSettings> = {
     else if (s.phase === "rolling" && timerExpired(s.timer, ctx.now))
       settle(s, ctx);
     else if (s.phase === "turn" && timerExpired(s.timer, ctx.now)) {
+      // With nobody here, passing turns would rewrite the room forever (and it
+      // would never expire); the next player to come back picks it up.
+      if (!ctx.players.some((p) => ctx.connected(p.id))) return;
       s.message = "Time ran out · Ball in hand";
       s.ballInHand = true;
       switchTurn(s, ctx, false);
@@ -327,6 +331,9 @@ export const pool: GameModule<PoolState, PoolSettings> = {
     if (s.shooter === id && s.phase === "turn") {
       s.ballInHand = true;
       switchTurn(s, ctx, false);
+    } else if (s.shooter === id && s.phase === "ready" && s.teams[s.team].length) {
+      // Same team breaks; a teammate takes the cue.
+      shooter(s, ctx);
     }
     if (!s.teams[0].length || (!s.teams[1].length && !s.practice)) {
       s.winner = s.teams[0].length ? 0 : 1;
@@ -369,6 +376,7 @@ export const pool: GameModule<PoolState, PoolSettings> = {
         hostCue: s.phase === "rack" ? "start the next rack" : undefined,
       },
       ...s,
+      shot: settledShot(s.shot, s.pausedAt ?? ctx.now),
       now: s.pausedAt ?? ctx.now,
       me: id ? s.teams.findIndex((team) => team.includes(id)) : -1,
       canShoot:

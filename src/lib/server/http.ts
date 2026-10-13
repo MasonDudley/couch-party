@@ -21,11 +21,39 @@ export async function handle(fn: () => Promise<unknown>): Promise<Response> {
   }
 }
 
+const MAX_BODY_BYTES = 256_000;
+
 export async function readJson(req: Request): Promise<Record<string, unknown>> {
   try {
-    if (Number(req.headers.get("content-length")) > 256_000) throw new GameError("That submission is too large.", 413);
-    const text = await req.text();
-    if (text.length > 256_000) throw new GameError("That submission is too large.", 413);
+    if (Number(req.headers.get("content-length")) > MAX_BODY_BYTES) {
+      throw new GameError("That submission is too large.", 413);
+    }
+    let text = "";
+    if (req.body) {
+      const reader = req.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > MAX_BODY_BYTES) {
+          await reader.cancel();
+          throw new GameError("That submission is too large.", 413);
+        }
+        chunks.push(value);
+      }
+      const merged = new Uint8Array(total);
+      let offset = 0;
+      for (const c of chunks) {
+        merged.set(c, offset);
+        offset += c.byteLength;
+      }
+      text = new TextDecoder().decode(merged);
+    } else {
+      text = await req.text();
+      if (text.length > MAX_BODY_BYTES) throw new GameError("That submission is too large.", 413);
+    }
     const body = JSON.parse(text);
     return body && typeof body === "object" ? body : {};
   } catch (err) {

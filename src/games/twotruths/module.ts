@@ -135,7 +135,7 @@ function buildView(s: State, viewerId: string | null, ctx: GameCtx) {
     : null;
   const writers = Object.keys(s.entries);
   const meta: GameMeta = {
-    stageKey: `${s.phase}:${s.turn}`,
+    stageKey: `${s.phase}:${s.turn}:${s.phaseId}`,
     mood:
       s.phase === "write"
         ? "lobby"
@@ -165,6 +165,7 @@ function buildView(s: State, viewerId: string | null, ctx: GameCtx) {
     scores: s.phase === "write" ? null : s.scores,
     badge: a ? `Player ${s.turn + 1} of ${s.order.length}` : undefined,
     hideStrip: s.phase === "reveal" || s.phase === "write",
+    hostCue: s.phase === "reveal" ? "show the next player" : undefined,
   };
   const mine = viewerId ? s.entries[viewerId] : undefined;
   return {
@@ -242,7 +243,8 @@ export const twoTruths: GameModule<State, Settings> = {
   },
   apply(s, actor, raw, ctx) {
     const a = obj(raw);
-    if (a.phaseId !== undefined && Number(a.phaseId) !== s.phaseId)
+    // Entries stay editable throughout the writing phase.
+    if (a.type !== "write" && a.phaseId !== undefined && Number(a.phaseId) !== s.phaseId)
       throw new GameError("That turn has moved on.", 409);
     if (["pause", "resume", "addTime"].includes(str(a.type))) {
       requireHost(ctx, actor);
@@ -293,6 +295,7 @@ export const twoTruths: GameModule<State, Settings> = {
     }
   },
   maintain(s, ctx) {
+    if (s.timer.pausedMs !== null) return; // a paused step waits for the host
     if (s.phase === "write") {
       const active = ctx.players
         .filter((p) => ctx.connected(p.id))
@@ -303,12 +306,13 @@ export const twoTruths: GameModule<State, Settings> = {
         Object.keys(s.entries).length > 0
       )
         beginGuessing(s, ctx);
-      else if (timerExpired(s.timer, ctx.now))
-        setPhase(s, "write", 60_000, ctx.now); // nobody finished: give a minute more
+      else if (timerExpired(s.timer, ctx.now) && ctx.players.some((p) => ctx.connected(p.id)))
+        s.timer = startTimer(60_000, ctx.now); // extend this same writing phase
     } else if (s.phase === "guess") {
-      const active = voters(s, ctx).filter((id) => ctx.connected(id));
+      const eligible = voters(s, ctx);
+      const active = eligible.filter((id) => ctx.connected(id));
       const allVoted =
-        Object.keys(s.votes).length > 0 && active.every((id) => id in s.votes);
+        eligible.length === 0 || (active.length > 0 && active.every((id) => id in s.votes));
       if (timerExpired(s.timer, ctx.now) || allVoted) revealTurn(s, ctx);
     }
   },
@@ -320,7 +324,7 @@ export const twoTruths: GameModule<State, Settings> = {
   onPlayerRemoved(s, id, ctx) {
     delete s.votes[id];
     delete s.scores[id];
-    if (s.phase === "write") delete s.entries[id];
+    delete s.entries[id];
     // If the removed player was on the spot, move on.
     if ((s.phase === "guess" || s.phase === "reveal") && author(s) === id) {
       s.order.splice(s.turn, 1);
@@ -328,7 +332,10 @@ export const twoTruths: GameModule<State, Settings> = {
       nextTurn(s, ctx);
     } else {
       const idx = s.order.indexOf(id);
-      if (idx > s.turn) s.order.splice(idx, 1);
+      if (idx >= 0) {
+        s.order.splice(idx, 1);
+        if (idx < s.turn) s.turn--;
+      }
     }
   },
   view: buildView,

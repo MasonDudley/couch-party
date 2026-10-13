@@ -31,7 +31,8 @@ export interface Feedback {
   createdAt: string;
 }
 
-export type NewFeedback = Omit<Feedback, "id" | "createdAt">;
+export type NewFeedback = Omit<Feedback, "id" | "createdAt"> & { playerId?: string };
+export type FreshRoomResult = "created" | "conflict" | "collision" | "limited";
 
 export interface Store {
   kind: "memory" | "supabase";
@@ -39,15 +40,20 @@ export interface Store {
   getRoom(code: string): Promise<StoredRoom | null>;
   /** Writes only if the stored version still equals `version`. */
   updateRoom(code: string, version: number, state: RoomState): Promise<boolean>;
+  /** Atomically create the destination and link the old room, or do neither. */
+  createFreshRoom(code: string, version: number, next: RoomState, ipHash: string, since: number, limit: number): Promise<FreshRoomResult>;
   roomsCreatedSince(ipHash: string, since: number): Promise<number>;
   cleanup(olderThan: number): Promise<number>;
   touchPresence(code: string, playerId: string, now: number): Promise<void>;
   getPresence(code: string): Promise<Presence>;
   listHouse(keyHash: string): Promise<HouseCard[]>;
+  countHouse(keyHash: string): Promise<number>;
   addHouse(keyHash: string, cards: HouseSaveCard[], roomCode: string): Promise<void>;
   updateHouse(keyHash: string, id: string, card: Partial<Card>): Promise<boolean>;
   deleteHouse(keyHash: string, id: string): Promise<boolean>;
   addFeedback(entry: NewFeedback): Promise<void>;
+  /** How many notes this player sent from this room since `since` (ms). */
+  feedbackCountSince(roomCode: string, playerName: string, since: number, playerId?: string): Promise<number>;
   /** Newest first. */
   listFeedback(filter: { gameName?: string; category?: string; limit?: number }): Promise<Feedback[]>;
 }
@@ -59,14 +65,18 @@ interface MemoryData {
   rooms: Map<string, StoredRoom & { updatedAt: number; createdAt: number; ipHash: string }>;
   presence: Map<string, Presence>;
   house: Map<string, HouseCard[]>;
-  feedback: Feedback[];
+  feedback: (Feedback & { playerId?: string })[];
 }
 
 const globalForStore = globalThis as unknown as { __cpMemory?: MemoryData };
 
 function memoryStore(): Store {
-  const data = (globalForStore.__cpMemory ??= { rooms: new Map(), presence: new Map(), house: new Map(), feedback: [] as Feedback[] });
+  const data: MemoryData = (globalForStore.__cpMemory ??= { rooms: new Map(), presence: new Map(), house: new Map(), feedback: [] });
   data.feedback ??= []; // a memory store created before feedback existed (dev hot reload)
+  // Load testing: COUCH_PARTY_STORE_DELAY_MS=40 makes room reads and writes take
+  // about as long as a Supabase round trip, so concurrent writes really collide.
+  const delayMs = Number(process.env.COUCH_PARTY_STORE_DELAY_MS) || 0;
+  const lag = () => (delayMs ? new Promise((r) => setTimeout(r, delayMs * (0.5 + Math.random()))) : Promise.resolve());
   return {
     kind: "memory",
     async createRoom(state, ipHash) {
@@ -76,10 +86,12 @@ function memoryStore(): Store {
       return true;
     },
     async getRoom(code) {
+      await lag();
       const row = data.rooms.get(code);
       return row ? { state: structuredClone(row.state), version: row.version } : null;
     },
     async updateRoom(code, version, state) {
+      await lag();
       const row = data.rooms.get(code);
       if (!row || row.version !== version) return false;
       row.state = structuredClone(state);
@@ -89,6 +101,21 @@ function memoryStore(): Store {
     },
     async roomsCreatedSince(ipHash, since) {
       return [...data.rooms.values()].filter((r) => r.ipHash === ipHash && r.createdAt >= since).length;
+    },
+    async createFreshRoom(code, version, next, ipHash, since, limit) {
+      await lag();
+      // No await inside this transaction: concurrent memory requests cannot
+      // observe either half of the move before both writes are complete.
+      const old = data.rooms.get(code);
+      if (!old || old.version !== version || old.state.movedTo) return "conflict";
+      if ([...data.rooms.values()].filter((r) => r.ipHash === ipHash && r.createdAt >= since).length >= limit) return "limited";
+      if (data.rooms.has(next.code)) return "collision";
+      const now = Date.now();
+      data.rooms.set(next.code, { state: structuredClone(next), version: 1, updatedAt: now, createdAt: now, ipHash });
+      old.state.movedTo = next.code;
+      old.version++;
+      old.updatedAt = now;
+      return "created";
     },
     async cleanup(olderThan) {
       let n = 0;
@@ -102,15 +129,20 @@ function memoryStore(): Store {
       return n;
     },
     async touchPresence(code, playerId, now) {
+      await lag();
       const p = data.presence.get(code) ?? {};
       p[playerId] = now;
       data.presence.set(code, p);
     },
     async getPresence(code) {
+      await lag();
       return { ...(data.presence.get(code) ?? {}) };
     },
     async listHouse(keyHash) {
       return structuredClone(data.house.get(keyHash) ?? []);
+    },
+    async countHouse(keyHash) {
+      return data.house.get(keyHash)?.length ?? 0;
     },
     async addHouse(keyHash, cards) {
       const list: HouseCard[] = data.house.get(keyHash) ?? [];
@@ -136,12 +168,21 @@ function memoryStore(): Store {
     async addFeedback(entry) {
       data.feedback.push({ ...entry, id: crypto.randomUUID(), createdAt: new Date().toISOString() });
     },
+    async feedbackCountSince(roomCode, playerName, since, playerId) {
+      return data.feedback.filter(
+        (f) =>
+          f.roomCode === roomCode &&
+          (playerId === undefined ? f.playerName === playerName : f.playerId === playerId) &&
+          Date.parse(f.createdAt) >= since,
+      ).length;
+    },
     async listFeedback({ gameName, category, limit = 500 }) {
       return data.feedback
         .filter((f) => (!gameName || f.gameName === gameName) && (!category || f.category === category))
         .reverse()
         .slice(0, limit)
-        .map((f) => ({ ...f }));
+        .map((f) => ({ id: f.id, gameName: f.gameName, roomCode: f.roomCode,
+          playerName: f.playerName, category: f.category, message: f.message, createdAt: f.createdAt }));
     },
   };
 }
@@ -214,6 +255,15 @@ function supabaseStore(db: SupabaseClient): Store {
       fail(error);
       return count ?? 0;
     },
+    async createFreshRoom(code, version, next, ipHash, since, limit) {
+      const { data, error } = await db.rpc("create_fresh_room", {
+        old_code: code, expected_version: version, next_state: next,
+        ip_hash: ipHash, created_since: new Date(since).toISOString(), create_limit: limit,
+      });
+      fail(error);
+      if (!["created", "conflict", "collision", "limited"].includes(data)) throw new Error("Invalid fresh-room result.");
+      return data as FreshRoomResult;
+    },
     async cleanup(olderThan) {
       const { data, error } = await db
         .from("rooms")
@@ -242,6 +292,14 @@ function supabaseStore(db: SupabaseClient): Store {
         .order("created_at", { ascending: false });
       fail(error);
       return (data as HouseRow[]).map(rowToHouse);
+    },
+    async countHouse(keyHash) {
+      const { count, error } = await db
+        .from("house_cards")
+        .select("id", { count: "exact", head: true })
+        .eq("deck_key_hash", keyHash);
+      fail(error);
+      return count ?? 0;
     },
     async addHouse(keyHash, cards, roomCode) {
       if (cards.length === 0) return;
@@ -295,10 +353,21 @@ function supabaseStore(db: SupabaseClient): Store {
         game_name: entry.gameName,
         room_code: entry.roomCode,
         player_name: entry.playerName,
+        player_id: entry.playerId ?? null,
         category: entry.category,
         message: entry.message,
       });
       fail(error);
+    },
+    async feedbackCountSince(roomCode, playerName, since, playerId) {
+      const { count, error } = await db
+        .from("game_feedback")
+        .select("id", { count: "exact", head: true })
+        .eq("room_code", roomCode)
+        .eq(playerId === undefined ? "player_name" : "player_id", playerId ?? playerName)
+        .gte("created_at", new Date(since).toISOString());
+      fail(error);
+      return count ?? 0;
     },
     async listFeedback({ gameName, category, limit = 500 }) {
       let q = db

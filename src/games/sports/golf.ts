@@ -11,7 +11,7 @@ import {
   leaders,
   type Timer,
 } from "@/lib/hub/kit";
-import { COURSES, simulateGolf, type Point, type Shot } from "./physics";
+import { COURSES, settledShot, simulateGolf, type Point, type Shot } from "./physics";
 export interface GolfSettings {
   holes: number;
   seconds: number;
@@ -151,7 +151,8 @@ export const miniGolf: GameModule<GolfState, GolfSettings> = {
     }
     if (s.phase !== "play" || s.timer.pausedMs !== null)
       throw new GameError("Wait until the hole is playing.", 409);
-    if (timerExpired(s.timer, ctx.now))
+    // Judged by arrival: a write retrying under load shouldn't cost the shot.
+    if (timerExpired(s.timer, ctx.receivedAt ?? ctx.now))
       throw new GameError("Time is up on this hole.", 409);
     if (actor.kind !== "player" || !s.participants.includes(actor.id))
       throw new GameError("You can join on the next hole.", 403);
@@ -221,6 +222,9 @@ export const miniGolf: GameModule<GolfState, GolfSettings> = {
   },
   view(s, id, ctx) {
     const now = s.pausedAt ?? ctx.now;
+    const players = Object.fromEntries(
+      Object.entries(s.players).map(([pid, p]) => [pid, { ...p, shot: settledShot(p.shot, now) }]),
+    );
     return {
       meta: {
         stageKey: `${s.phase}:${s.hole}`,
@@ -259,9 +263,9 @@ export const miniGolf: GameModule<GolfState, GolfSettings> = {
       course: COURSES[s.hole - 1],
       now,
       courseEpoch: s.courseEpoch,
-      players: s.players,
+      players,
       scores: s.scores,
-      me: id ? (s.players[id] ?? null) : null,
+      me: id ? (players[id] ?? null) : null,
       canPlay: !!id && s.participants.includes(id),
       winners: this.winners(s),
     };

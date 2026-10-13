@@ -301,7 +301,7 @@ export function DrawingPad({
               if (current.points.length >= 200) return;
               const p = point(e),
                 last = current.points[current.points.length - 1];
-              if (Math.hypot(p[0] - last[0], p[1] - last[1]) < 0.003) return;
+              if (Math.hypot(p[0] - last[0], p[1] - last[1]) < 0.005) return;
               update([
                 ...all.slice(0, -1),
                 { ...current, points: [...current.points, p] },

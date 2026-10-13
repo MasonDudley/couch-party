@@ -147,6 +147,12 @@ export const tapWindow = (s: State) =>
     : s.settings.difficulty === "hard"
       ? 1500
       : 2200;
+/**
+ * A tap on the previous target still counts if it arrives this soon after the
+ * switch. Phones run slightly behind the server clock and the request takes a
+ * round trip, so taps from the last moments of a target land a little late.
+ */
+const TAP_GRACE_MS = 800;
 const logicalNow = (s: State, ctx: GameCtx) => s.pausedAt ?? ctx.now;
 const watchEnd = (p: Player) =>
   p.watchAt === null ? null : p.watchAt + 800 + p.level * 650;
@@ -189,6 +195,16 @@ function freshPlayer(s: State): Player {
     riskLast: null,
   };
 }
+const TILE_POOL = "AAAEEEEIIOOUURRSTTLNCDMPBG";
+function tapFrames(count: number, rand: () => number): TapFrame[] {
+  return Array.from({ length: Math.max(0, count) }, () => {
+    const cells = shuffle(
+      Array.from({ length: 16 }, (_, i) => i),
+      rand,
+    ).slice(0, 12);
+    return { cells, target: cells[Math.floor(rand() * cells.length)] };
+  });
+}
 function item(s: State, ctx: GameCtx): Item {
   const v: Item = {
     prompt: "",
@@ -210,7 +226,15 @@ function item(s: State, ctx: GameCtx): Item {
   };
   const index = s.contentOrder[(s.round - 1) % s.contentOrder.length] ?? 0;
   if (s.id === "wordrush") {
-    Object.assign(v, letterBoard(ctx.rand));
+    const b = letterBoard(ctx.rand);
+    v.board = b.board;
+    // Keep only the top 30 longest solutions shown at reveal so the persisted
+    // room row doesn't carry hundreds of paths across every word submission.
+    v.solutions = Object.fromEntries(
+      Object.entries(b.solutions)
+        .sort((a, z) => z[0].length - a[0].length)
+        .slice(0, 30),
+    );
     v.prompt = "Find words in the shared letters";
   }
   if (s.id === "tiletangle") {
@@ -219,7 +243,7 @@ function item(s: State, ctx: GameCtx): Item {
         ..."PLANET",
         ...Array.from(
           { length: 18 },
-          () => "AAAEEEEIIOOUURRSTTLNCDMPBG"[Math.floor(ctx.rand() * 25)],
+          () => TILE_POOL[Math.floor(ctx.rand() * TILE_POOL.length)],
         ),
       ],
       ctx.rand,
@@ -276,15 +300,9 @@ function item(s: State, ctx: GameCtx): Item {
   }
   if (s.id === "taptarget") {
     v.prompt = "Find the requested color and shape";
-    v.tap = Array.from(
-      { length: Math.ceil((s.settings.seconds * 1000) / tapWindow(s)) + 1 },
-      () => {
-        const cells = shuffle(
-          Array.from({ length: 16 }, (_, i) => i),
-          ctx.rand,
-        ).slice(0, 12);
-        return { cells, target: cells[Math.floor(ctx.rand() * cells.length)] };
-      },
+    v.tap = tapFrames(
+      Math.ceil((s.settings.seconds * 1000) / tapWindow(s)) + 1,
+      ctx.rand,
     );
   }
   if (s.id === "riskit") {
@@ -324,16 +342,14 @@ function next(s: State, ctx: GameCtx) {
 }
 function remainingBonus(s: State, p: Player, cap = 20) {
   if (p.finishedAt === null) return 0;
+  const endsAt =
+    s.timer.endsAt ??
+    (s.pausedAt !== null && s.timer.pausedMs !== null
+      ? s.pausedAt + s.timer.pausedMs
+      : p.finishedAt);
+  const total = s.timer.total ?? s.settings.seconds * 1000;
   return Math.round(
-    cap *
-      Math.max(
-        0,
-        Math.min(
-          1,
-          ((s.timer.endsAt ?? p.finishedAt) - p.finishedAt) /
-            (s.settings.seconds * 1000),
-        ),
-      ),
+    cap * Math.max(0, Math.min(1, (endsAt - p.finishedAt) / total)),
   );
 }
 function results(s: State, id: string) {
@@ -466,7 +482,8 @@ function close(s: State, ctx: GameCtx) {
 }
 function finish(p: Player, ctx: GameCtx) {
   p.done = true;
-  p.finishedAt = ctx.now;
+  // Speed bonuses count from arrival, like Trivia's (write retries aren't the player's fault).
+  p.finishedAt = ctx.receivedAt ?? ctx.now;
 }
 function digitsFeedback(code: number[], guess: number[]): Guess {
   const exact = code.filter((n, i) => n === guess[i]).length;
@@ -698,7 +715,9 @@ function view(s: State, viewerId: string | null, ctx: GameCtx) {
           layout: p.layout,
           revision: p.revision,
           tileCheck:
-            s.id === "tiletangle" ? checkTiles(s.item.letters, p.layout) : null,
+            s.id === "tiletangle" && s.phase !== "ready"
+              ? checkTiles(s.item.letters, p.layout)
+              : null,
           memory: p.memory,
           order: p.order,
           guesses: p.guesses,
@@ -846,7 +865,8 @@ export function arcadeGame(id: ArcadeId): GameModule<State, Settings> {
           if (!a.accepted) s.rejected.push(key);
           return;
         }
-        if (a.type === "pause" && s.timer.endsAt !== null) s.pausedAt = ctx.now;
+        if (a.type === "pause" && s.timer.endsAt !== null && s.timer.pausedMs === null)
+          s.pausedAt = ctx.now;
         if (a.type === "resume" && s.pausedAt !== null) {
           const delta = ctx.now - s.pausedAt;
           s.startedAt += delta;
@@ -857,13 +877,22 @@ export function arcadeGame(id: ArcadeId): GameModule<State, Settings> {
           s.pausedAt = null;
         }
         timerAction(s.timer, a, ctx.now);
+        // Extra time needs extra targets, or phones run out of things to tap.
+        if (s.id === "taptarget" && s.phase === "play" && s.timer.total !== null)
+          s.item.tap.push(
+            ...tapFrames(
+              Math.ceil(s.timer.total / tapWindow(s)) + 1 - s.item.tap.length,
+              ctx.rand,
+            ),
+          );
         return;
       }
       if (s.phase !== "play")
         throw new GameError("Wait for the playing round.", 409);
       if (s.timer.pausedMs !== null)
         throw new GameError("The host paused the round.", 409);
-      if (timerExpired(s.timer, ctx.now))
+      // Judged by arrival: a write retrying under load shouldn't cost the answer.
+      if (timerExpired(s.timer, ctx.receivedAt ?? ctx.now))
         throw new GameError("Time is up. Wait for the reveal.", 409);
       if (
         actor.kind !== "player" ||
@@ -971,7 +1000,7 @@ export function arcadeGame(id: ArcadeId): GameModule<State, Settings> {
       if (s.id === "patternpanic" && a.type === "watch") {
         if (Number(a.level) !== p.level)
           throw new GameError("That sequence has moved on.", 409);
-        if (p.watchAt === null) p.watchAt = ctx.now;
+        if (p.watchAt === null) p.watchAt = ctx.receivedAt ?? ctx.now;
         return;
       }
       if (s.id === "patternpanic" && a.type === "pattern") {
@@ -1031,13 +1060,15 @@ export function arcadeGame(id: ArcadeId): GameModule<State, Settings> {
         return;
       }
       if (s.id === "taptarget" && a.type === "tap") {
+        // Judge the tap by when it arrived, not when a busy room got to it.
+        const at = ctx.receivedAt ?? ctx.now;
         const index = Number(a.index),
           cell = Number(a.cell),
-          current = Math.floor((ctx.now - s.startedAt) / tapWindow(s));
-        const lag = ctx.now - s.startedAt - current * tapWindow(s);
+          current = Math.floor((at - s.startedAt) / tapWindow(s));
+        const lag = at - s.startedAt - current * tapWindow(s);
         if (
           !Number.isInteger(index) ||
-          (index !== current && !(index === current - 1 && lag < 250)) ||
+          (index !== current && !(index === current - 1 && lag < TAP_GRACE_MS)) ||
           !s.item.tap[index] ||
           !Number.isInteger(cell) ||
           cell < 0 ||
@@ -1059,7 +1090,7 @@ export function arcadeGame(id: ArcadeId): GameModule<State, Settings> {
                     Math.max(
                       0,
                       1 -
-                        (ctx.now - s.startedAt - index * tapWindow(s)) /
+                        (at - s.startedAt - index * tapWindow(s)) /
                           tapWindow(s),
                     ),
                 )

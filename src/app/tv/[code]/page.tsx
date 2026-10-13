@@ -11,6 +11,7 @@ import type { HubView } from "@/lib/hub/view";
 import { useCountdown, useRoom } from "@/lib/client/useRoom";
 import { displays, lastDisplay, seats, useStored } from "@/lib/client/storage";
 import { rememberTv } from "@/lib/client/device";
+import { ROOM_SCREEN_READY, ROOM_SCREEN_VIEW } from "@/lib/client/roomScreen";
 import { audioReady, setSound, sfx, unlockAudio } from "@/lib/client/sound";
 import { duck, resumeMusic, setMusicScene, setMood, setPaused, setUrgent } from "@/lib/client/music";
 import { musicScene } from "@/lib/client/soundtracks";
@@ -24,19 +25,49 @@ export default function TvPage() {
   const seat = useStored(() => seats.get(code));
 
   if (mirror === undefined || token === undefined || seat === undefined) return <main className="stage min-h-dvh" />;
-  if (mirror) return seat ? <Mirror code={code} token={seat.token} /> : <main className="stage min-h-dvh" />;
+  if (mirror) return <Mirror code={code} token={seat?.token ?? null} />;
   if (token === null) return <Restart message={`This screen isn't hosting room ${code}.`} />;
   return <Display code={code} token={token} />;
 }
 
 /**
  * The room screen inside a phone's player page: the same TV layout, read with the
- * player's own seat, without sound, room controls or the QR lobby.
+ * player's own seat, without sound, room controls or the QR lobby. Embedded in
+ * the player page it takes the page's own snapshots (no second polling loop);
+ * opened on its own, or if the page never answers, it polls like any screen.
  */
-function Mirror({ code, token }: { code: string; token: string }) {
+function Mirror({ code, token }: { code: string; token: string | null }) {
+  const embedded = typeof window !== "undefined" && window.parent !== window;
+  const [fed, setFed] = useState<{ view: HubView; offset: number } | null>(null);
+  const [fallback, setFallback] = useState(!embedded);
+  useEffect(() => {
+    if (!embedded) return;
+    const onMessage = (e: MessageEvent) => {
+      if (e.origin !== window.location.origin || e.source !== window.parent) return;
+      const data = e.data as { type?: string; view?: HubView; offset?: number };
+      if (data?.type === ROOM_SCREEN_VIEW && data.view) setFed({ view: data.view, offset: data.offset ?? 0 });
+    };
+    window.addEventListener("message", onMessage);
+    window.parent.postMessage({ type: ROOM_SCREEN_READY }, window.location.origin);
+    const t = setTimeout(() => setFallback(true), 4000);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      clearTimeout(t);
+    };
+  }, [embedded]);
+  if (fed) return <MirrorScreen view={fed.view} serverNow={() => Date.now() + fed.offset} />;
+  if (fallback && token) return <PollingMirror code={code} token={token} />;
+  return <main className="stage min-h-dvh" />;
+}
+
+function PollingMirror({ code, token }: { code: string; token: string }) {
   const { view, serverNow } = useRoom(code, token);
-  const countdown = useCountdown(view, serverNow);
   if (!view) return <main className="stage min-h-dvh" />;
+  return <MirrorScreen view={view} serverNow={serverNow} />;
+}
+
+function MirrorScreen({ view, serverNow }: { view: HubView; serverNow: () => number }) {
+  const countdown = useCountdown(view, serverNow);
   const info = view.game ? GAME_INFO[view.game.id] : GAME_INFO[view.selectedGame];
   const badge = view.game?.view.meta.mood === "recap" ? "Final scores" : view.game?.view.meta.badge;
   return (

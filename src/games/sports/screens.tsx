@@ -35,17 +35,36 @@ const BALL_COLORS = [
   "#309679",
   "#973f4a",
 ];
-function useClock(now: number, paused: boolean) {
+/**
+ * Server time for the board, ticking at ~30 fps only until `until` (server ms):
+ * once nothing moves the board is a still picture and stops re-rendering.
+ */
+function useClock(now: number, paused: boolean, until: number) {
   const [time, setTime] = useState(now);
   useEffect(() => {
     const at = performance.now();
-    const update = () => setTime(paused ? now : now + performance.now() - at);
+    let t: ReturnType<typeof setInterval> | undefined;
+    const update = () => {
+      const next = paused ? now : now + performance.now() - at;
+      setTime(next);
+      if (next > until && t !== undefined) {
+        clearInterval(t);
+        t = undefined;
+      }
+    };
     update();
-    const t = setInterval(update, 33);
+    if (!paused && now <= until) t = setInterval(update, 33);
     return () => clearInterval(t);
-  }, [now, paused]);
+  }, [now, paused, until]);
   return time;
 }
+// Golf bumpers move for the whole hole; a pool table only moves during a shot
+// (plus the second its sounds play in).
+const golfUntil = (g: GolfView) => (g.phase === "play" ? Infinity : 0);
+const poolUntil = (g: PoolView) => (g.shot ? g.shot.at + g.shot.duration * 1000 + 1000 : 0);
+/** The shot's outcome waits until the replay shows it. */
+const poolMessage = (g: PoolView, time: number) =>
+  g.shot && time < g.shot.at + g.shot.duration * 1000 ? "Rolling…" : g.message;
 // Only the shared TV emits sports effects; pauses stop the event clock.
 function useSportsAudio(shots: (Shot | null)[], time: number, pool: boolean) {
   const heard = useRef(new Set<string>());
@@ -56,7 +75,7 @@ function useSportsAudio(shots: (Shot | null)[], time: number, pool: boolean) {
       effect();
     };
     for (const shot of shots) {
-      if (!shot || time < shot.at || time > shot.at + shot.duration * 1000 + 1000) continue;
+      if (!shot?.frames.length || time < shot.at || time > shot.at + shot.duration * 1000 + 1000) continue;
       play(`${shot.id}:start`, pool ? sfx.clack : sfx.putt);
       const frame = sampleShot(shot, (time - shot.at) / 1000);
       for (const ball of frame) {
@@ -68,7 +87,7 @@ function useSportsAudio(shots: (Shot | null)[], time: number, pool: boolean) {
   }, [shots, time, pool]);
 }
 const animated = (balls: Ball[], shot: Shot | null, time: number) =>
-  shot && time < shot.at + shot.duration * 1000
+  shot?.frames.length && time < shot.at + shot.duration * 1000
     ? sampleShot(shot, Math.max(0, (time - shot.at) / 1000))
     : balls;
 function Ready({ seconds, name }: { seconds: number | null; name: string }) {
@@ -914,7 +933,7 @@ export function GolfPhone({
   sendGame: SendFn;
   seconds: number | null;
 }) {
-  const time = useClock(g.now, g.meta.pausedMs !== null),
+  const time = useClock(g.now, g.meta.pausedMs !== null, golfUntil(g)),
     send = (a: unknown) => sendGame({ ...(a as object), phaseId: g.phaseId });
   if (g.phase === "ready")
     return (
@@ -1002,7 +1021,7 @@ export function GolfTv({
   game: GolfView;
   seconds: number;
 }) {
-  const time = useClock(g.now, g.meta.pausedMs !== null);
+  const time = useClock(g.now, g.meta.pausedMs !== null, golfUntil(g));
   useSportsAudio(Object.values(g.players).map(p => p.shot), time, false);
   if (g.phase === "ready")
     return (
@@ -1124,7 +1143,7 @@ export function PoolPhone({
   sendGame: SendFn;
   seconds: number | null;
 }) {
-  const time = useClock(g.now, g.meta.pausedMs !== null),
+  const time = useClock(g.now, g.meta.pausedMs !== null, poolUntil(g)),
     send = (a: unknown) => sendGame({ ...(a as object), phaseId: g.phaseId }),
     name = hub.players.find((p) => p.id === g.shooter)?.name ?? "Next player";
   if (g.phase === "ready")
@@ -1142,7 +1161,7 @@ export function PoolPhone({
         <SecondsLeft seconds={seconds} paused={g.meta.pausedMs !== null} />
       </div>
       <p className="text-center text-sm text-accent" aria-live="polite">
-        {g.message}
+        {poolMessage(g, time)}
       </p>
       {g.phase === "recap" || g.phase === "rack" ? (
         <Status
@@ -1204,7 +1223,7 @@ export function PoolTv({
   game: PoolView;
   seconds: number;
 }) {
-  const time = useClock(g.now, g.meta.pausedMs !== null),
+  const time = useClock(g.now, g.meta.pausedMs !== null, poolUntil(g)),
     name = hub.players.find((p) => p.id === g.shooter)?.name ?? "Next player";
   useSportsAudio([g.shot], time, true);
   if (g.phase === "ready")
@@ -1232,7 +1251,7 @@ export function PoolTv({
               : `${name}’s shot`}
         </h1>
         <Board pool balls={animated(g.balls, g.shot, time)} time={time} />
-        <p className="text-accent">{g.message}</p>
+        <p className="text-accent">{poolMessage(g, time)}</p>
       </section>
       <aside>
         <p className="game-kicker">The table</p>

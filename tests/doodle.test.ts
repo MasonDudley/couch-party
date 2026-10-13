@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { makeRoom, type TestRoom } from "./helpers";
 import {
   DRAW_GRACE_MS,
+  chainSteps,
   cleanAspect,
   cleanStrokes,
   type State,
@@ -42,17 +43,16 @@ describe("Doodle Telephone", () => {
       );
     for (const id of [...st(r).players])
       act(r, id, { type: "guess", text: `Guess by ${id}` });
-    expect(st(r).phase).toBe("draw");
-    for (const id of [...st(r).players])
-      act(r, id, { type: "draw", strokes: sketch });
+    // Three players: the chain rounds down to two passes and ends on a guess.
     expect(st(r).phase).toBe("replay");
+    expect(st(r).chains.every((c) => c.entries.at(-1)!.kind === "guess")).toBe(true);
     expect(
       new Set(
         st(r)
           .chains[0].entries.slice(1)
           .map((e) => e.author),
       ).size,
-    ).toBe(3);
+    ).toBe(2);
     const display = r.view("display").game!.view as DoodleView;
     expect(display.chain!.entries).toHaveLength(1);
     expect(display.allChains).toBeNull();
@@ -104,5 +104,102 @@ describe("Doodle Telephone", () => {
     expect(chains.flatMap((c) => c.entries).find((e) => e.author === other)!.kind).toBe("pass");
     expect(cleanAspect(undefined)).toBe(1.5);
     for (const bad of [0.1, 5, NaN, "wide"]) expect(() => cleanAspect(bad)).toThrow();
+  });
+  it("always ends chains on a guess", () => {
+    expect([3, 4, 5, 6, 7, 12].map((n) => chainSteps(0, n))).toEqual([2, 4, 4, 6, 6, 12]);
+    expect(chainSteps(8, 5)).toBe(4);
+    expect(chainSteps(6, 12)).toBe(6);
+  });
+  it("works from the last real entry after a missed turn", () => {
+    const r = makeRoom(4, (h) => (h.selectedGame = "doodle"));
+    r.act("p0", { type: "startGame" });
+    const [missed, ...rest] = st(r).players;
+    for (const id of rest) act(r, id, { type: "draw", strokes: sketch });
+    r.tick(90000 + DRAW_GRACE_MS + 1000);
+    expect(st(r).phase).toBe("guess");
+    // Nobody drew on the missed chain yet, so its guesser sees the placeholder.
+    const viewOf = (id: string) => (r.view(id).game!.view as DoodleView).me!.prompt!;
+    const guesser = (chain: number) => st(r).players[(chain + st(r).step) % 4];
+    expect(viewOf(guesser(0)).kind).toBe("pass");
+    expect(viewOf(guesser(1)).kind).toBe("draw");
+    // Everyone guesses except one player, whose miss shouldn't hide the drawing's word.
+    const skip = guesser(1);
+    for (const id of st(r).players.filter((x) => x !== skip)) act(r, id, { type: "guess", text: `Guess by ${id}` });
+    r.tick(45000 + DRAW_GRACE_MS + 1000);
+    expect(st(r).phase).toBe("draw");
+    const drawer = st(r).players[(1 + st(r).step) % 4];
+    const prompt = viewOf(drawer);
+    expect(prompt.kind).toBe("word");
+    expect(prompt.text).toBe(st(r).chains[1].entries[0].text);
+    void missed;
+  });
+  it("auto-sends late guesses within the grace and skips removed players", () => {
+    const r = makeRoom(4, (h) => (h.selectedGame = "doodle"));
+    r.act("p0", { type: "startGame" });
+    for (const id of [...st(r).players]) act(r, id, { type: "draw", strokes: sketch });
+    expect(st(r).phase).toBe("guess");
+    r.tick(45000);
+    const late = st(r).players[0];
+    act(r, late, { type: "guess", text: "a cat" });
+    expect(st(r).phase).toBe("guess");
+    const gone = st(r).players.find((id) => id !== "p0" && id !== late)!;
+    r.act("p0", { type: "removePlayer", playerId: gone });
+    r.tick(DRAW_GRACE_MS + 1000);
+    expect(st(r).phase).toBe("draw");
+    const entries = st(r).chains.flatMap((c) => c.entries);
+    expect(entries.find((e) => e.author === late && e.kind === "guess")?.text).toBe("a cat");
+    expect(entries.filter((e) => e.author === gone)).toHaveLength(1); // only their drawing
+  });
+});
+
+describe("Doodle payloads and pause", () => {
+  function playToRecap(noTv: boolean) {
+    const r = makeRoom(4, (h) => {
+      h.selectedGame = "doodle";
+      h.noTv = noTv;
+    });
+    r.act("p0", { type: "startGame" });
+    while (st(r).phase === "draw" || st(r).phase === "guess") {
+      const draw = st(r).phase === "draw";
+      for (const id of [...st(r).players])
+        act(r, id, draw ? { type: "draw", strokes: sketch } : { type: "guess", text: `by ${id}` });
+    }
+    for (let i = 0; i < 40 && st(r).phase !== "recap"; i++) act(r, "p0", { type: "advance" });
+    expect(st(r).phase).toBe("recap");
+    return r;
+  }
+  it("sends every chain to the TV but only a chain's length to phones", () => {
+    const r = playToRecap(false);
+    const tv = r.view("display").game!.view as DoodleView;
+    expect(tv.allChains).toHaveLength(4);
+    expect(tv.chain!.entries.length).toBe(tv.chain!.length);
+    const phone = r.view("p1").game!.view as DoodleView;
+    expect(phone.allChains).toBeNull();
+    expect(phone.chain).toMatchObject({ entries: [], length: tv.chain!.length });
+  });
+  it("still sends the chains to phones in a phones-only room (they draw the room screen)", () => {
+    const r = playToRecap(true);
+    expect((r.view("p1").game!.view as DoodleView).allChains).toHaveLength(4);
+  });
+  it("simplifies strokes without moving their ends or corners", () => {
+    const line = Array.from({ length: 50 }, (_, i) => [0.1 + i * 0.01, 0.2]);
+    const corner = [...line, ...Array.from({ length: 30 }, (_, i) => [0.59, 0.21 + i * 0.01])];
+    const [stroke] = cleanStrokes([{ color: "#20242f", width: 5, points: corner }]);
+    expect(stroke.points).toEqual([
+      [0.1, 0.2],
+      [0.59, 0.2],
+      [0.59, 0.5],
+    ]);
+    expect(cleanStrokes([{ color: "#20242f", width: 5, points: [[0.3, 0.3]] }])[0].points).toEqual([[0.3, 0.3]]);
+  });
+  it("holds a paused pass even when everyone has drawn", () => {
+    const r = makeRoom(4, (h) => (h.selectedGame = "doodle"));
+    r.act("p0", { type: "startGame" });
+    act(r, "p0", { type: "pause" });
+    for (const id of [...st(r).players]) act(r, id, { type: "draw", strokes: sketch });
+    r.tick(1000);
+    expect(st(r).phase).toBe("draw");
+    act(r, "p0", { type: "resume" });
+    expect(st(r).phase).toBe("guess");
   });
 });

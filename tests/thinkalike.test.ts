@@ -80,3 +80,33 @@ describe("think alike", () => {
     expect(thinkAlike.winners(st(r))).toEqual(["p0", "p1"]);
   });
 });
+
+describe("think alike upkeep", () => {
+  const room = () => {
+    const r = makeRoom(4, (h) => {
+      h.selectedGame = "thinkalike";
+      h.gameSettings.thinkalike = { rounds: 5, target: 0 };
+    });
+    r.act("p0", { type: "startGame" });
+    return r;
+  };
+  it("holds a paused question even when everyone has answered", () => {
+    const r = room();
+    r.game("p0", { type: "pause" });
+    answerAll(r, { p0: "Dog", p1: "dogs", p2: "puppy", p3: "cat" });
+    expect(st(r).phase).toBe("answer");
+    r.game("p0", { type: "resume" });
+    expect(st(r).phase).toBe("group");
+  });
+  it("doesn't restart unanswered questions in an empty room", () => {
+    const r = room();
+    const phaseId = st(r).phaseId;
+    const everyone = ["p0", "p1", "p2", "p3"];
+    r.tick(10 * 60_000, everyone);
+    r.tick(60_000, everyone);
+    expect(st(r).phaseId).toBe(phaseId);
+    r.tick(0); // someone's back
+    expect(st(r).phaseId).toBe(phaseId + 1);
+    expect(st(r).phase).toBe("answer");
+  });
+});

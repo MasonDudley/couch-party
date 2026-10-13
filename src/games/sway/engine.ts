@@ -105,10 +105,11 @@ export function buildQueue(state: SwayState, houseCards: Card[], rand: () => num
   const s = state.settings;
   const heatOk = (c: Card) => c.heat <= s.maxHeat;
   const builtin = shuffle(BUILTIN_CARDS.filter((c) => s.decks.includes(c.deck) && heatOk(c)), rand);
+  // Approved crowd submissions were already vetted by the host during review,
+  // so don't drop them if their heat tag exceeds the built-in deck filter.
   const custom = state.submissions
     .filter((sub) => sub.status === "approved")
-    .map((sub) => sub.card)
-    .filter(heatOk);
+    .map((sub) => sub.card);
   const house = s.mode === "house" || s.useHouseDeck ? houseCards.filter(heatOk) : [];
 
   if (s.mode === "crowd") {
@@ -133,6 +134,9 @@ function beginGame(state: SwayState, ctx: GameCtx) {
   const own = queue.filter((c) => c.source !== "builtin").length;
   const all = state.settings.mode === "crowd" && state.settings.crowd.pool === "mixed" ? Math.min(queue.length, own * 2) : queue.length;
   state.totalRounds = state.settings.rounds === 0 ? all : Math.min(state.settings.rounds, queue.length);
+  // Keep only what a set-length game can reach (skipped cards are replaced from
+  // the spares); the room row is rewritten on every vote.
+  if (state.settings.rounds > 0) state.queue = queue.slice(0, state.totalRounds + 20);
   state.history = [];
   startNextCard(state, ctx);
 }
@@ -229,8 +233,10 @@ function closeFinal(state: SwayState, now: number) {
 function leaveResult(state: SwayState, ctx: GameCtx) {
   const round = state.round!;
   if (round.card.source === "custom") {
-    const eligible = round.participants.filter((id) => id !== round.card.authorId);
-    if (eligible.length > 0 || state.settings.keepThreshold === "host") {
+    const eligible = round.participants.filter(
+      (id) => (state.settings.authorReveal === "never" || id !== round.card.authorId) && ctx.players.some((p) => p.id === id),
+    );
+    if (eligible.some((id) => ctx.connected(id)) || state.settings.keepThreshold === "host") {
       round.keep = { votes: {}, eligible, resolved: false, kept: null, yes: 0, no: 0 };
       setPhase(state, "keep", ctx.now, state.settings.keepThreshold === "host" ? null : KEEP_MS);
       return;
@@ -310,7 +316,8 @@ export function maintainSway(state: SwayState, ctx: GameCtx) {
 
 function checkComplete(state: SwayState, ctx: GameCtx) {
   const round = state.round;
-  if (!round) return;
+  // A paused step waits for the host even once everyone has voted.
+  if (!round || state.timer.pausedMs !== null) return;
   const active = voters(state, ctx);
   if (state.phase === "opening_vote" || state.phase === "final_vote") {
     const votes = state.phase === "opening_vote" ? round.openingVotes : round.finalVotes;
@@ -321,7 +328,7 @@ function checkComplete(state: SwayState, ctx: GameCtx) {
     }
   } else if (state.phase === "keep" && round.keep && !round.keep.resolved && state.settings.keepThreshold !== "host") {
     const eligible = round.keep.eligible.filter((id) => active.includes(id));
-    if (Object.keys(round.keep.votes).length > 0 && eligible.every((id) => id in round.keep!.votes)) {
+    if (round.keep.eligible.length === 0 || (eligible.length > 0 && eligible.every((id) => id in round.keep!.votes))) {
       resolveKeep(state);
     }
   }
@@ -382,7 +389,7 @@ export function parseSwayAction(raw: unknown): SwayAction {
     case "keepVote":
       return { type: "keepVote", keep: b.keep === true };
     case "hostKeep":
-      return { type: "hostKeep", keep: b.keep === true };
+      return { type: "hostKeep", keep: b.keep === true, phaseId: b.phaseId === undefined ? undefined : phaseId };
     default:
       throw new GameError("Unknown action.");
   }
@@ -526,6 +533,7 @@ export function applySway(state: SwayState, actor: Actor, action: SwayAction, ct
       requireHost(ctx, actor);
       const keep = round?.keep;
       if (state.phase !== "keep" || !keep) return;
+      if (action.phaseId !== undefined && action.phaseId !== state.phaseId) return; // a tap meant for an earlier card
       if (!keep.resolved) return resolveKeep(state, Boolean(action.keep));
       // After a vote, the host may only veto a card, not force one in.
       if (!action.keep) {
@@ -539,6 +547,8 @@ export function applySway(state: SwayState, actor: Actor, action: SwayAction, ct
 }
 
 export function removeFromSway(state: SwayState, id: string) {
+  // Their points leave with them, so they can't take the win from who's still here.
+  delete state.stats[id];
   if (state.phase === "submit" || state.phase === "review") {
     state.submissions = state.submissions.filter((s) => s.authorId !== id);
   }

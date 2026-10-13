@@ -2,7 +2,7 @@
 
 // Building blocks shared by every game's screens.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/ui";
 import type { HubView } from "@/lib/hub/view";
 
@@ -150,6 +150,9 @@ export function AnswerBox({
   multiline = false,
   inputMode,
   draftKey,
+  seconds,
+  paused,
+  autoSubmit = false,
 }: {
   label: string;
   placeholder?: string;
@@ -160,6 +163,10 @@ export function AnswerBox({
   multiline?: boolean;
   inputMode?: "text" | "numeric" | "decimal";
   draftKey?: string;
+  /** With `autoSubmit`, whatever is typed is sent as the clock runs out. */
+  seconds?: number | null;
+  paused?: boolean;
+  autoSubmit?: boolean;
 }) {
   const [text, setText] = useState(() => {
     if (submitted !== null) return submitted;
@@ -173,6 +180,38 @@ export function AnswerBox({
   });
   const [editing, setEditing] = useState(submitted === null);
   const [busy, setBusy] = useState(false);
+  const autoSent = useRef(false);
+  const submit = async (value: string) => {
+    setBusy(true);
+    const ok = await onSubmit(value);
+    setBusy(false);
+    if (ok) {
+      if (navigator.vibrate) navigator.vibrate(20);
+      setEditing(false);
+      if (draftKey)
+        try {
+          localStorage.removeItem(draftKey);
+        } catch {}
+    }
+  };
+  // Time's nearly up: send what's typed instead of losing it. The server keeps
+  // the phase open a few seconds past the clock for this.
+  useEffect(() => {
+    if (
+      !autoSubmit ||
+      paused ||
+      seconds === null ||
+      seconds === undefined ||
+      seconds > 1 ||
+      autoSent.current ||
+      busy ||
+      !editing ||
+      !text.trim()
+    )
+      return;
+    autoSent.current = true;
+    void submit(text.trim());
+  });
   if (!editing && submitted !== null) {
     return (
       <div className="anim-pop panel flex flex-col items-center gap-2 p-5 text-center">
@@ -192,17 +231,7 @@ export function AnswerBox({
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!text.trim()) return;
-    setBusy(true);
-    const ok = await onSubmit(text.trim());
-    setBusy(false);
-    if (ok) {
-      if (navigator.vibrate) navigator.vibrate(20);
-      setEditing(false);
-      if (draftKey)
-        try {
-          localStorage.removeItem(draftKey);
-        } catch {}
-    }
+    await submit(text.trim());
   };
   const Field = multiline ? "textarea" : "input";
   return (
@@ -234,6 +263,11 @@ export function AnswerBox({
       >
         {busy ? "Sending…" : "Lock it in"}
       </button>
+      {autoSubmit && (
+        <p className="text-center text-sm text-muted">
+          Whatever you&apos;ve typed is sent when time runs out.
+        </p>
+      )}
     </form>
   );
 }

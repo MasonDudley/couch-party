@@ -1,4 +1,3 @@
-import "server-only";
 import {
   addPoints,
   clampText,
@@ -12,32 +11,30 @@ import {
   str,
   timerAction,
   timerExpired,
-  type Scores,
   type Timer,
 } from "@/lib/hub/kit";
 import type { GameCtx, GameMeta, GameModule } from "@/lib/hub/module";
 import type { Actor } from "@/lib/hub/types";
 import { NUMBERS, QUESTIONS, WORDS } from "./content";
-import { PACKS, type PackId } from "./packs";
+import { PACKS } from "./packs";
+
+export { PACKS, QUESTION_COUNTS, type PackId } from "./packs";
 export type RoundId = "bluff" | "trivia" | "closecall";
+export interface Bet { option: string; stake: number }
+
 export interface Settings {
   rounds: number;
   seconds: number;
-  packs: PackId[];
+  packs: string[];
   speed: boolean;
-  autoNext: boolean;
-  revealSeconds: number;
-  readySeconds: number;
+  /** Trivia: whether the reveal moves on after a timer or waits for the host. */
+  autoNext?: boolean;
+  /** Trivia: seconds on the answer reveal before the next question. */
+  revealSeconds?: number;
+  /** Trivia: "Get ready" countdown before each question is shown. */
+  readySeconds?: number;
 }
-export interface Item {
-  prompt: string;
-  answer: string | number;
-  options: string[];
-  explanation: string;
-  pack?: PackId;
-  unit?: string;
-}
-export interface Option {
+interface Option {
   id: string;
   label: string;
   owners: string[];
@@ -45,9 +42,13 @@ export interface Option {
   number?: number;
   odds?: number;
 }
-export interface Bet {
-  option: string;
-  stake: number;
+interface Item {
+  prompt: string;
+  answer: string | number;
+  options: string[];
+  explanation: string;
+  unit?: string;
+  pack?: string;
 }
 export interface State {
   id: RoundId;
@@ -62,18 +63,25 @@ export interface State {
   participants: string[];
   submissions: Record<string, string>;
   choices: Record<string, string>;
-  earned: Scores;
+  /** Trivia points banked at the moment of the tap, revealed when the round closes. */
+  earned: Record<string, number>;
   bets: Record<string, Bet[]>;
   options: Option[];
-  scores: Scores;
-  gains: Scores;
+  scores: Record<string, number>;
+  gains: Record<string, number>;
   winningOption: string | null;
-  history: { prompt: string; answer: string | number; gains: Scores }[];
+  history: {
+    prompt: string;
+    answer: string | number;
+    gains: Record<string, number>;
+  }[];
 }
+
 const key = (s: string) =>
   s
     .toLowerCase()
     .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]/g, "");
 function host(ctx: GameCtx, actor: Actor) {
   if (!ctx.isHost(actor))
@@ -140,7 +148,21 @@ function close(s: State, ctx: GameCtx) {
       ...o,
       id: String(i),
     }));
-    if (options.length === 1) return reveal(s, ctx);
+    const truth = s.options.find((o) => o.truth)!;
+    // Anyone who already wrote the real meaning has found it: lock them in on
+    // the truth so they aren't forced to vote for a fake and hand out free points.
+    for (const id of truth.owners) s.choices[id] = truth.id;
+    // A shared fake can leave a player only one legal choice. Lock in that
+    // forced answer rather than holding everyone on a pointless vote screen.
+    const active = s.participants.filter((id) => ctx.connected(id) && ctx.players.some((p) => p.id === id));
+    for (const id of active) {
+      const legal = s.options.filter((o) => !o.owners.includes(id));
+      if (!(id in s.choices) && legal.length === 1) s.choices[id] = legal[0].id;
+    }
+    const canVote = active.some(
+      (id) => !(id in s.choices) && s.options.some((o) => !o.owners.includes(id)),
+    );
+    if (options.length === 1 || !canVote) return reveal(s, ctx);
     phase(s, "vote", 30, ctx);
   } else {
     const byNumber = new Map<number, string[]>();
@@ -149,14 +171,18 @@ function close(s: State, ctx: GameCtx) {
       byNumber.set(n, [...(byNumber.get(n) ?? []), id]);
     }
     s.options = [
-      {
-        id: "floor",
-        label: "0 · The floor",
-        owners: [],
-        truth: false,
-        number: 0,
-        odds: 6,
-      },
+      ...(byNumber.has(0)
+        ? []
+        : [
+            {
+              id: "floor",
+              label: "0 · The floor",
+              owners: [],
+              truth: false,
+              number: 0,
+              odds: 6,
+            },
+          ]),
       ...Array.from(byNumber)
         .sort((a, b) => a[0] - b[0])
         .map(([n, owners], i, all) => ({
@@ -183,7 +209,10 @@ function reveal(s: State, ctx: GameCtx) {
     for (const id of truth?.owners ?? []) addPoints(s.gains, id, 2);
     for (const [id, choice] of Object.entries(s.choices)) {
       const o = s.options.find((x) => x.id === choice);
-      if (o?.truth && !o.owners.includes(id)) addPoints(s.gains, id, 2);
+      // Discovery requires a real choice. A player who owns every fake was
+      // forced onto the truth; only truth writers or meaningful picks score.
+      if (o?.truth && !o.owners.includes(id) && s.options.filter((option) => !option.owners.includes(id)).length > 1)
+        addPoints(s.gains, id, 2);
       if (o && !o.truth)
         for (const author of o.owners) addPoints(s.gains, author, 1);
     }
@@ -218,6 +247,7 @@ function reveal(s: State, ctx: GameCtx) {
     ctx,
   );
 }
+
 function view(s: State, viewerId: string | null) {
   const revealed = s.phase === "reveal" || s.phase === "recap";
   const options = (s.phase === "ready" ? [] : s.options).map((o) => ({
@@ -229,12 +259,14 @@ function view(s: State, viewerId: string | null) {
     truth: revealed ? o.truth : null,
     own: viewerId !== null && o.owners.includes(viewerId),
     votes: revealed
-      ? Object.values(s.choices).filter((x) => x === o.id).length
+      ? Object.entries(s.choices).filter(
+          ([id, x]) => x === o.id && !o.owners.includes(id),
+        ).length
       : null,
     /** Who picked this option, once revealed (trivia answers, bluff votes). */
     pickedBy: revealed
       ? Object.entries(s.choices)
-          .filter(([, x]) => x === o.id)
+          .filter(([id, x]) => x === o.id && !o.owners.includes(id))
           .map(([id]) => id)
       : [],
   }));
@@ -389,7 +421,8 @@ function makeGame(id: RoundId): GameModule<State, Settings> {
         timer: noTimer(),
         startedAt: ctx.now,
         round: 0,
-        deck: shuffle(deck, ctx.rand),
+        // Only the questions this game will ask: the room row is rewritten on every answer.
+        deck: shuffle(deck, ctx.rand).slice(0, settings.rounds),
         item: deck[0],
         participants: [],
         submissions: {},
@@ -429,8 +462,11 @@ function makeGame(id: RoundId): GameModule<State, Settings> {
         else if (s.phase === "reveal") next(s, ctx);
         return;
       }
-      if (timerExpired(s.timer, ctx.now))
+      // Judged by arrival: a write retrying under load shouldn't cost the answer.
+      if (timerExpired(s.timer, ctx.receivedAt ?? ctx.now))
         throw new GameError("Time is up. Wait for the next screen.", 409);
+      if (s.timer.pausedMs !== null)
+        throw new GameError("The host paused the round.", 409);
       if (
         actor.kind !== "player" ||
         !s.participants.includes(actor.id) ||
@@ -438,7 +474,11 @@ function makeGame(id: RoundId): GameModule<State, Settings> {
       )
         throw new GameError("You'll play in the next round.", 403);
       if (a.type === "answer" && s.phase === "answer" && s.id !== "trivia") {
-        const text = clampText(a.text, s.id === "bluff" ? 180 : 20);
+        // Phones often type estimates as "1,500" or "1 500".
+        const text =
+          s.id === "closecall"
+            ? clampText(str(a.text).replace(/[,\s]/g, ""), 20)
+            : clampText(a.text, 180);
         if (!text) throw new GameError("Enter an answer.");
         if (
           s.id === "closecall" &&
@@ -458,11 +498,14 @@ function makeGame(id: RoundId): GameModule<State, Settings> {
       ) {
         const o = s.options.find((x) => x.id === str(a.choice));
         if (!o) throw new GameError("Pick an answer.");
+        if (s.id === "bluff" && actor.id in s.choices && s.options.find((x) => x.id === s.choices[actor.id])?.owners.includes(actor.id))
+          throw new GameError("Your answer is already locked in.", 409);
         if (s.id === "bluff" && o.owners.includes(actor.id))
           throw new GameError("Choose someone else's definition.");
         if (s.id === "trivia" && actor.id in s.choices)
           throw new GameError("Your answer is already locked in.", 409);
         s.choices[actor.id] = o.id;
+        const at = ctx.receivedAt ?? ctx.now;
         if (s.id === "trivia")
           s.earned[actor.id] = o.truth
             ? 100 +
@@ -473,9 +516,8 @@ function makeGame(id: RoundId): GameModule<State, Settings> {
                         0,
                         Math.min(
                           1,
-                          ((s.timer.endsAt ??
-                            ctx.now + (s.timer.pausedMs ?? 0)) -
-                            ctx.now) /
+                          ((s.timer.endsAt ?? at + (s.timer.pausedMs ?? 0)) -
+                            at) /
                             (s.settings.seconds * 1000),
                         ),
                       ),
@@ -523,7 +565,7 @@ function makeGame(id: RoundId): GameModule<State, Settings> {
           next(s, ctx);
         return;
       }
-      if (!["answer", "vote", "bet"].includes(s.phase)) return;
+      if (!["answer", "vote", "bet"].includes(s.phase) || s.timer.pausedMs !== null) return;
       const done =
         s.phase === "answer"
           ? s.id === "trivia"

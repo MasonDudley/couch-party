@@ -62,3 +62,21 @@ describe("two truths and a lie", () => {
     ).toThrow(/lie/);
   });
 });
+
+describe("two truths upkeep", () => {
+  it("holds a paused write step, and doesn't extend it forever in an empty room", () => {
+    const r = makeRoom(3, (h) => (h.selectedGame = "twotruths"));
+    r.act("p0", { type: "startGame" });
+    r.game("p0", { type: "pause", phaseId: st(r).phaseId });
+    for (const [i, id] of ["p0", "p1", "p2"].entries()) write(r, id, i);
+    expect(st(r).phase).toBe("write");
+    r.game("p0", { type: "resume", phaseId: st(r).phaseId });
+    expect(st(r).phase).toBe("guess");
+
+    const idle = makeRoom(3, (h) => (h.selectedGame = "twotruths"));
+    idle.act("p0", { type: "startGame" });
+    const phaseId = idle.state<State>().phaseId;
+    idle.tick(20 * 60_000, ["p0", "p1", "p2"]);
+    expect(idle.state<State>().phaseId).toBe(phaseId);
+  });
+});

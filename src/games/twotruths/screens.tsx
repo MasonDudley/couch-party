@@ -45,7 +45,7 @@ export function TwoTruthsTv({
       highlights.push({
         icon: "🤥",
         title: "Smoothest liar",
-        body: `${player(hub, liar.author)?.name} fooled ${liar.fooled}`,
+        body: `${player(hub, liar.author)?.name ?? "Someone"} fooled ${liar.fooled}`,
       });
     const truth = h
       .filter((x) => x.bestTruth)
@@ -54,7 +54,7 @@ export function TwoTruthsTv({
       highlights.push({
         icon: "😲",
         title: "Truth nobody believed",
-        body: `“${truth.bestTruth!.text}” (${player(hub, truth.author)?.name})`,
+        body: `“${truth.bestTruth!.text}” (${player(hub, truth.author)?.name ?? "Someone"})`,
       });
     const obvious = [...h].sort((a, b) => b.caught - a.caught)[0];
     if (obvious && obvious.caught > 0)
