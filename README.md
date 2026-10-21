@@ -138,6 +138,7 @@ BOTS=10 node scripts/qa-flow.mjs   # lobby, recap and play-again screens with a 
 node scripts/qa-phones.mjs trivia  # phones-only room: invite, room screen, full screen
 BASE=http://localhost:3001 node scripts/qa-feedback.mjs  # feedback sticker: send, skip, admin inbox
 node scripts/load-burst.mjs http://localhost:3001 12  # 12 phones answering Trivia at the same instant
+BASE=http://localhost:3001 node scripts/perf-probe.mjs "trivia,minigolf,pool"  # TV/phone CPU load (4x throttled) and poll rate per game
 ```
 
 Without Supabase credentials, rooms stay in memory and disappear when the server
