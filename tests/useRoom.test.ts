@@ -17,6 +17,8 @@ function Probe({ code }: { code: string }) {
 }
 async function render(code: string) { await act(async () => root.render(createElement(Probe, { code }))); }
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+// The room and action routes wrap their snapshot as { view } (see src/app/api/rooms).
+const viewResponse = (view: unknown) => response({ view });
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (error: Error) => void;
@@ -47,14 +49,14 @@ describe("Argon client room regressions", () => {
     expect(latest.offline).toBe(true); expect(latest.actionError).toBeTruthy();
     await render("NEXT");
     expect(latest.error).toBeNull(); expect(latest.actionError).toBeNull(); expect(latest.offline).toBe(false);
-    await act(async () => next.resolve(response(snapshot("NEXT"))));
+    await act(async () => next.resolve(viewResponse(snapshot("NEXT"))));
     expect(latest.view?.code).toBe("NEXT");
   });
   it("2.1 ignores a late failed poll from the previous room while fetching the new room", async () => {
     const old = deferred<Response>();
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       if (url === "/api/host-origin") return response({ origin: "https://test" });
-      return url.includes("OLD") ? old.promise : response(snapshot("NEXT"));
+      return url.includes("OLD") ? old.promise : viewResponse(snapshot("NEXT"));
     }));
     await render("OLD"); await render("NEXT");
     expect(latest.view?.code).toBe("NEXT");
@@ -66,7 +68,7 @@ describe("Argon client room regressions", () => {
     const older = { ...newer, now: newer.now - 10, hostId: "p1" };
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       if (url === "/api/host-origin") return response({ origin: "https://test" });
-      return response(url.endsWith("/action") ? older : newer);
+      return viewResponse(url.endsWith("/action") ? older : newer);
     }));
     await render("TEST"); const clear = latest.clearActionError;
     await act(async () => { await latest.send({ type: "rename" }); });

@@ -89,7 +89,7 @@ export function useRoom(code: string, token: string | null) {
       } else {
         setError(null);
         setOffline(false);
-        accept(body as RoomView, sentAt);
+        accept((body as { view: RoomView }).view, sentAt);
       }
     } catch {
       if (room.current === code) setOffline(true);
@@ -209,7 +209,7 @@ export function useRoom(code: string, token: string | null) {
           return false;
         }
         setOffline(false);
-        accept(body as RoomView, sentAt);
+        accept((body as { view: RoomView }).view, sentAt);
         return true;
       } catch {
         if (room.current !== code) return false;
