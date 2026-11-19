@@ -228,6 +228,9 @@ export function useRoom(code: string, token: string | null) {
             });
             return false;
           }
+          if (res.status === 401 && (action as { type?: unknown } | null)?.type === "leave") {
+            return true;
+          }
           setActionError(body.error ?? "That didn't work.");
           void refresh();
           return false;

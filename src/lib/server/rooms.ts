@@ -202,7 +202,7 @@ export async function joinRoom(
   ]
     .map((id) => id.trim())
     .filter(Boolean);
-  const clientHashes = [...new Set(rawIds.map((id) => hashSecret(`client:${id}`)))];
+  const clientHashes = [...new Set(rawIds.map((id) => hashSecret(`client:${code}:${id}`)))];
   await mutate(code, (state, now) =>
     addPlayer(
       state,

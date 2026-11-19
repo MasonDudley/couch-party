@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("next/server", () => ({ after: () => {} }));
 import { addPlayer, CONNECTED_MS } from "@/lib/hub/engine";
-import { act, createRoom, getView, joinRoom } from "@/lib/server/rooms";
+import { act, createRoom, getView, hashSecret, joinRoom } from "@/lib/server/rooms";
 import { getStore, resetMemoryStore } from "@/lib/server/store";
 import { POST as joinRoute } from "@/app/api/rooms/[code]/join/route";
 import { GET as roomRoute } from "@/app/api/rooms/[code]/route";
 import { POST as actionRoute } from "@/app/api/rooms/[code]/action/route";
 import { hostNeedsAttention } from "@/app/play/[code]/HostMenu";
+import type { State as RoundState } from "@/games/rounds/module";
 import type { SwayState } from "@/games/sway/types";
 import { makeRoom } from "./helpers";
 
@@ -79,14 +80,54 @@ describe("P0-7 engine: leave, host handoff, and kick-sticks", () => {
     expect(r.state<SwayState>().phase).toBe("split");
   });
 
-  it("blocks a removed player from rejoining in lobby and mid-game, while never leaking hashes in views", () => {
+  it("advances Close Call when everyone else answers and the holdout host leaves", () => {
+    const r = makeRoom(4, (h) => {
+      h.selectedGame = "closecall";
+    });
+    r.act("p0", { type: "startGame" });
+    const phaseId = r.state<RoundState>().phaseId;
+    expect(r.state<RoundState>().phase).toBe("answer");
+
+    r.game("p1", { type: "answer", text: "10", phaseId });
+    r.game("p2", { type: "answer", text: "20", phaseId });
+    r.game("p3", { type: "answer", text: "30", phaseId });
+    expect(r.state<RoundState>().phase).toBe("answer");
+
+    r.act("p0", { type: "leave" });
+    expect(r.hub.hostId).toBe("p1");
+    expect(r.hub.players.map((p) => p.id)).toEqual(["p1", "p2", "p3"]);
+    expect(r.state<RoundState>().phase).toBe("bet");
+  });
+
+  it("lets a player removed without block rejoin with the same token and client hashes", () => {
+    const r = makeRoom(2);
+    addPlayer(
+      r.hub,
+      { id: "stale", name: "PhoneDied", avatar: "", color: "", tokenHash: "ts", clientHashes: ["cs1", "cs2"] },
+      r.clock.now + 5,
+    );
+    r.act("p0", { type: "removePlayer", playerId: "stale" });
+    expect(r.hub.players.some((p) => p.id === "stale")).toBe(false);
+    expect(r.hub.removedTokenHashes).toBeUndefined();
+    expect(r.hub.removedClientHashes).toBeUndefined();
+
+    // Same tokenHash and clientHashes can rejoin cleanly.
+    addPlayer(
+      r.hub,
+      { id: "stale2", name: "PhoneDied", avatar: "", color: "", tokenHash: "ts", clientHashes: ["cs1", "cs2"] },
+      r.clock.now + 10,
+    );
+    expect(r.hub.players.some((p) => p.id === "stale2")).toBe(true);
+  });
+
+  it("blocks a removed player when block: true in lobby and mid-game, while never leaking hashes in views", () => {
     const r = makeRoom(2);
     addPlayer(
       r.hub,
       { id: "kicked", name: "Rowdy", avatar: "", color: "", tokenHash: "tk", clientHashes: ["ck1", "ck2"] },
       r.clock.now + 5,
     );
-    r.act("p0", { type: "removePlayer", playerId: "kicked" });
+    r.act("p0", { type: "removePlayer", playerId: "kicked", block: true });
 
     // Lobby rejoin with either matching clientHash or tokenHash fails with 403 removed (even with allowLateJoin=true).
     expect(r.hub.allowLateJoin).toBe(true);
@@ -145,6 +186,19 @@ describe("P0-7 engine: leave, host handoff, and kick-sticks", () => {
     );
     expect(r.hub.players.some((p) => p.id === "vol2")).toBe(true);
   });
+
+  it("rejects new players in a locked lobby with 409", () => {
+    const r = makeRoom(2);
+    r.act("p0", { type: "lateJoin", allow: false });
+    expect(r.hub.game).toBeNull();
+    expect(() =>
+      addPlayer(
+        r.hub,
+        { id: "newbie", name: "Newbie", avatar: "", color: "", tokenHash: "tn", clientHashes: ["cn"] },
+        r.clock.now + 10,
+      ),
+    ).toThrow(expect.objectContaining({ status: 409, message: expect.stringMatching(/locked/i) }));
+  });
 });
 
 describe("P0-7 server & API end-to-end", () => {
@@ -200,15 +254,16 @@ describe("P0-7 server & API end-to-end", () => {
     const setCookie = joinRes.headers.get("set-cookie") ?? "";
     expect(setCookie).toContain("cp_client=");
     expect(setCookie).toContain("HttpOnly");
+    expect(setCookie).toContain("Max-Age=604800");
     const cookiePair = setCookie.split(";")[0];
     const troll = (await joinRes.json()) as { playerId: string; token: string };
 
-    // Host kicks Troll while in lobby (allowLateJoin is true).
+    // Host kicks and blocks Troll while in lobby (allowLateJoin is true).
     const kickRes = await actionRoute(
       new Request(`https://test/api/rooms/${created.code}/action`, {
         method: "POST",
         headers: { Authorization: `Bearer ${host.token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "removePlayer", playerId: troll.playerId }),
+        body: JSON.stringify({ type: "removePlayer", playerId: troll.playerId, block: true }),
       }),
       ctx(created.code),
     );
@@ -271,7 +326,40 @@ describe("P0-7 server & API end-to-end", () => {
     );
     expect(friendRes.status).toBe(200);
 
-    // 6. A totally unknown token still gets 401 (not 403 removed).
+    // 6. Start a game and verify Troll is still blocked mid-game via both cookie and storage clientId.
+    const startRes = await actionRoute(
+      new Request(`https://test/api/rooms/${created.code}/action`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${host.token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "startGame" }),
+      }),
+      ctx(created.code),
+    );
+    expect(startRes.status).toBe(200);
+
+    const midGameCookieRejoinRes = await joinRoute(
+      new Request(`https://test/api/rooms/${created.code}/join`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookiePair },
+        body: JSON.stringify({ name: "MidGameCookie", avatar: "🙂", color: "#58d68d", clientId: "another-storage-id" }),
+      }),
+      ctx(created.code),
+    );
+    expect(midGameCookieRejoinRes.status).toBe(403);
+    expect(await midGameCookieRejoinRes.json()).toEqual({ error: "You were removed from this room.", code: "removed" });
+
+    const midGameStorageRejoinRes = await joinRoute(
+      new Request(`https://test/api/rooms/${created.code}/join`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "MidGameStorage", avatar: "🙂", color: "#58d68d", clientId: "troll-storage-id" }),
+      }),
+      ctx(created.code),
+    );
+    expect(midGameStorageRejoinRes.status).toBe(403);
+    expect(await midGameStorageRejoinRes.json()).toEqual({ error: "You were removed from this room.", code: "removed" });
+
+    // 7. A totally unknown token still gets 401 (not 403 removed).
     const staleRes = await roomRoute(
       new Request(`https://test/api/rooms/${created.code}`, {
         headers: { Authorization: "Bearer completely-unknown-token" },
@@ -281,8 +369,92 @@ describe("P0-7 server & API end-to-end", () => {
     expect(staleRes.status).toBe(401);
     expect((await staleRes.json()).code).toBeUndefined();
 
-    // 7. Room state only has Host and Friend.
+    // 8. Room state only has Host and Friend.
     const saved = await getStore().getRoom(created.code);
     expect(saved?.state.players.map((p) => p.name)).toEqual(["Host", "Friend"]);
+  });
+
+  it("allows a non-blocked removed seat to rejoin over HTTP and rejects new joins when the lobby is locked", async () => {
+    const created = await createRoom({ ip: "p07-nonblock-lock", houseKey: null, noTv: true });
+    const host = await joinRoom(created.code, { name: "Host", avatar: "🦊", color: "#ffb020", clientId: "host-dev" });
+
+    const joinRes = await joinRoute(
+      new Request(`https://test/api/rooms/${created.code}/join`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "DeadBattery", avatar: "🔋", color: "#58d68d", clientId: "dead-phone-id" }),
+      }),
+      ctx(created.code),
+    );
+    expect(joinRes.status).toBe(200);
+    const cookiePair = (joinRes.headers.get("set-cookie") ?? "").split(";")[0];
+    const guest = (await joinRes.json()) as { playerId: string; token: string };
+
+    // Remove without block (cleaning up an offline seat).
+    const removeRes = await actionRoute(
+      new Request(`https://test/api/rooms/${created.code}/action`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${host.token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "removePlayer", playerId: guest.playerId }),
+      }),
+      ctx(created.code),
+    );
+    expect(removeRes.status).toBe(200);
+
+    // Old token gets 401 (not 403 removed), and the same browser can rejoin cleanly.
+    const pollRes = await roomRoute(
+      new Request(`https://test/api/rooms/${created.code}`, {
+        headers: { Authorization: `Bearer ${guest.token}` },
+      }),
+      ctx(created.code),
+    );
+    expect(pollRes.status).toBe(401);
+
+    const rejoinRes = await joinRoute(
+      new Request(`https://test/api/rooms/${created.code}/join`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookiePair },
+        body: JSON.stringify({ name: "DeadBattery", avatar: "🔋", color: "#58d68d", clientId: "dead-phone-id" }),
+      }),
+      ctx(created.code),
+    );
+    expect(rejoinRes.status).toBe(200);
+
+    // Locking the room in the lobby rejects a brand-new client (incognito fallback) with 409.
+    const lockRes = await actionRoute(
+      new Request(`https://test/api/rooms/${created.code}/action`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${host.token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "lateJoin", allow: false }),
+      }),
+      ctx(created.code),
+    );
+    expect(lockRes.status).toBe(200);
+
+    const lockedJoinRes = await joinRoute(
+      new Request(`https://test/api/rooms/${created.code}/join`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Incognito", avatar: "🕶️", color: "#ff5fa2", clientId: "brand-new-incognito" }),
+      }),
+      ctx(created.code),
+    );
+    expect(lockedJoinRes.status).toBe(409);
+    expect((await lockedJoinRes.json()).error).toMatch(/locked/i);
+  });
+
+  it("scopes client hashes to the room code so the same device cannot be linked across rooms", async () => {
+    const roomA = await createRoom({ ip: "p07-privacy", houseKey: null, noTv: true });
+    const roomB = await createRoom({ ip: "p07-privacy", houseKey: null, noTv: true });
+    await joinRoom(roomA.code, { name: "Alex", avatar: "🦊", color: "#ffb020", clientId: "shared-device-id" });
+    await joinRoom(roomB.code, { name: "Alex", avatar: "🦊", color: "#ffb020", clientId: "shared-device-id" });
+
+    const savedA = await getStore().getRoom(roomA.code);
+    const savedB = await getStore().getRoom(roomB.code);
+    const hashesA = savedA?.state.players[0]?.clientHashes ?? [];
+    const hashesB = savedB?.state.players[0]?.clientHashes ?? [];
+    expect(hashesA).toEqual([hashSecret(`client:${roomA.code}:shared-device-id`)]);
+    expect(hashesB).toEqual([hashSecret(`client:${roomB.code}:shared-device-id`)]);
+    expect(hashesA[0]).not.toBe(hashesB[0]);
   });
 });

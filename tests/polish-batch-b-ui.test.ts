@@ -2,7 +2,7 @@
 import { act, createElement, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { HubView } from "@/lib/hub/view";
+import { buildHubView, type HubView } from "@/lib/hub/view";
 import { makeRoom } from "./helpers";
 
 const routerPush = vi.fn();
@@ -175,17 +175,106 @@ describe("P0-7 client UI flows", () => {
     expect(clearSeatSpy).toHaveBeenCalledTimes(1);
     expect(container.textContent).toContain("Your old seat wasn't found, so join again with your name.");
   });
+
+  it("treats a 401 arriving while leaving as a clean leave instead of a stale-seat notice", async () => {
+    const r = makeRoom(3);
+    mockHub = r.view("p1");
+    let resolveLeave!: (ok: boolean) => void;
+    mockSend.mockImplementation(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveLeave = resolve;
+        }),
+    );
+
+    await act(async () => root.render(createElement(PlayPage)));
+    const profileBtn = container.querySelector('button[aria-label="Change your name or icon"]') as HTMLButtonElement;
+    await act(async () => profileBtn.click());
+    const leaveBtn = [...container.querySelectorAll("button")].find((b) => b.textContent === "Leave room")!;
+    await act(async () => leaveBtn.click());
+    const confirmBtn = [...container.querySelectorAll("button")].find((b) => b.textContent === "Confirm leave")!;
+
+    await act(async () => {
+      confirmBtn.click();
+    });
+
+    // A background poll returns 401 while leave is still in flight.
+    mockError = { status: 401, message: "You're not in this room." };
+    await act(async () => root.render(createElement(PlayPage)));
+    await act(async () => {
+      resolveLeave(false);
+    });
+
+    expect(clearSeatSpy).toHaveBeenCalledTimes(1);
+    expect(routerPush).toHaveBeenCalledWith("/join");
+    expect(container.textContent).not.toContain("Your old seat wasn't found");
+  });
+
+  it("HostMenu separates offline Remove from connected Remove & block, includes lock-room option, and relabels New players", async () => {
+    const r = makeRoom(3);
+    mockSeat = { token: "t0", playerId: "p0" };
+    mockHub = {
+      ...buildHubView(r.hub, { kind: "player", id: "p0" }, r.present(["p1"]), r.clock.now, 1),
+      code: "ROOM",
+    };
+    await act(async () => root.render(createElement(PlayPage)));
+
+    const hostMenuBtn = container.querySelector('button[aria-label="Host menu"]') as HTMLButtonElement;
+    await act(async () => hostMenuBtn.click());
+
+    // R2: relabeled from "New players during a game" to "New players".
+    expect(container.textContent).toContain("New players");
+    expect(container.textContent).not.toContain("New players during a game");
+
+    // R1: hint only suggests non-blocking removal for offline players.
+    expect(container.textContent).toContain("1 offline: remove anyone who left (they can rejoin).");
+
+    // Offline p1 gets non-blocking "Remove".
+    const offlineRemoveBtn = container.querySelector('button[aria-label="Remove P1"]') as HTMLButtonElement;
+    expect(offlineRemoveBtn.textContent).toBe("Remove");
+    await act(async () => offlineRemoveBtn.click());
+    expect(container.textContent).toContain("Remove P1 from the room? They can rejoin anytime.");
+    const confirmOfflineBtn = [...container.querySelectorAll("button")].find((b) => b.textContent === "Remove")!;
+    await act(async () => confirmOfflineBtn.click());
+    expect(mockSend).toHaveBeenCalledWith({ type: "removePlayer", playerId: "p1" });
+
+    // Connected p2 gets "Remove & block" with room-specific confirm copy and lock option.
+    mockSend.mockClear();
+    const blockBtn = container.querySelector('button[aria-label="Remove and block P2"]') as HTMLButtonElement;
+    expect(blockBtn.textContent).toBe("Remove & block");
+    await act(async () => blockBtn.click());
+    expect(container.textContent).toContain("They won't be able to rejoin room ROOM.");
+
+    const confirmBlockBtn = [...container.querySelectorAll("button")].find((b) => b.textContent === "Remove & block")!;
+    await act(async () => confirmBlockBtn.click());
+    expect(mockSend).toHaveBeenCalledWith({ type: "removePlayer", playerId: "p2", block: true });
+
+    // Test "Remove, block & lock room" sends both actions.
+    mockSend.mockClear();
+    const blockBtnAgain = container.querySelector('button[aria-label="Remove and block P2"]') as HTMLButtonElement;
+    await act(async () => blockBtnAgain.click());
+    const blockAndLockBtn = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "Remove, block & lock room",
+    )!;
+    expect(blockAndLockBtn).toBeTruthy();
+    await act(async () => blockAndLockBtn.click());
+    expect(mockSend).toHaveBeenNthCalledWith(1, { type: "removePlayer", playerId: "p2", block: true });
+    expect(mockSend).toHaveBeenNthCalledWith(2, { type: "lateJoin", allow: false });
+  });
 });
 
 describe("P0-7 useRoom hook behavior", () => {
-  it("accepts { view: null } from leave and transitions immediately to removed error on 403 removed", async () => {
+  it("accepts { view: null } and 401 on leave as success, and transitions immediately to removed error on 403 removed", async () => {
     const { useRoom } = await vi.importActual<typeof import("@/lib/client/useRoom")>("@/lib/client/useRoom");
     const r = makeRoom(2);
     const snap = { ...r.view("p1"), code: "ROOM" };
-    let mode: "ok" | "leave" | "removed" = "ok";
+    let mode: "ok" | "leave" | "leave-401" | "removed" = "ok";
     const fetchMock = vi.fn(async (url: string) => {
       if (url === "/api/host-origin") return new Response(JSON.stringify({ origin: "https://test" }), { status: 200 });
       if (url.endsWith("/action") && mode === "leave") return new Response(JSON.stringify({ view: null }), { status: 200 });
+      if (url.endsWith("/action") && mode === "leave-401") {
+        return new Response(JSON.stringify({ error: "You're not in this room." }), { status: 401 });
+      }
       if (url.endsWith("/action") && mode === "removed") {
         return new Response(JSON.stringify({ error: "You were removed from this room.", code: "removed" }), { status: 403 });
       }
@@ -212,6 +301,14 @@ describe("P0-7 useRoom hook behavior", () => {
     });
     expect(ok).toBe(true);
     expect(latest.actionError).toBeNull();
+
+    mode = "leave-401";
+    await act(async () => {
+      ok = await latest.send({ type: "leave" });
+    });
+    expect(ok).toBe(true);
+    expect(latest.actionError).toBeNull();
+    expect(latest.error).toBeNull();
 
     mode = "removed";
     await act(async () => {

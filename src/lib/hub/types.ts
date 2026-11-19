@@ -106,7 +106,7 @@ export type HubAction =
   | { type: "endGame"; award?: boolean }
   | { type: "game"; action: unknown; gameNumber?: number }
   | { type: "passHost"; playerId: string }
-  | { type: "removePlayer"; playerId: string }
+  | { type: "removePlayer"; playerId: string; block?: boolean }
   | { type: "leave" }
   | { type: "sound"; patch: Partial<SoundLevels> }
   | { type: "lateJoin"; allow: boolean }

@@ -97,8 +97,7 @@ export function addPlayer(
   const name = input.name.trim().replace(/\s+/g, " ").slice(0, NAME_MAX);
   if (!name) throw new GameError("Enter your name to join.");
   if (hub.players.length >= MAX_PLAYERS) throw new GameError("This room is full.", 409);
-  const midGame = hub.game && !moduleFor(hub.game.id).finished(hub.game.state);
-  if (midGame && !hub.allowLateJoin) throw new GameError("A game is in progress and the host has locked the room.", 409);
+  if (!hub.allowLateJoin) throw new GameError("The host has locked the room.", 409);
   hub.players.push({
     id: input.id,
     name: uniqueName(hub, name),
@@ -250,14 +249,16 @@ export function applyHubAction(hub: HubState, actor: Actor, raw: unknown, c: Hub
       const removed = hub.players.find((p) => p.id === id);
       if (!removed) return; // already gone
       hub.players = hub.players.filter((p) => p.id !== id);
-      hub.removedTokenHashes ??= [];
-      if (!hub.removedTokenHashes.includes(removed.tokenHash)) {
-        hub.removedTokenHashes.push(removed.tokenHash);
-      }
-      if (removed.clientHashes?.length) {
-        hub.removedClientHashes ??= [];
-        for (const h of removed.clientHashes) {
-          if (!hub.removedClientHashes.includes(h)) hub.removedClientHashes.push(h);
+      if (a.block === true) {
+        hub.removedTokenHashes ??= [];
+        if (!hub.removedTokenHashes.includes(removed.tokenHash)) {
+          hub.removedTokenHashes.push(removed.tokenHash);
+        }
+        if (removed.clientHashes?.length) {
+          hub.removedClientHashes ??= [];
+          for (const h of removed.clientHashes) {
+            if (!hub.removedClientHashes.includes(h)) hub.removedClientHashes.push(h);
+          }
         }
       }
       if (hub.awayHostId === id) hub.awayHostId = null;

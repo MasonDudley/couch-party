@@ -97,7 +97,7 @@ export function HostMenu({
             <ManagePlayers view={view} send={send} />
             {view.players.length <= 1 && <p className="text-muted">Nobody else has joined yet.</p>}
             <Choice
-              label="New players during a game"
+              label="New players"
               value={view.allowLateJoin}
               onChange={(allow) => send({ type: "lateJoin", allow })}
               options={[
@@ -274,40 +274,122 @@ function SoundSliders({ initial, send }: { initial: RoomView["sound"]; send: Sen
   );
 }
 
-/** Host tools for people: hand over host, or remove someone who left. */
+/** Host tools for people: hand over host, remove an offline seat, or kick & block. */
 export function ManagePlayers({ view, send }: { view: RoomView; send: Send }) {
+  const [confirming, setConfirming] = useState<{ id: string; block: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
   const others = view.players.filter((p) => !p.isHost);
   if (others.length === 0) return null;
   const offline = others.filter((p) => !p.connected).length;
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-muted">
-        👑 makes someone else host.{offline > 0 && ` ${offline} offline: remove anyone who left.`}
+        👑 makes someone else host.{offline > 0 && ` ${offline} offline: remove anyone who left (they can rejoin).`}
       </p>
-      {others.map((p) => (
-        <div key={p.id} className="flex items-center gap-3">
-          <Avatar player={p} size={36} dim={!p.connected} />
-          <div className="min-w-0 flex-1">
-            <div className="truncate font-semibold">{p.name}</div>
-            <div className={`text-xs ${p.connected ? "text-good" : "text-muted"}`}>{p.connected ? "Connected" : "Offline"}</div>
+      {others.map((p) => {
+        const isConfirming = confirming?.id === p.id;
+        return (
+          <div key={p.id} className="flex flex-col gap-2">
+            <div className="flex items-center gap-3">
+              <Avatar player={p} size={36} dim={!p.connected} />
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-semibold">{p.name}</div>
+                <div className={`text-xs ${p.connected ? "text-good" : "text-muted"}`}>{p.connected ? "Connected" : "Offline"}</div>
+              </div>
+              <button
+                type="button"
+                className="btn min-h-11 w-12 shrink-0 px-0 py-1"
+                aria-label={`Make ${p.name} the host`}
+                title="Make host"
+                disabled={busy}
+                onClick={() => confirm(`Make ${p.name} the host? You'll become a regular player.`) && send({ type: "passHost", playerId: p.id })}
+              >
+                👑
+              </button>
+              {!isConfirming &&
+                (p.connected ? (
+                  <button
+                    type="button"
+                    className="btn btn-danger min-h-11 shrink-0 px-3 py-1 text-sm"
+                    aria-label={`Remove and block ${p.name}`}
+                    disabled={busy}
+                    onClick={() => setConfirming({ id: p.id, block: true })}
+                  >
+                    Remove &amp; block
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn min-h-11 shrink-0 px-3 py-1 text-sm"
+                    aria-label={`Remove ${p.name}`}
+                    disabled={busy}
+                    onClick={() => setConfirming({ id: p.id, block: false })}
+                  >
+                    Remove
+                  </button>
+                ))}
+            </div>
+            {isConfirming && (
+              <div className="panel flex flex-col gap-3 p-3">
+                <p className="text-sm text-muted">
+                  {confirming.block
+                    ? `Remove and block ${p.name}? They won't be able to rejoin room ${view.code}.`
+                    : `Remove ${p.name} from the room? They can rejoin anytime.`}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="btn btn-danger flex-1 text-sm"
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      try {
+                        await send(
+                          confirming.block
+                            ? { type: "removePlayer", playerId: p.id, block: true }
+                            : { type: "removePlayer", playerId: p.id },
+                        );
+                        setConfirming(null);
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    {confirming.block ? "Remove & block" : "Remove"}
+                  </button>
+                  {confirming.block && view.allowLateJoin && (
+                    <button
+                      type="button"
+                      className="btn btn-danger flex-1 text-sm"
+                      disabled={busy}
+                      onClick={async () => {
+                        setBusy(true);
+                        try {
+                          const ok = await send({ type: "removePlayer", playerId: p.id, block: true });
+                          if (ok) await send({ type: "lateJoin", allow: false });
+                          setConfirming(null);
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                    >
+                      Remove, block &amp; lock room
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-ghost text-sm"
+                    disabled={busy}
+                    onClick={() => setConfirming(null)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
-          <button
-            className="btn min-h-11 w-12 shrink-0 px-0 py-1"
-            aria-label={`Make ${p.name} the host`}
-            title="Make host"
-            onClick={() => confirm(`Make ${p.name} the host? You'll become a regular player.`) && send({ type: "passHost", playerId: p.id })}
-          >
-            👑
-          </button>
-          <button
-            className="btn btn-danger min-h-11 shrink-0 px-3 py-1 text-sm"
-            aria-label={`Remove ${p.name}`}
-            onClick={() => confirm(`Remove ${p.name} from the room?`) && send({ type: "removePlayer", playerId: p.id })}
-          >
-            Remove
-          </button>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

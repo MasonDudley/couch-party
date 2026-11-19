@@ -73,6 +73,7 @@ function Controller({
   const { view, error, actionError, clearActionError, offline, send, serverNow } = room;
   const countdown = useCountdown(view, serverNow);
   const leavingRef = useRef(false);
+  const leftRef = useRef(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -84,25 +85,34 @@ function Controller({
   }
   const gameNumber = view?.gameNumber;
   const sendGame = useCallback((action: unknown) => send({ type: "game", gameNumber, action }), [send, gameNumber]);
+  const finishLeave = useCallback(() => {
+    if (leftRef.current) return;
+    leftRef.current = true;
+    setProfileOpen(false);
+    setMenuOpen(false);
+    onLeft();
+    router.push("/join");
+  }, [onLeft, router]);
   const leaveRoom = useCallback(async () => {
     if (leavingRef.current) return false;
     leavingRef.current = true;
     const ok = await send({ type: "leave" });
-    if (ok) {
-      setProfileOpen(false);
-      setMenuOpen(false);
-      onLeft();
-      router.push("/join");
+    if (ok || leftRef.current) {
+      finishLeave();
       return true;
     }
     leavingRef.current = false;
     return false;
-  }, [send, onLeft, router]);
+  }, [send, finishLeave]);
 
   useEffect(() => {
-    if (leavingRef.current) return;
-    if (error?.status === 401) onLostSeat("Your old seat wasn't found, so join again with your name.");
-  }, [error, onLostSeat]);
+    if (error?.status !== 401 || leftRef.current) return;
+    if (leavingRef.current) {
+      finishLeave();
+      return;
+    }
+    onLostSeat("Your old seat wasn't found, so join again with your name.");
+  }, [error, finishLeave, onLostSeat]);
 
   useEffect(() => {
     if (!actionError) return;
