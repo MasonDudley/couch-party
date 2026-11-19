@@ -141,7 +141,7 @@ export function TvRecap({
           </div>
         )}
         {highlights.length > 0 && (
-          <div className="grid grid-cols-2 gap-4 2xl:grid-cols-3">
+          <div className="tv-tiles grid grid-cols-2 gap-4">
             {highlights.map((t, i) => (
               <div
                 key={t.title}

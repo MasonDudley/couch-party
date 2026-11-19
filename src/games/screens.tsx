@@ -68,26 +68,45 @@ function reloadPage() {
   if (typeof window !== "undefined") window.location.reload();
 }
 
+function isChunkLoadError(error: unknown, depth = 0): boolean {
+  if (!error || typeof error !== "object" || depth > 4) return false;
+  const err = error as { name?: unknown; message?: unknown; cause?: unknown };
+  if (err.name === "ChunkLoadError") return true;
+  if (
+    typeof err.message === "string" &&
+    /ChunkLoadError|Loading chunk|dynamically imported module|Importing a module script failed|Failed to fetch/i.test(
+      err.message,
+    )
+  ) {
+    return true;
+  }
+  return err.cause ? isChunkLoadError(err.cause, depth + 1) : false;
+}
+
 export class ScreenErrorBoundary extends Component<
   { children: ReactNode; compact?: boolean; onReload?: () => void },
-  { hasError: boolean }
+  { hasError: boolean; isChunkError: boolean }
 > {
-  override state = { hasError: false };
+  override state = { hasError: false, isChunkError: false };
 
-  static getDerivedStateFromError() {
-    return { hasError: true };
+  static getDerivedStateFromError(error: unknown) {
+    return { hasError: true, isChunkError: isChunkLoadError(error) };
   }
 
   override render() {
     if (!this.state.hasError) return this.props.children;
     const onReload = this.props.onReload ?? reloadPage;
+    const heading = this.state.isChunkError ? "Couldn't load this game" : "Something went wrong";
+    const detail = this.state.isChunkError
+      ? "The connection may have dropped or a new version went live. Reloading puts you right back in the room."
+      : "An unexpected error happened in this game screen. Reloading puts you right back in the room.";
     if (this.props.compact) {
       return (
         <div
           role="alert"
           className="panel flex flex-wrap items-center justify-center gap-2 p-4 text-center text-sm text-muted"
         >
-          <span className="font-semibold text-ink">Couldn&apos;t load this game</span>
+          <span className="font-semibold text-ink">{heading}</span>
           <span aria-hidden>·</span>
           <button
             type="button"
@@ -102,15 +121,13 @@ export class ScreenErrorBoundary extends Component<
     return (
       <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
         <div className="flex flex-wrap items-center justify-center gap-3 font-display text-2xl font-bold text-ink">
-          <span>Couldn&apos;t load this game</span>
+          <span>{heading}</span>
           <span aria-hidden className="text-muted">·</span>
-          <button type="button" className="btn btn-primary text-lg" onClick={onReload}>
+          <button type="button" autoFocus className="btn btn-primary text-lg" onClick={onReload}>
             Reload
           </button>
         </div>
-        <p className="max-w-md text-sm text-muted">
-          The connection may have dropped or a new version went live. Reloading puts you right back in the room.
-        </p>
+        <p className="max-w-md text-sm text-muted">{detail}</p>
       </div>
     );
   }

@@ -35,6 +35,7 @@ describe("P1-C cross-review Fix 1: Embedded TV virtual viewport (--tv-vw / --tv-
     "src/components/recap.tsx",
     "src/components/ui.tsx",
     "src/games/sway/Tv.tsx",
+    "src/games/sway/Crowd.tsx",
     "src/games/arcade/screens.tsx",
     "src/games/rounds/screens.tsx",
     "src/games/doodle/screens.tsx",
@@ -44,17 +45,24 @@ describe("P1-C cross-review Fix 1: Embedded TV virtual viewport (--tv-vw / --tv-
     "src/games/sports/screens.tsx",
   ];
 
-  it("uses zero raw vw/vh units in any TV-side component (all scaled via --tv-vw / --tv-vh)", () => {
+  it("uses zero raw vw/vh units or Tailwind responsive breakpoint variants (sm:/md:/lg:/xl:/2xl:) in any TV-side component", () => {
     // Matches raw vw/vh (e.g. 4.4vw, 26vh, 15vw) while allowing phone-only svh/dvh.
     const rawViewportUnit = /(?<![a-zA-Z-])\d+(?:\.\d+)?(?:vw|vh)\b/g;
+    // Matches Tailwind window-width breakpoint variants (sm:, md:, lg:, xl:, 2xl:, max-*:),
+    // which leak outer viewport widths into the 1024x640 .embedded-tv stage.
+    const responsiveVariant = /(?<![a-zA-Z0-9_-])(?:max-)?(?:sm|md|lg|xl|2xl):[a-zA-Z0-9_\[!-][^\s"'`}]*/g;
     const violations: string[] = [];
 
     for (const file of TV_COMPONENT_FILES) {
       const lines = readSrc(file).split("\n");
       lines.forEach((line, idx) => {
-        const matches = line.match(rawViewportUnit);
-        if (matches) {
-          violations.push(`${file}:${idx + 1} -> ${matches.join(", ")}`);
+        const unitMatches = line.match(rawViewportUnit);
+        if (unitMatches) {
+          violations.push(`${file}:${idx + 1} -> ${unitMatches.join(", ")}`);
+        }
+        const bpMatches = line.match(responsiveVariant);
+        if (bpMatches) {
+          violations.push(`${file}:${idx + 1} -> ${bpMatches.join(", ")}`);
         }
       });
     }
@@ -78,6 +86,15 @@ describe("P1-C cross-review Fix 1: Embedded TV virtual viewport (--tv-vw / --tv-
     // Previously missed TV letter-cell rules must use --tv-vh
     expect(css).toMatch(/\.tv-letter-board\s+\.letter-cell\s*\{[^}]*var\(--tv-vh\)/);
     expect(css).toMatch(/\.tv-answer-board\s+\.letter-cell\s*\{[^}]*var\(--tv-vh\)/);
+
+    // Highlight tile grid expands to 3 cols on wide standalone TVs (>= 96rem)
+    // but stays pinned to 2 cols inside the 1024px .embedded-tv stage
+    expect(css).toMatch(
+      /@media\s*\(min-width:\s*96rem\)\s*\{[\s\S]*?\.tv-tiles\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/,
+    );
+    expect(css).toMatch(
+      /\.embedded-tv\s+\.tv-tiles\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/,
+    );
 
     // No raw vw/vh in TV-side CSS rules (only :root defaults and phone-only .letter-cell/.tile-cell)
     const allowedRawLines = [
@@ -229,6 +246,45 @@ describe("P1-C cross-review Fix 2: Lazy-chunk load failure resilience", () => {
       (b) => b.textContent?.trim() === "Reload",
     );
     expect(settingsReloadBtn).toBeDefined();
+  });
+
+  it("auto-focuses Reload on the full-size error screen and uses a non-network message for ordinary render bugs", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { ScreenErrorBoundary } = await import("@/games/screens");
+
+    function RenderCrash(): never {
+      throw new TypeError("Cannot read properties of undefined (reading 'score')");
+    }
+
+    await act(async () => {
+      root.render(createElement(ScreenErrorBoundary, null, createElement(RenderCrash)));
+    });
+
+    const alert = container.querySelector('[role="alert"]');
+    expect(alert).not.toBeNull();
+    expect(alert!.textContent).toContain("Something went wrong");
+    expect(alert!.textContent).not.toContain("Couldn't load this game");
+    expect(alert!.textContent).not.toContain("connection may have dropped");
+    const reloadBtn = [...alert!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Reload");
+    expect(reloadBtn).toBeDefined();
+    expect(document.activeElement).toBe(reloadBtn);
+
+    function ChunkCrash(): never {
+      const err = new Error("Loading chunk 42 failed");
+      err.name = "ChunkLoadError";
+      throw err;
+    }
+
+    await act(async () => {
+      root.render(
+        createElement("div", { key: "chunk" }, createElement(ScreenErrorBoundary, null, createElement(ChunkCrash))),
+      );
+    });
+
+    const chunkAlert = container.querySelector('[role="alert"]');
+    expect(chunkAlert).not.toBeNull();
+    expect(chunkAlert!.textContent).toContain("Couldn't load this game");
+    expect(chunkAlert!.textContent).toContain("connection may have dropped");
   });
 
   it("shows a readable join URL fallback and retry button instead of a blank QR square when qrcode import fails", async () => {

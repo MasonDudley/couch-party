@@ -377,6 +377,10 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outlin
   .tv-lobby canvas, .tv-lobby img { max-width: 240px; height: auto; }
   .tv-lobby .room-code { font-size: 3rem; }
 }
+.tv-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 96rem) {
+  .tv-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 
 /* Touch-first competitive boards. Fixed cells keep gestures predictable. */
 .letter-board {display:grid;gap:6px;width:100%;max-width:540px;margin-inline:auto;}
@@ -494,11 +498,13 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outlin
 .embedded-tv .confetti,
 .embedded-tv .card-intro,
 .embedded-tv .urgent-edge { position: absolute; }
-/* Keep the 1024x640 embedded stage at full desktop proportions even when opened
-   inside a narrow phone viewport where max-width media queries match. */
+/* Keep the 1024x640 embedded stage at its 1024px proportions regardless of the
+   outer window width (neither narrow phone max-width nor wide desktop min-width
+   media queries should alter embedded TV layouts). */
 .embedded-tv .tv-header { gap: 1.25rem; padding: 1.25rem 2.5rem; flex-wrap: nowrap; }
 .embedded-tv .tv-body { padding: 0 2.5rem 1.5rem; }
 .embedded-tv .tv-scoreboard { grid-template-columns: minmax(0, 1fr) 350px; gap: 2.5rem; }
+.embedded-tv .tv-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .embedded-tv .arcade-tv-play { grid-template-columns: minmax(0, 1fr) minmax(340px, calc(28 * var(--tv-vw))); gap: 2.5rem; }
 .embedded-tv .sports-tv { grid-template-columns: minmax(0, 1fr) 290px; }
 .embedded-tv .sports-tv > aside { display: block; }

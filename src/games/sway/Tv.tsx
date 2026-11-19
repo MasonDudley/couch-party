@@ -420,7 +420,7 @@ function Recap({ view }: { view: RoomView }) {
             })}
           </div>
         )}
-        <div className="grid grid-cols-2 gap-4 2xl:grid-cols-3">
+        <div className="tv-tiles grid grid-cols-2 gap-4">
           {tiles.map((t, i) => (
             <div key={t.title} className="anim-rise panel p-5" style={{ animationDelay: `${1800 + i * 150}ms` }}>
               <div className="text-4xl">{t.icon}</div>
