@@ -33,6 +33,17 @@ export function rank(hub: HubView, scores: Record<string, number>): Ranked[] {
     .sort((a, b) => b.score - a.score);
 }
 
+function resolveWinners(eligible: Ranked[], winnerIds?: string[]): Ranked[] {
+  const explicit = winnerIds
+    ? eligible.filter((p) => winnerIds.includes(p.id))
+    : [];
+  if (explicit.length > 0) return explicit;
+  const top = eligible[0];
+  return top && top.score > 0
+    ? eligible.filter((p) => p.score === top.score)
+    : [];
+}
+
 /** The TV's final screen for any game. */
 export function TvRecap({
   hub,
@@ -57,11 +68,7 @@ export function TvRecap({
   const ranked = rank(hub, scores);
   const eligible = ranked.filter((p) => !disqualifiedIds.includes(p.id));
   const top = eligible[0];
-  const winners = winnerIds
-    ? eligible.filter((p) => winnerIds.includes(p.id))
-    : top && top.score > 0
-      ? eligible.filter((p) => p.score === top.score)
-      : [];
+  const winners = resolveWinners(eligible, winnerIds);
   const title =
     titleOverride ??
     (winners.length === 1
@@ -199,9 +206,7 @@ export function PhoneRecap({
   const me = hub.me!;
   const ranked = rank(hub, scores);
   const eligible = ranked.filter((p) => !disqualifiedIds.includes(p.id));
-  const activeWinnerIds = winnerIds
-    ? eligible.filter((p) => winnerIds.includes(p.id)).map((p) => p.id)
-    : undefined;
+  const activeWinnerIds = resolveWinners(eligible, winnerIds).map((p) => p.id);
   const score = scores[me.id] ?? 0;
   const meDisqualified = disqualifiedIds.includes(me.id);
   const rawRankNo = 1 + ranked.filter((p) => p.score > score).length;
@@ -210,11 +215,7 @@ export function PhoneRecap({
     : 1 + eligible.filter((p) => p.score > score).length;
   const tied =
     !meDisqualified && eligible.filter((p) => p.score === score).length > 1;
-  const won = meDisqualified
-    ? false
-    : activeWinnerIds
-      ? activeWinnerIds.includes(me.id)
-      : rankNo === 1 && score > 0;
+  const won = !meDisqualified && activeWinnerIds.includes(me.id);
   const highlightCards =
     highlights.length > 0 ? (
       <div className="flex flex-col gap-2 text-left">
@@ -238,7 +239,7 @@ export function PhoneRecap({
         ))}
       </div>
     ) : null;
-  if (!activeWinnerIds?.length && ranked.every((p) => p.score <= 0))
+  if (activeWinnerIds.length === 0 && ranked.every((p) => p.score <= 0))
     return (
       <Status
         emoji="🎬"
@@ -261,9 +262,7 @@ export function PhoneRecap({
             ? rawRankNo === 1
               ? "The black sheep held you back"
               : "You ended with the black sheep"
-            : winnerIds && disqualifiedIds.length === 0 && rankNo === 1 && score > 0
-              ? "The black sheep held you back"
-              : `You finished ${tied ? "tied for " : ""}#${rankNo}`
+            : `You finished ${tied ? "tied for " : ""}#${rankNo}`
       }
       body={detail ?? `${score} point${score === 1 ? "" : "s"}`}
     >

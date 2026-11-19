@@ -1116,7 +1116,7 @@ export function GolfTv({
       ...b,
       id: i,
       color: person?.color,
-      label: person?.name ? person.name.slice(0, 10) : String(i + 1),
+      label: person?.name ? Array.from(person.name).slice(0, 10).join("") : String(i + 1),
     }));
   });
   const winnerNames = g.winners

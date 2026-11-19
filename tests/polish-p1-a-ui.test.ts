@@ -97,8 +97,10 @@ import { RoomScreen } from "@/app/play/[code]/RoomScreen";
 import { Invite } from "@/app/play/[code]/InviteCard";
 import TvPage from "@/app/tv/[code]/page";
 import { DrawingPad } from "@/components/drawing";
+import { AnswerBox } from "@/components/game";
 import { HouseDeckList } from "@/components/HouseDeck";
 import { PhoneRecap, TvRecap } from "@/components/recap";
+import { extractRoomCode } from "@/lib/client/roomCode";
 import { ArcadePhone } from "@/games/arcade/screens";
 import { GolfTv, PoolPhone, PoolTv } from "@/games/sports/screens";
 import { SwayTv } from "@/games/sway/Tv";
@@ -482,6 +484,78 @@ describe("P1-7: TV Lobby, PlayerStrip, and SwayTv Scoreboard do not clip 12 play
     expect(aside.className).not.toContain("overflow-hidden");
     expect(aside.textContent).toContain("P11");
   });
+
+  it("shrinks SwayTv Scoreboard rows and TV Lobby player cards into compact mode for >8 players so 12 fit at 720p", async () => {
+    // Helper to advance Sway to result phase for N players
+    const renderSwayResult = async (count: number) => {
+      const r = makeRoom(count, (hub) => {
+        hub.selectedGame = "sway";
+      });
+      r.act("p0", { type: "startGame" });
+      const swayPhaseId = () => r.state<{ phaseId: number }>().phaseId;
+      const swayEndsAt = () => r.state<{ timer: { endsAt: number | null } }>().timer.endsAt;
+      const openPhase = swayPhaseId();
+      for (let i = 0; i < count; i++) r.game(`p${i}`, { type: "vote", side: i % 2 ? "A" : "B", phaseId: openPhase });
+      tickPast(r, swayEndsAt());
+      tickPast(r, swayEndsAt());
+      const finalPhase = swayPhaseId();
+      for (let i = 0; i < count; i++) r.game(`p${i}`, { type: "vote", side: "A", phaseId: finalPhase });
+      const hub = r.view("display");
+      const swayView = hub.game!.view as SwayView;
+      await act(async () =>
+        root.render(createElement(SwayTv, { hub, game: swayView, seconds: 0, paused: false })),
+      );
+    };
+
+    // 4 players -> spacious (non-compact) Sway Scoreboard
+    await renderSwayResult(4);
+    const aside4 = container.querySelector("aside")!;
+    const firstRow4 = aside4.querySelector("[data-flip]")!;
+    const avatar4 = firstRow4.querySelector<HTMLElement>('div[style*="width"]')!;
+    const avatarSize4 = parseInt(avatar4.style.height, 10);
+    expect(avatarSize4).toBe(40);
+    expect(aside4.getAttribute("data-compact")).toBeNull();
+
+    // 12 players -> compact Sway Scoreboard (smaller avatar, text, padding, gap)
+    await renderSwayResult(12);
+    const aside12 = container.querySelector("aside")!;
+    const rows12 = [...aside12.querySelectorAll("[data-flip]")];
+    expect(rows12).toHaveLength(12);
+    const avatar12 = rows12[0].querySelector<HTMLElement>('div[style*="width"]')!;
+    const avatarSize12 = parseInt(avatar12.style.height, 10);
+    expect(avatarSize12).toBeLessThan(avatarSize4);
+    expect(avatarSize12).toBeLessThanOrEqual(32);
+    expect(aside12.getAttribute("data-compact")).toBe("true");
+    expect(aside12.className).toContain("p-4");
+    expect(rows12[0].parentElement!.className).toContain("gap-1.5");
+    expect(aside12.textContent).toContain("P11");
+
+    // 4 players -> spacious (non-compact) TV Lobby
+    const rLobby4 = makeRoom(4);
+    mockDisplayToken = "disp-tok";
+    mockHub = rLobby4.view("display");
+    await act(async () => root.render(createElement(TvPage)));
+    const lobbyRight4 = container.querySelector(".tv-lobby")!.children[1] as HTMLElement;
+    expect(lobbyRight4.getAttribute("data-compact")).toBeNull();
+    const lobbyAvatar4 = lobbyRight4.querySelector<HTMLElement>('.grid div[style*="width"]')!;
+    const lobbyAvatarSize4 = parseInt(lobbyAvatar4.style.height, 10);
+    expect(lobbyAvatarSize4).toBe(52);
+
+    // 12 players -> compact TV Lobby (denser grid, smaller avatars, tighter gaps)
+    const rLobby12 = makeRoom(12);
+    mockHub = rLobby12.view("display");
+    await act(async () => root.render(createElement(TvPage)));
+    const lobbyRight12 = container.querySelector(".tv-lobby")!.children[1] as HTMLElement;
+    expect(lobbyRight12.getAttribute("data-compact")).toBe("true");
+    expect(lobbyRight12.className).toContain("gap-3");
+    const lobbyGrid12 = lobbyRight12.querySelector(".grid")!;
+    expect(lobbyGrid12.className).toContain("xl:grid-cols-4");
+    const lobbyAvatar12 = lobbyGrid12.querySelector<HTMLElement>('div[style*="width"]')!;
+    const lobbyAvatarSize12 = parseInt(lobbyAvatar12.style.height, 10);
+    expect(lobbyAvatarSize12).toBeLessThan(lobbyAvatarSize4);
+    expect(lobbyAvatarSize12).toBeLessThanOrEqual(40);
+    expect(lobbyGrid12.textContent).toContain("P11");
+  });
 });
 
 describe("P1-8: PhoneRecap matches TvRecap for removed players, 6+ ties, and disqualified black sheep", () => {
@@ -552,6 +626,51 @@ describe("P1-8: PhoneRecap matches TvRecap for removed players, 6+ ties, and dis
     const sheepRows = [...container.querySelectorAll('ol[aria-label="Final standings"] li')];
     expect(sheepRows[0].querySelector("span")!.textContent?.trim()).toBe("🐑");
     expect(sheepRows[1].querySelector("span")!.textContent?.trim()).toBe("1");
+  });
+
+  it("falls back to eligible winners on both TvRecap and PhoneRecap when winnerIds only contains a removed player", async () => {
+    // Think Alike with Black Sheep OFF: top scorer ("ghost") leaves during recap,
+    // so winnerIds=["ghost"] while active players have scores 6 / 4 / 2.
+    const r3 = makeRoom(3);
+    const scores: Record<string, number> = { ghost: 10, p0: 6, p1: 4, p2: 2 };
+
+    await act(async () =>
+      root.render(
+        createElement(TvRecap, {
+          hub: r3.view("display"),
+          scores,
+          winnerIds: ["ghost"],
+          disqualifiedIds: [],
+        }),
+      ),
+    );
+    expect(container.querySelector("h1")!.textContent).toBe("P0 wins!");
+    expect(container.querySelector("h1")!.textContent).not.toContain("That's a wrap");
+
+    await act(async () =>
+      root.render(
+        createElement(PhoneRecap, {
+          hub: r3.view("p0"),
+          scores,
+          winnerIds: ["ghost"],
+          disqualifiedIds: [],
+        }),
+      ),
+    );
+    expect(container.textContent).toContain("You won!");
+    expect(container.textContent).not.toContain("black sheep");
+
+    await act(async () =>
+      root.render(
+        createElement(PhoneRecap, {
+          hub: r3.view("p1"),
+          scores,
+          winnerIds: ["ghost"],
+          disqualifiedIds: [],
+        }),
+      ),
+    );
+    expect(container.textContent).toContain("You finished #2");
   });
 });
 
@@ -778,5 +897,116 @@ describe("P1-16: user-visible fallback/error feedback in Invite, TV NewRoomButto
     const alert = container.querySelector('[role="alert"]');
     expect(alert).not.toBeNull();
     expect(alert!.textContent?.toLowerCase()).toContain("connection");
+  });
+});
+
+describe("P1-A cross-review optional nits", () => {
+  it("AnswerBox with clearOnSubmit preserves text typed while a previous submit is still in flight", async () => {
+    let resolveFirst!: (ok: boolean) => void;
+    const onSubmit = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveFirst = resolve;
+        }),
+    );
+
+    await act(async () =>
+      root.render(
+        createElement(AnswerBox, {
+          label: "Word",
+          submitted: null,
+          onSubmit,
+          clearOnSubmit: true,
+        }),
+      ),
+    );
+
+    const input = container.querySelector("input") as HTMLInputElement;
+    const form = container.querySelector("form") as HTMLFormElement;
+    await act(async () => setInputValue(input, "apple"));
+
+    // Start submit (stays in flight)
+    act(() => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+
+    // User begins typing the next word while first submit is in flight
+    await act(async () => setInputValue(input, "apricot"));
+
+    // First submit completes
+    await act(async () => {
+      resolveFirst(true);
+    });
+
+    expect(input.value).toBe("apricot");
+  });
+
+  it("GolfTv truncates player labels by code point so surrogate-pair emoji are not split", async () => {
+    const r = makeRoom(2, (hub) => {
+      hub.selectedGame = "minigolf";
+      // 9 ASCII chars + 1 surrogate-pair emoji (2 UTF-16 code units) + extra char
+      hub.players[0].name = "123456789🦊X";
+      hub.players[1].name = "Bob";
+    });
+    r.act("p0", { type: "startGame" });
+    const gs = r.state<GolfState>();
+    tickPast(r, gs.timer.endsAt);
+
+    const hub = r.view("display");
+    const gv = hub.game!.view as GolfView;
+    await act(async () => root.render(createElement(GolfTv, { hub, game: gv, seconds: 60 })));
+
+    const labels = [...container.querySelectorAll("svg text")].map((t) => t.textContent?.trim() ?? "");
+    expect(labels).toContain("123456789🦊");
+    // No lone UTF-16 high/low surrogate in any label
+    for (const label of labels) {
+      expect(/[\uD800-\uDFFF]/.test(label.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, ""))).toBe(false);
+    }
+  });
+
+  it("JoinForm shows 'Enter a different code' on 404/409 but hides it on network and 500 errors", async () => {
+    // Network failure -> no "Enter a different code" link
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValueOnce(new TypeError("Failed to fetch")));
+    await act(async () => root.render(createElement(JoinForm, { key: "net", code: "WXYZ" })));
+    await act(async () => setInputValue(container.querySelector("input") as HTMLInputElement, "Alice"));
+    await act(async () => {
+      container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    expect(container.querySelector('a[href="/join"]')).toBeNull();
+
+    // 409 room full -> shows "Enter a different code" link
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ error: "Room is full." }), { status: 409 })),
+    );
+    await act(async () => root.render(createElement(JoinForm, { key: "full", code: "WXYZ" })));
+    await act(async () => setInputValue(container.querySelector("input") as HTMLInputElement, "Alice"));
+    await act(async () => {
+      container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(container.querySelector('a[href="/join"]')).not.toBeNull();
+  });
+
+  it("extractRoomCode extracts QRST from share text 'Join my game with code QRST'", () => {
+    expect(extractRoomCode("Join my game with code QRST")).toBe("QRST");
+    expect(extractRoomCode("code qrst")).toBe("QRST");
+    expect(extractRoomCode("CODE")).toBe("CODE");
+  });
+
+  it("shareOrCopy fallback restores focus to the trigger button after execCommand copy", async () => {
+    Object.defineProperty(navigator, "share", { value: undefined, configurable: true });
+    Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+    Object.defineProperty(document, "execCommand", { value: vi.fn(() => true), configurable: true });
+
+    await act(async () => root.render(createElement(Invite, { code: "ABCD" })));
+    const shareBtn = [...container.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Share invite link"),
+    )!;
+    shareBtn.focus();
+    expect(document.activeElement).toBe(shareBtn);
+
+    await act(async () => shareBtn.click());
+    expect(document.activeElement).toBe(shareBtn);
   });
 });

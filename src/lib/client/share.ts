@@ -2,6 +2,7 @@ export type ShareResult = "shared" | "copied" | "cancelled" | "failed";
 
 function fallbackCopyText(text: string): boolean {
   if (typeof document === "undefined" || !document.body) return false;
+  const previouslyFocused = document.activeElement as HTMLElement | null;
   const textarea = document.createElement("textarea");
   textarea.value = text;
   textarea.setAttribute("readonly", "");
@@ -18,6 +19,11 @@ function fallbackCopyText(text: string): boolean {
     ok = false;
   } finally {
     textarea.remove();
+    if (previouslyFocused && previouslyFocused.isConnected && typeof previouslyFocused.focus === "function") {
+      try {
+        previouslyFocused.focus();
+      } catch {}
+    }
   }
   return ok;
 }

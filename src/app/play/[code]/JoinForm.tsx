@@ -13,12 +13,14 @@ export function JoinForm({ code, notice, onRemoved }: { code: string; notice?: s
   const [color, setColor] = useState(() => saved?.color ?? COLORS[Math.floor(Math.random() * COLORS.length)]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [canChangeCode, setCanChangeCode] = useState(false);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (busy || !name.trim()) return;
     setBusy(true);
     setError(null);
+    setCanChangeCode(false);
     try {
       const res = await fetch(`/api/rooms/${code}/join`, {
         method: "POST",
@@ -33,6 +35,7 @@ export function JoinForm({ code, notice, onRemoved }: { code: string; notice?: s
           setBusy(false);
           return;
         }
+        setCanChangeCode(res.status === 404 || res.status === 409);
         throw new Error(body.error);
       }
       profile.set({ name: name.trim(), avatar, color });
@@ -110,9 +113,11 @@ export function JoinForm({ code, notice, onRemoved }: { code: string; notice?: s
       {error && (
         <div role="alert" className="flex flex-col items-center gap-2 text-center">
           <p className="text-accent">{error}</p>
-          <Link href="/join" className="btn btn-ghost min-h-11 text-sm">
-            Enter a different code
-          </Link>
+          {canChangeCode && (
+            <Link href="/join" className="btn btn-ghost min-h-11 text-sm">
+              Enter a different code
+            </Link>
+          )}
         </div>
       )}
       <button className="btn btn-primary text-xl" disabled={busy || !name.trim()}>

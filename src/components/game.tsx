@@ -190,7 +190,7 @@ export function AnswerBox({
     if (ok) {
       if (navigator.vibrate) navigator.vibrate(20);
       if (clearOnSubmit) {
-        setText("");
+        setText((t) => (t.trim() === value ? "" : t));
         inputRef.current?.focus();
       } else {
         setEditing(false);

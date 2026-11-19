@@ -301,21 +301,25 @@ function Scoreboard({
   revealed: boolean;
 }) {
   const ref = useFlip<HTMLDivElement>();
+  const compact = players.length > 8;
   const before = (p: RoomView["players"][number]) => p.score - (gains[p.id] ?? 0);
   const sorted = [...players].sort((a, b) => (revealed ? b.score - a.score : before(b) - before(a)));
   return (
-    <aside className="panel flex min-h-0 flex-col gap-3 overflow-y-auto p-6 [scrollbar-width:none]">
-      <h2 className="font-display text-3xl font-extrabold">Scores</h2>
-      <div ref={ref} className="flex flex-col gap-3">
+    <aside
+      data-compact={compact ? "true" : undefined}
+      className={`panel flex min-h-0 flex-col overflow-y-auto [scrollbar-width:none] ${compact ? "gap-2 p-4" : "gap-3 p-6"}`}
+    >
+      <h2 className={`font-display font-extrabold ${compact ? "text-2xl" : "text-3xl"}`}>Scores</h2>
+      <div ref={ref} className={`flex flex-col ${compact ? "gap-1.5" : "gap-3"}`}>
         {sorted.map((p, i) => (
-          <div key={p.id} data-flip={p.id} className="relative flex items-center gap-3">
-            <span className="w-6 text-xl font-bold text-muted">{i + 1}</span>
-            <Avatar player={p} size={40} />
-            <span className="flex-1 truncate text-xl font-semibold">{p.name}</span>
+          <div key={p.id} data-flip={p.id} className={`relative flex items-center ${compact ? "gap-2" : "gap-3"}`}>
+            <span className={`font-bold text-muted ${compact ? "w-5 text-base" : "w-6 text-xl"}`}>{i + 1}</span>
+            <Avatar player={p} size={compact ? 28 : 40} />
+            <span className={`flex-1 truncate font-semibold ${compact ? "text-base" : "text-xl"}`}>{p.name}</span>
             {revealed && gains[p.id] ? (
-              <span className="anim-float-up absolute right-12 font-bold text-good">+{gains[p.id]}</span>
+              <span className={`anim-float-up absolute font-bold text-good ${compact ? "right-9 text-sm" : "right-12"}`}>+{gains[p.id]}</span>
             ) : null}
-            <span className="font-display text-3xl font-extrabold">
+            <span className={`font-display font-extrabold ${compact ? "text-xl" : "text-3xl"}`}>
               <AnimatedNumber value={revealed ? p.score : before(p)} from={before(p)} delay={200} />
             </span>
           </div>

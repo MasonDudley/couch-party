@@ -516,6 +516,7 @@ function Lobby({ view, joinUrl }: { view: HubView; joinUrl: string }) {
   const info = GAME_INFO[view.selectedGame];
   const summary = SCREENS[view.selectedGame]?.summary?.(view.settings as never) ?? [];
   const host = view.players.find((p) => p.isHost);
+  const compact = view.players.length > 8;
   return (
     <div className="tv-lobby grid min-h-0 flex-1 grid-cols-[auto_1fr] grid-rows-[minmax(0,1fr)] items-center gap-16">
       <div className="flex flex-col items-center gap-5 text-center">
@@ -532,21 +533,28 @@ function Lobby({ view, joinUrl }: { view: HubView; joinUrl: string }) {
           {view.code}
         </span>
       </div>
-      <div className="flex max-h-full min-h-0 flex-col gap-6 overflow-y-auto pr-1">
-        <div key={view.selectedGame} className="anim-pop panel flex items-center gap-6 p-6" style={{ borderColor: info.accent }}>
-          <div className="text-7xl" aria-hidden>
+      <div
+        data-compact={compact ? "true" : undefined}
+        className={`flex max-h-full min-h-0 flex-col overflow-y-auto pr-1 [scrollbar-width:none] ${compact ? "gap-3" : "gap-6"}`}
+      >
+        <div
+          key={view.selectedGame}
+          className={`anim-pop panel flex items-center ${compact ? "gap-4 p-4" : "gap-6 p-6"}`}
+          style={{ borderColor: info.accent }}
+        >
+          <div className={compact ? "text-5xl" : "text-7xl"} aria-hidden>
             {info.emoji}
           </div>
           <div className="min-w-0">
-            <div className="text-lg font-semibold uppercase tracking-wider text-muted">Up next</div>
-            <div className="font-display text-5xl font-extrabold" style={{ color: info.accent }}>
+            <div className={`font-semibold uppercase tracking-wider text-muted ${compact ? "text-sm" : "text-lg"}`}>Up next</div>
+            <div className={`font-display font-extrabold ${compact ? "text-4xl" : "text-5xl"}`} style={{ color: info.accent }}>
               {info.name}
             </div>
-            <div className="mt-1 text-xl text-muted">{info.tagline}</div>
+            <div className={`text-muted ${compact ? "mt-0.5 text-base" : "mt-1 text-xl"}`}>{info.tagline}</div>
           </div>
         </div>
         {summary.length > 0 && (
-          <div className="flex flex-wrap gap-3 text-lg">
+          <div className={`flex flex-wrap ${compact ? "gap-2 text-sm" : "gap-3 text-lg"}`}>
             {summary.map((s) => (
               <span key={s} className="chip">
                 {s}
@@ -554,7 +562,7 @@ function Lobby({ view, joinUrl }: { view: HubView; joinUrl: string }) {
             ))}
           </div>
         )}
-        <h1 className="font-display text-5xl font-extrabold">
+        <h1 className={`font-display font-extrabold ${compact ? "text-3xl" : "text-5xl"}`}>
           {view.players.length === 0 ? (
             <span className="waiting-dots">Waiting for players</span>
           ) : (
@@ -569,13 +577,13 @@ function Lobby({ view, joinUrl }: { view: HubView; joinUrl: string }) {
         {view.players.length === 0 ? (
           <p className="text-2xl text-muted">The first person to join becomes the host and picks the game from their phone.</p>
         ) : (
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-3">
+          <div className={`grid ${compact ? "grid-cols-3 gap-2 xl:grid-cols-4" : "grid-cols-2 gap-3 xl:grid-cols-3"}`}>
             {view.players.map((p, i) => (
-              <div key={p.id} className="anim-pop panel flex items-center gap-3 p-3">
-                <Avatar player={p} size={52} dim={!p.connected} className="anim-bob" style={{ animationDelay: `${(i % 5) * -0.6}s` }} />
+              <div key={p.id} className={`anim-pop panel flex items-center ${compact ? "gap-2 p-2" : "gap-3 p-3"}`}>
+                <Avatar player={p} size={compact ? 36 : 52} dim={!p.connected} className="anim-bob" style={{ animationDelay: `${(i % 5) * -0.6}s` }} />
                 <div className="min-w-0">
-                  <div className="truncate text-xl font-bold">{p.name}</div>
-                  <div className="text-lg text-muted">
+                  <div className={`truncate font-bold ${compact ? "text-base" : "text-xl"}`}>{p.name}</div>
+                  <div className={`text-muted ${compact ? "text-sm" : "text-lg"}`}>
                     {p.isHost && <span className="text-side-a">👑 Host </span>}
                     {p.trophies > 0 && <span>{"🏆".repeat(Math.min(p.trophies, 5))}</span>}
                   </div>
@@ -584,7 +592,7 @@ function Lobby({ view, joinUrl }: { view: HubView; joinUrl: string }) {
             ))}
           </div>
         )}
-        {host && <p className="text-xl text-muted">{host.name} picks the game and starts it from their phone.</p>}
+        {host && <p className={`text-muted ${compact ? "text-base" : "text-xl"}`}>{host.name} picks the game and starts it from their phone.</p>}
       </div>
     </div>
   );
