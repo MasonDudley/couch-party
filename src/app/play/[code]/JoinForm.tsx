@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import { AVATARS, Avatar, COLORS, Logo } from "@/components/ui";
-import { profile, seats } from "@/lib/client/storage";
+import { clientId, profile, seats } from "@/lib/client/storage";
 
-export function JoinForm({ code, notice }: { code: string; notice?: string }) {
+export function JoinForm({ code, notice, onRemoved }: { code: string; notice?: string; onRemoved?: () => void }) {
   // Only rendered client-side (after the stored seat resolves), so reading storage here is safe.
   const [saved] = useState(profile.get);
   const [name, setName] = useState(saved?.name ?? "");
@@ -22,10 +22,18 @@ export function JoinForm({ code, notice }: { code: string; notice?: string }) {
       const res = await fetch(`/api/rooms/${code}/join`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, avatar, color }),
+        body: JSON.stringify({ name, avatar, color, clientId: clientId() }),
       });
       const body = await res.json();
-      if (!res.ok) throw new Error(body.error);
+      if (!res.ok) {
+        if (res.status === 403 && body.code === "removed") {
+          onRemoved?.();
+          if (!onRemoved) setError(body.error ?? "You were removed from this room.");
+          setBusy(false);
+          return;
+        }
+        throw new Error(body.error);
+      }
       profile.set({ name: name.trim(), avatar, color });
       if (navigator.vibrate) navigator.vibrate(20);
       seats.set(code, { token: body.token, playerId: body.playerId });

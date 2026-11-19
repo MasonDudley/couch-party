@@ -75,6 +75,13 @@ function authenticate(state: HubState, token: string | null): Actor | null {
   return p ? { kind: "player", id: p.id } : null;
 }
 
+function unauthenticatedError(state: HubState, token: string | null): GameError {
+  if (token && state.removedTokenHashes?.includes(hashSecret(token))) {
+    return new GameError("You were removed from this room.", 403, "removed");
+  }
+  return new GameError("You're not in this room.", 401);
+}
+
 async function loadOrThrow(store: Store, code: string) {
   const room = await store.getRoom(code);
   // Rooms saved by an older version of the app can't be played; treat them as expired.
@@ -185,11 +192,31 @@ export async function startFreshRoom(code: string, token: string | null, ip: str
 
 export async function joinRoom(
   code: string,
-  input: { name: string; avatar: string; color: string },
+  input: { name: string; avatar: string; color: string; clientId?: string; clientIds?: string[] },
 ): Promise<{ playerId: string; token: string }> {
   const token = newToken();
   const playerId = randomBytes(6).toString("base64url");
-  await mutate(code, (state, now) => addPlayer(state, { ...input, id: playerId, tokenHash: hashSecret(token) }, now));
+  const rawIds = [
+    ...(input.clientIds ?? []),
+    ...(input.clientId ? [input.clientId] : []),
+  ]
+    .map((id) => id.trim())
+    .filter(Boolean);
+  const clientHashes = [...new Set(rawIds.map((id) => hashSecret(`client:${id}`)))];
+  await mutate(code, (state, now) =>
+    addPlayer(
+      state,
+      {
+        name: input.name,
+        avatar: input.avatar,
+        color: input.color,
+        id: playerId,
+        tokenHash: hashSecret(token),
+        clientHashes,
+      },
+      now,
+    ),
+  );
   await getStore().touchPresence(code, playerId, Date.now());
   return { playerId, token };
 }
@@ -214,7 +241,7 @@ export async function getView(code: string, token: string | null): Promise<HubVi
   presenceRead.catch(() => {}); // awaited below; don't report it twice if the room is missing
   const room = await loadOrThrow(store, code);
   const actor = authenticate(room.state, token);
-  if (!actor) throw new GameError("You're not in this room.", 401);
+  if (!actor) throw unauthenticatedError(room.state, token);
   const presence = await presenceRead;
   const now = Date.now();
   markSeen(store, code, actor, presence, now);
@@ -224,6 +251,9 @@ export async function getView(code: string, token: string | null): Promise<HubVi
   maintainHub(probe.state, presence, now);
   if (probe.changed()) {
     ({ state, version } = await mutate(code, (draft, t) => maintainHub(draft, presence, t)));
+    if (actor.kind === "player" && !state.players.some((p) => p.id === actor.id)) {
+      throw unauthenticatedError(state, token);
+    }
   }
   return buildHubView(state, actor, presence, Date.now(), version);
 }
@@ -240,7 +270,7 @@ function needsHouse(hub: HubState, action: unknown): boolean {
   return a.type === "startGame" || (a.type === "game" && a.action?.type === "finishReview");
 }
 
-export async function act(code: string, token: string | null, action: unknown): Promise<HubView> {
+export async function act(code: string, token: string | null, action: unknown): Promise<HubView | null> {
   const store = getStore();
   const receivedAt = Date.now();
   // Presence is read once, alongside the first room read, and reused on retries
@@ -248,9 +278,10 @@ export async function act(code: string, token: string | null, action: unknown): 
   const presenceRead = store.getPresence(code);
   presenceRead.catch(() => {});
   let stored: Presence | null = null;
+  let leftRoom = false;
   const { state, version } = await mutate(code, async (draft, now) => {
     const actor = authenticate(draft, token);
-    if (!actor) throw new GameError("You're not in this room.", 401);
+    if (!actor) throw unauthenticatedError(draft, token);
     stored ??= await presenceRead;
     const presence = { ...stored };
     if (actor.kind === "player") presence[actor.id] = now;
@@ -260,9 +291,11 @@ export async function act(code: string, token: string | null, action: unknown): 
     }
     applyHubAction(draft, actor, action, { now, presence, houseCards, receivedAt });
     maintainHub(draft, presence, now);
+    leftRoom = actor.kind === "player" && !draft.players.some((p) => p.id === actor.id);
   });
+  if (leftRoom) return null;
   const actor = authenticate(state, token);
-  if (!actor) throw new GameError("You're not in this room.", 401);
+  if (!actor) throw unauthenticatedError(state, token);
   const presence = { ...(stored ?? (await presenceRead)) };
   const now = Date.now();
   markSeen(store, code, actor, presence, now);
@@ -301,7 +334,7 @@ export async function submitFeedback(code: string, token: string | null, body: R
   const store = getStore();
   const room = await loadOrThrow(store, code);
   const actor = authenticate(room.state, token);
-  if (actor?.kind !== "player") throw new GameError("You're not in this room.", 401);
+  if (actor?.kind !== "player") throw unauthenticatedError(room.state, token);
   const player = room.state.players.find((p) => p.id === actor.id)!;
   const category = String(body.category ?? "") as FeedbackCategory;
   if (!FEEDBACK_CATEGORIES.includes(category)) throw new GameError("Pick a feedback type.");

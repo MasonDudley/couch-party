@@ -124,3 +124,14 @@ export function houseKey(): string {
 export function setHouseKey(key: string) {
   set("cp.houseKey", key);
 }
+
+/** Returns a stable per-browser identifier used so host removals stick. */
+export function clientId(): string {
+  let id = get<string>("cp.clientId");
+  if (!id) {
+    const bytes = crypto.getRandomValues(new Uint8Array(18));
+    id = btoa(String.fromCharCode(...bytes)).replace(/[+/=]/g, (c) => ({ "+": "-", "/": "_", "=": "" })[c]!);
+    set("cp.clientId", id);
+  }
+  return id;
+}

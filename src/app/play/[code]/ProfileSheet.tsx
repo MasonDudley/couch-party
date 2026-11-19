@@ -9,12 +9,14 @@ import { profile } from "@/lib/client/storage";
 import type { GameId } from "@/lib/hub/types";
 import { FeedbackPanel } from "./FeedbackPanel";
 
-type Me = { name: string; avatar: string; color: string };
+type Me = { name: string; avatar: string; color: string; isHost?: boolean };
 
 export function ProfileSheet({
   me,
   send,
   onClose,
+  onLeave,
+  nextHostName,
   code,
   token,
   gameId,
@@ -22,6 +24,8 @@ export function ProfileSheet({
   me: Me;
   send: (a: unknown) => Promise<boolean>;
   onClose: () => void;
+  onLeave?: () => Promise<boolean>;
+  nextHostName?: string | null;
   code: string;
   token: string;
   gameId: GameId | null;
@@ -30,6 +34,8 @@ export function ProfileSheet({
   const [avatar, setAvatar] = useState(me.avatar);
   const [color, setColor] = useState(me.color);
   const [busy, setBusy] = useState(false);
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -115,6 +121,50 @@ export function ProfileSheet({
             {busy ? "Saving…" : "Save"}
           </button>
         </form>
+        {onLeave && (
+          <div className="border-t border-line pt-4">
+            {!confirmLeave ? (
+              <button
+                type="button"
+                className="btn w-full border-accent/40 text-accent"
+                disabled={busy || leaving}
+                onClick={() => setConfirmLeave(true)}
+              >
+                Leave room
+              </button>
+            ) : (
+              <div className="panel flex flex-col gap-3 p-4">
+                <p className="text-sm text-muted">
+                  {me.isHost && nextHostName
+                    ? `Leave room ${code}? Host will pass to ${nextHostName}.`
+                    : `Leave room ${code}?`}
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    className="btn btn-danger flex-1"
+                    disabled={leaving}
+                    onClick={async () => {
+                      setLeaving(true);
+                      const ok = await onLeave();
+                      if (!ok) setLeaving(false);
+                    }}
+                  >
+                    {leaving ? "Leaving…" : "Confirm leave"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={leaving}
+                    onClick={() => setConfirmLeave(false)}
+                  >
+                    Stay
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
         {gameId && (
           <div className="border-t border-line pt-4">
             <FeedbackPanel code={code} token={token} gameId={gameId} />

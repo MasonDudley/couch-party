@@ -67,7 +67,7 @@ describe("post-game feedback", () => {
     // The host can still end and restart as normal.
     await act(code, host.token, { type: "endGame" });
     const view = await act(code, host.token, { type: "startGame" });
-    expect(view.game?.id).toBe("trivia");
+    expect(view?.game?.id).toBe("trivia");
     expect((await getView(code, guest.token)).game?.finished).toBe(false);
   });
 

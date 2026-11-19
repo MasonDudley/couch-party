@@ -35,6 +35,8 @@ export interface HubPlayer {
   avatar: string;
   color: string;
   tokenHash: string;
+  /** Hashed per-browser identifiers used so host removals stick. */
+  clientHashes?: string[];
   joinedAt: number;
   /** Games won tonight. */
   trophies: number;
@@ -74,6 +76,10 @@ export interface HubState {
   gameNumber: number;
   /** Cards to write to the house deck (drained by the server after each change). */
   pendingHouseSaves: HouseSaveCard[];
+  /** Token hashes of players removed by the host, so polling shows a removed state. */
+  removedTokenHashes?: string[];
+  /** Browser/client hashes of players removed by the host, so they cannot rejoin this room. */
+  removedClientHashes?: string[];
 }
 
 /** The minimal card shape the house deck stores (see Sway's Card). */
@@ -101,6 +107,7 @@ export type HubAction =
   | { type: "game"; action: unknown; gameNumber?: number }
   | { type: "passHost"; playerId: string }
   | { type: "removePlayer"; playerId: string }
+  | { type: "leave" }
   | { type: "sound"; patch: Partial<SoundLevels> }
   | { type: "lateJoin"; allow: boolean }
   | { type: "rename"; name: string; avatar?: string; color?: string };

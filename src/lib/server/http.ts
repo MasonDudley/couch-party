@@ -11,11 +11,34 @@ export function clientIp(req: Request): string {
   return req.headers.get("x-forwarded-for")?.split(",")[0].trim() || req.headers.get("x-real-ip") || "local";
 }
 
+export function readCookie(req: Request, name: string): string | null {
+  const header = req.headers.get("cookie");
+  if (!header) return null;
+  for (const part of header.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx < 0) continue;
+    if (part.slice(0, idx).trim() !== name) continue;
+    const raw = part.slice(idx + 1).trim();
+    if (!raw) return null;
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return raw;
+    }
+  }
+  return null;
+}
+
 export async function handle(fn: () => Promise<unknown>): Promise<Response> {
   try {
     return Response.json(await fn(), { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
-    if (err instanceof GameError) return Response.json({ error: err.message }, { status: err.status });
+    if (err instanceof GameError) {
+      return Response.json(
+        err.code ? { error: err.message, code: err.code } : { error: err.message },
+        { status: err.status },
+      );
+    }
     console.error(err);
     return Response.json({ error: "Something went wrong on our side. Try again." }, { status: 500 });
   }

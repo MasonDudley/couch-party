@@ -29,7 +29,7 @@ function startTimeout(ms: number) {
 
 export function useRoom(code: string, token: string | null) {
   const [view, setView] = useState<RoomView | null>(null);
-  const [error, setError] = useState<{ status: number; message: string } | null>(null);
+  const [error, setError] = useState<{ status: number; message: string; code?: string } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
   const [joinOrigin, setJoinOrigin] = useState<string | null>(() =>
@@ -96,7 +96,8 @@ export function useRoom(code: string, token: string | null) {
       const body = await res.json().catch(() => ({}));
       if (room.current !== code) return;
       if (!res.ok) {
-        setError({ status: res.status, message: body.error ?? "Something went wrong." });
+        const errCode = typeof body.code === "string" ? body.code : undefined;
+        setError({ status: res.status, message: body.error ?? "Something went wrong.", code: errCode });
       } else {
         setError(null);
         setOffline(false);
@@ -126,10 +127,12 @@ export function useRoom(code: string, token: string | null) {
       .catch(() => setJoinOrigin(window.location.origin));
   }, []);
 
+  const stopped = error?.status === 401 || error?.status === 404 || error?.code === "removed";
+
   // Poll + wake/online listeners.
   const realtime = getRealtime();
   useEffect(() => {
-    if (!token) return;
+    if (!token || stopped) return;
     void Promise.resolve().then(refresh);
     // Without a live push channel, poll every 1.2s; with one, every 4s as a safety net.
     const interval = setInterval(() => {
@@ -148,13 +151,13 @@ export function useRoom(code: string, token: string | null) {
       window.removeEventListener("focus", onWake);
       window.removeEventListener("online", onOnline);
     };
-  }, [token, refresh, live]);
+  }, [token, refresh, live, stopped]);
 
   // Realtime push. Pings name the version they announce: skip ones we already
   // have (our own action's reply), and spread the rest out a little so a dozen
   // screens don't all hit the server in the same instant.
   useEffect(() => {
-    if (!token || !realtime) return;
+    if (!token || !realtime || stopped) return;
     let pending: ReturnType<typeof setTimeout> | undefined;
     const schedule = () => {
       if (pending !== undefined) return;
@@ -178,7 +181,7 @@ export function useRoom(code: string, token: string | null) {
       clearTimeout(pending);
       void realtime.removeChannel(channel);
     };
-  }, [code, token, refresh, realtime]);
+  }, [code, token, refresh, realtime, stopped]);
 
   // Refetch right after the current phase deadline. The TV goes first; phones
   // follow at staggered moments (usually the TV's write has pinged them by then),
@@ -217,12 +220,21 @@ export function useRoom(code: string, token: string | null) {
         const body = await res.json().catch(() => ({}));
         if (room.current !== code) return false;
         if (!res.ok) {
+          if (res.status === 403 && body.code === "removed") {
+            setError({
+              status: res.status,
+              message: body.error ?? "You were removed from this room.",
+              code: "removed",
+            });
+            return false;
+          }
           setActionError(body.error ?? "That didn't work.");
           void refresh();
           return false;
         }
         setOffline(false);
-        accept((body as { view: RoomView }).view, sentAt);
+        const nextView = (body as { view?: RoomView | null }).view;
+        if (nextView) accept(nextView, sentAt);
         return true;
       } catch {
         if (room.current !== code) return false;

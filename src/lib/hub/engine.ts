@@ -84,9 +84,16 @@ function uniqueName(hub: HubState, name: string, selfId?: string) {
 
 export function addPlayer(
   hub: HubState,
-  input: { id: string; name: string; avatar: string; color: string; tokenHash: string },
+  input: { id: string; name: string; avatar: string; color: string; tokenHash: string; clientHashes?: string[] },
   now: number,
 ) {
+  const clientHashes = [...new Set((input.clientHashes ?? []).filter(Boolean))];
+  if (
+    hub.removedTokenHashes?.includes(input.tokenHash) ||
+    clientHashes.some((h) => hub.removedClientHashes?.includes(h))
+  ) {
+    throw new GameError("You were removed from this room.", 403, "removed");
+  }
   const name = input.name.trim().replace(/\s+/g, " ").slice(0, NAME_MAX);
   if (!name) throw new GameError("Enter your name to join.");
   if (hub.players.length >= MAX_PLAYERS) throw new GameError("This room is full.", 409);
@@ -98,6 +105,7 @@ export function addPlayer(
     avatar: input.avatar.slice(0, 8) || "🙂",
     color: /^#[0-9a-f]{6}$/i.test(input.color) ? input.color : "#f4b740",
     tokenHash: input.tokenHash,
+    ...(clientHashes.length > 0 ? { clientHashes } : {}),
     joinedAt: now,
     trophies: 0,
   });
@@ -239,9 +247,41 @@ export function applyHubAction(hub: HubState, actor: Actor, raw: unknown, c: Hub
       requireHost(hub, actor);
       const id = str(a.playerId);
       if (id === hub.hostId) throw new GameError("Pass host to someone else before leaving.");
+      const removed = hub.players.find((p) => p.id === id);
+      if (!removed) return; // already gone
+      hub.players = hub.players.filter((p) => p.id !== id);
+      hub.removedTokenHashes ??= [];
+      if (!hub.removedTokenHashes.includes(removed.tokenHash)) {
+        hub.removedTokenHashes.push(removed.tokenHash);
+      }
+      if (removed.clientHashes?.length) {
+        hub.removedClientHashes ??= [];
+        for (const h of removed.clientHashes) {
+          if (!hub.removedClientHashes.includes(h)) hub.removedClientHashes.push(h);
+        }
+      }
+      if (hub.awayHostId === id) hub.awayHostId = null;
+      if (hub.game) moduleFor(hub.game.id).onPlayerRemoved?.(hub.game.state, id, makeCtx(hub, c.presence, c.now));
+      maintainHub(hub, c.presence, c.now);
+      return;
+    }
+
+    case "leave": {
+      if (actor.kind !== "player") throw new GameError("Players only.", 403);
+      const id = actor.id;
       if (!hub.players.some((p) => p.id === id)) return; // already gone
       hub.players = hub.players.filter((p) => p.id !== id);
       if (hub.awayHostId === id) hub.awayHostId = null;
+      if (hub.hostId === id) {
+        const next =
+          hub.players
+            .filter((p) => isConnected(c.presence, p.id, c.now))
+            .sort((a, b) => a.joinedAt - b.joinedAt)[0] ??
+          [...hub.players].sort((a, b) => a.joinedAt - b.joinedAt)[0];
+        hub.hostId = next?.id ?? null;
+        hub.hostAwaySince = null;
+        if (!next || next.id === hub.awayHostId) hub.awayHostId = null;
+      }
       if (hub.game) moduleFor(hub.game.id).onPlayerRemoved?.(hub.game.state, id, makeCtx(hub, c.presence, c.now));
       maintainHub(hub, c.presence, c.now);
       return;

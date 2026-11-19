@@ -28,12 +28,16 @@ export default function PlayPage() {
   const code = params.code.toUpperCase();
   const seat = useStored(() => seats.get(code));
   const [notice, setNotice] = useState<string | undefined>();
+  const [removedCode, setRemovedCode] = useState<string | null>(null);
 
+  if (removedCode === code) {
+    return <RemovedScreen code={code} />;
+  }
   if (seat === undefined) return <main className="min-h-dvh bg-bg" />;
   if (seat === null) {
     return (
       <main className="min-h-dvh bg-bg">
-        <JoinForm code={code} notice={notice} />
+        <JoinForm code={code} notice={notice} onRemoved={() => setRemovedCode(code)} />
       </main>
     );
   }
@@ -45,14 +49,30 @@ export default function PlayPage() {
         setNotice(msg);
         seats.clear(code);
       }}
+      onLeft={() => {
+        setNotice("You left the room.");
+        seats.clear(code);
+      }}
     />
   );
 }
 
-function Controller({ code, seat, onLostSeat }: { code: string; seat: Seat; onLostSeat: (msg: string) => void }) {
+function Controller({
+  code,
+  seat,
+  onLostSeat,
+  onLeft,
+}: {
+  code: string;
+  seat: Seat;
+  onLostSeat: (msg: string) => void;
+  onLeft: () => void;
+}) {
+  const router = useRouter();
   const room = useRoom(code, seat.token);
   const { view, error, actionError, clearActionError, offline, send, serverNow } = room;
   const countdown = useCountdown(view, serverNow);
+  const leavingRef = useRef(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -64,8 +84,23 @@ function Controller({ code, seat, onLostSeat }: { code: string; seat: Seat; onLo
   }
   const gameNumber = view?.gameNumber;
   const sendGame = useCallback((action: unknown) => send({ type: "game", gameNumber, action }), [send, gameNumber]);
+  const leaveRoom = useCallback(async () => {
+    if (leavingRef.current) return false;
+    leavingRef.current = true;
+    const ok = await send({ type: "leave" });
+    if (ok) {
+      setProfileOpen(false);
+      setMenuOpen(false);
+      onLeft();
+      router.push("/join");
+      return true;
+    }
+    leavingRef.current = false;
+    return false;
+  }, [send, onLeft, router]);
 
   useEffect(() => {
+    if (leavingRef.current) return;
     if (error?.status === 401) onLostSeat("Your old seat wasn't found, so join again with your name.");
   }, [error, onLostSeat]);
 
@@ -87,6 +122,9 @@ function Controller({ code, seat, onLostSeat }: { code: string; seat: Seat; onLo
     };
   }, []);
 
+  if (error?.code === "removed") {
+    return <RemovedScreen code={code} />;
+  }
   if (error?.status === 404) {
     return (
       <Shell>
@@ -115,6 +153,8 @@ function Controller({ code, seat, onLostSeat }: { code: string; seat: Seat; onLo
   const screens = view.game ? SCREENS[view.game.id] : null;
   const stageKey = view.game ? `${view.game.id}:${view.gameNumber}:${view.game.view.meta.sceneKey ?? view.game.view.meta.stageKey}` : "lobby";
   const feedbackGameId = view.game?.id ?? (lastFinished?.code === code ? lastFinished.gameId : null);
+  const nextHostName =
+    (view.players.find((p) => !p.isHost && p.connected) ?? view.players.find((p) => !p.isHost))?.name ?? null;
 
   return (
     <Shell>
@@ -141,13 +181,24 @@ function Controller({ code, seat, onLostSeat }: { code: string; seat: Seat; onLo
           me={view.me}
           send={send}
           onClose={closeProfile}
+          onLeave={leaveRoom}
+          nextHostName={nextHostName}
           code={code}
           token={seat.token}
           gameId={feedbackGameId}
         />
       )}
       {menuOpen && view.me.isHost && (
-        <HostMenu view={view} send={send} sendGame={sendGame} token={seat.token} feedbackGameId={feedbackGameId} onClose={closeMenu} />
+        <HostMenu
+          view={view}
+          send={send}
+          sendGame={sendGame}
+          token={seat.token}
+          feedbackGameId={feedbackGameId}
+          onLeave={leaveRoom}
+          nextHostName={nextHostName}
+          onClose={closeMenu}
+        />
       )}
       {actionError && (
         // A small toast pinned to the top that taps pass straight through, so it
@@ -360,6 +411,25 @@ function MovedScreen({ to }: { to: string }) {
           {busy ? "Joining…" : `Join room ${to}`}
         </button>
       </Status>
+    </Shell>
+  );
+}
+
+function RemovedScreen({ code }: { code: string }) {
+  return (
+    <Shell>
+      <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
+        <div className="text-6xl" aria-hidden>
+          👋
+        </div>
+        <h1 className="font-display text-3xl font-bold">You were removed from this room</h1>
+        <p className="text-muted">
+          The host removed you from room {code}. You can&apos;t rejoin this room, but you can join another one anytime.
+        </p>
+        <Link className="btn btn-primary" href="/join">
+          Join a different room
+        </Link>
+      </div>
     </Shell>
   );
 }

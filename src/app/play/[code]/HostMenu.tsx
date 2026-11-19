@@ -30,6 +30,8 @@ export function HostMenu({
   sendGame,
   token,
   feedbackGameId = view.game?.id ?? null,
+  onLeave,
+  nextHostName,
   onClose,
 }: {
   view: RoomView;
@@ -37,10 +39,14 @@ export function HostMenu({
   sendGame: Send;
   token: string;
   feedbackGameId?: GameId | null;
+  onLeave?: () => Promise<boolean>;
+  nextHostName?: string | null;
   onClose: () => void;
 }) {
   const [deckOpen, setDeckOpen] = useState(false);
   const [freshBusy, setFreshBusy] = useState(false);
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const router = useRouter();
 
   // New code, same TV and settings. The host joins first so they stay host.
@@ -164,6 +170,47 @@ export function HostMenu({
             <p className="text-sm text-muted">
               {view.noTv ? "New room code, same settings." : "New code on the TV, same settings."} Players and scores start over.
             </p>
+            {onLeave &&
+              (!confirmLeave ? (
+                <button
+                  type="button"
+                  className="btn border-accent/40 text-accent"
+                  disabled={freshBusy || leaving}
+                  onClick={() => setConfirmLeave(true)}
+                >
+                  🚪 Leave room
+                </button>
+              ) : (
+                <div className="panel flex flex-col gap-3 p-4">
+                  <p className="text-sm text-muted">
+                    {nextHostName
+                      ? `Leave room ${view.code}? Host will pass to ${nextHostName}.`
+                      : `Leave room ${view.code}?`}
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      className="btn btn-danger flex-1"
+                      disabled={leaving}
+                      onClick={async () => {
+                        setLeaving(true);
+                        const ok = await onLeave();
+                        if (!ok) setLeaving(false);
+                      }}
+                    >
+                      {leaving ? "Leaving…" : "Confirm leave"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      disabled={leaving}
+                      onClick={() => setConfirmLeave(false)}
+                    >
+                      Stay
+                    </button>
+                  </div>
+                </div>
+              ))}
           </Section>
 
           {feedbackGameId && (

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  clientId,
   displays,
   houseKey,
   lastDisplay,
@@ -77,5 +78,22 @@ describe("Couch Party storage migration", () => {
     expect(seats.get("DROP")).toEqual({ token: "mem-seat-2", playerId: "p10" });
     seats.clear("DROP");
     expect(seats.get("DROP")).toBeNull();
+  });
+
+  it("generates a stable clientId across calls and when localStorage is blocked", () => {
+    const first = clientId();
+    expect(first.length).toBeGreaterThan(10);
+    expect(clientId()).toBe(first);
+    const blocked = () => {
+      throw new Error("SecurityError: storage blocked");
+    };
+    vi.stubGlobal("localStorage", {
+      getItem: blocked,
+      setItem: blocked,
+      removeItem: blocked,
+    });
+    const mem = clientId();
+    expect(mem.length).toBeGreaterThan(10);
+    expect(clientId()).toBe(mem);
   });
 });
