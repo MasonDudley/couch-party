@@ -3,6 +3,8 @@ import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { MafiaView, State as MafiaState } from "@/games/mafia/module";
 import type { State as RoundState } from "@/games/rounds/module";
+import type { State as ThinkState } from "@/games/thinkalike/module";
+import type { State as TwoTruthsState } from "@/games/twotruths/module";
 import { makeRoom } from "./helpers";
 
 vi.mock("next/font/google", () => ({
@@ -57,6 +59,171 @@ describe("P1-9: Close Call server supports 1-chip auto-submitted bets on timeout
     r.game("p0", { type: "advance", phaseId: st().phaseId });
     expect(st().phase).toBe("reveal");
     expect(st().scores.p0).toBe(opt90.odds);
+  });
+
+  it("keeps Bluffinitions answer phase open through the server grace window for last-second auto-submits", () => {
+    const r = makeRoom(3, (h) => {
+      h.selectedGame = "bluff";
+    });
+    r.act("p0", { type: "startGame" });
+    const st = () => r.state<RoundState>();
+    const endsAt = st().timer.endsAt!;
+    r.game("p0", { type: "answer", text: "A hat for pigeons", phaseId: st().phaseId });
+
+    // TV refresh at endsAt + 350ms must NOT close the phase yet.
+    r.tick(endsAt - r.clock.now + 350);
+    expect(st().phase).toBe("answer");
+
+    // Slow auto-submit arrives at endsAt + 1200ms and lands cleanly.
+    r.tick(850);
+    r.game("p1", { type: "answer", text: "A spoon for olives", phaseId: st().phaseId });
+    expect(st().submissions.p1).toBe("A spoon for olives");
+    expect(st().phase).toBe("answer");
+
+    // Phase stays open until the 3s grace expires, then closes cleanly with both answers.
+    r.tick(1799); // endsAt + 2999ms
+    expect(st().phase).toBe("answer");
+    // A request arriving at or after endsAt + 3000ms (even before maintain runs) is rejected.
+    r.clock.now = endsAt + 3000;
+    expect(() =>
+      r.game("p2", { type: "answer", text: "Too late", phaseId: st().phaseId }),
+    ).toThrow(/Time is up/);
+    r.tick(0); // endsAt + 3000ms
+    expect(st().phase).toBe("vote");
+    expect(st().options.some((o) => o.label === "A spoon for olives")).toBe(true);
+    expect(st().options.some((o) => o.label === "Too late")).toBe(false);
+  });
+
+  it("keeps Close Call answer and bet phases open through the server grace window", () => {
+    const r = makeRoom(3, (h) => {
+      h.selectedGame = "closecall";
+    });
+    r.act("p0", { type: "startGame" });
+    const st = () => r.state<RoundState>();
+    st().item.answer = 100;
+    const answerEndsAt = st().timer.endsAt!;
+    r.game("p0", { type: "answer", text: "80", phaseId: st().phaseId });
+
+    // TV refresh at endsAt + 350ms keeps answer phase open.
+    r.tick(answerEndsAt - r.clock.now + 350);
+    expect(st().phase).toBe("answer");
+
+    // Last-second estimate lands at endsAt + 1200ms.
+    r.tick(850);
+    r.game("p1", { type: "answer", text: "95", phaseId: st().phaseId });
+    expect(st().submissions.p1).toBe("95");
+    expect(st().phase).toBe("answer");
+
+    // Grace expires at endsAt + 3000ms -> moves to bet phase with both estimates.
+    r.tick(1800);
+    expect(st().phase).toBe("bet");
+    const opt95 = st().options.find((o) => o.number === 95)!;
+    expect(opt95).toBeTruthy();
+
+    // Now verify bet phase grace as well.
+    const betEndsAt = st().timer.endsAt!;
+    r.game("p0", { type: "bet", bets: [{ option: opt95.id, stake: 2 }], phaseId: st().phaseId });
+
+    r.tick(betEndsAt - r.clock.now + 350);
+    expect(st().phase).toBe("bet");
+
+    // Last-second 1-chip auto-submit lands at endsAt + 1200ms.
+    r.tick(850);
+    r.game("p1", { type: "bet", bets: [{ option: opt95.id, stake: 1 }], phaseId: st().phaseId });
+    expect(st().bets.p1).toEqual([{ option: opt95.id, stake: 1 }]);
+    expect(st().phase).toBe("bet");
+
+    // Grace expires at endsAt + 3000ms -> moves to reveal and pays out p1's late auto-bet.
+    r.tick(1800);
+    expect(st().phase).toBe("reveal");
+    expect(st().scores.p1).toBe(opt95.odds);
+  });
+
+  it("keeps Think Alike answer phase open through the server grace window for last-second auto-submits", () => {
+    const r = makeRoom(3, (h) => {
+      h.selectedGame = "thinkalike";
+    });
+    r.act("p0", { type: "startGame" });
+    const st = () => r.state<ThinkState>();
+    const endsAt = st().timer.endsAt!;
+    r.game("p0", { type: "answer", text: "Pizza", phaseId: st().phaseId });
+
+    // TV refresh at endsAt + 350ms must NOT close the phase yet.
+    r.tick(endsAt - r.clock.now + 350);
+    expect(st().phase).toBe("answer");
+
+    // Auto-submit arrives at endsAt + 1200ms and lands cleanly.
+    r.tick(850);
+    r.game("p1", { type: "answer", text: "Pizza", phaseId: st().phaseId });
+    expect(st().answers.p1).toBe("Pizza");
+    expect(st().phase).toBe("answer");
+
+    // Phase stays open until 3s grace expires, then closes with both answers scored.
+    r.tick(1799);
+    expect(st().phase).toBe("answer");
+    r.tick(1);
+    expect(st().phase).not.toBe("answer");
+    expect(st().answers.p1).toBe("Pizza");
+  });
+
+  it("keeps Two Truths write phase open through the server grace window (both with and without prior entries)", () => {
+    // Case A: zero prior entries — TV refresh at endsAt + 350ms must NOT prematurely extend the timer
+    const rEmpty = makeRoom(3, (h) => {
+      h.selectedGame = "twotruths";
+    });
+    rEmpty.act("p0", { type: "startGame" });
+    const stEmpty = () => rEmpty.state<TwoTruthsState>();
+    const emptyEndsAt = stEmpty().timer.endsAt!;
+
+    rEmpty.tick(emptyEndsAt - rEmpty.clock.now + 350);
+    expect(stEmpty().phase).toBe("write");
+    expect(stEmpty().timer.endsAt).toBe(emptyEndsAt);
+
+    // Last-second auto-submit lands at endsAt + 1200ms -> becomes the entry, phase closes once grace expires.
+    rEmpty.tick(850);
+    rEmpty.game("p1", {
+      type: "write",
+      statements: ["Truth A", "Truth B", "Lie C"],
+      lie: 2,
+      phaseId: stEmpty().phaseId,
+    });
+    expect(stEmpty().entries.p1).toBeTruthy();
+    expect(stEmpty().phase).toBe("write");
+
+    rEmpty.tick(1799);
+    expect(stEmpty().phase).toBe("write");
+    rEmpty.tick(1);
+    expect(stEmpty().phase).toBe("guess");
+    expect(stEmpty().order).toEqual(["p1"]);
+
+    // Case B: one player already submitted — TV refresh at endsAt + 350ms must NOT close before p1's auto-submit
+    const r = makeRoom(3, (h) => {
+      h.selectedGame = "twotruths";
+    });
+    r.act("p0", { type: "startGame" });
+    const st = () => r.state<TwoTruthsState>();
+    const endsAt = st().timer.endsAt!;
+    r.game("p0", {
+      type: "write",
+      statements: ["T1", "T2", "L3"],
+      lie: 2,
+      phaseId: st().phaseId,
+    });
+
+    r.tick(endsAt - r.clock.now + 350);
+    expect(st().phase).toBe("write");
+
+    r.tick(850);
+    r.game("p1", {
+      type: "write",
+      statements: ["A1", "A2", "A3"],
+      lie: 0,
+      phaseId: st().phaseId,
+    });
+    expect(st().entries.p1).toBeTruthy();
+    r.tick(1800);
+    expect(st().phase).toBe("guess");
+    expect(st().order.sort()).toEqual(["p0", "p1"]);
   });
 });
 

@@ -67,7 +67,7 @@ export function HostMenu({
         setDialog({
           kind: "alert",
           title: "Couldn't start a new room",
-          message: body?.error ?? "Couldn't start a new room.",
+          message: body?.error || "Please try again in a moment.",
         });
         return;
       }

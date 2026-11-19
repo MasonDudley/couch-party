@@ -310,6 +310,24 @@ describe("P1-4: In-app ConfirmDialog replaces window.confirm() and window.alert(
     // Alert has only 1 action button (OK) + backdrop button (no Cancel button).
     expect([...alertDialog.querySelectorAll("button")].some((b) => b.textContent === "Cancel")).toBe(false);
     expect(alertSpy).not.toHaveBeenCalled();
+
+    // Dismiss alert, then verify empty server error does not repeat the title in the body.
+    const alertOk = [...alertDialog.querySelectorAll("button")].find((b) => b.textContent === "OK")!;
+    await act(async () => alertOk.click());
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({}), { status: 500 })),
+    );
+    await act(async () => freshBtn.click());
+    const confirmFresh2 = [...document.querySelector('[role="alertdialog"]')!.querySelectorAll("button")].find(
+      (b) => b.textContent === "OK",
+    )!;
+    await act(async () => confirmFresh2.click());
+    const emptyErrAlert = document.querySelector('[role="alertdialog"]')!;
+    const alertTitle = emptyErrAlert.querySelector("h2")!.textContent;
+    const alertBody = emptyErrAlert.querySelector("p")!.textContent;
+    expect(alertTitle).toBe("Couldn't start a new room");
+    expect(alertBody).not.toContain("Couldn't start a new room");
   });
 
   it("HouseDeckList and DeckPage use in-app confirm dialogs instead of window.confirm()", async () => {
@@ -374,6 +392,90 @@ describe("P1-4: In-app ConfirmDialog replaces window.confirm() and window.alert(
     await act(async () => okAdopt.click());
     expect(setHouseKeySpy).toHaveBeenCalledWith("shared-key-999");
     expect(confirmSpy).not.toHaveBeenCalled();
+  });
+
+  it("keeps focus on Confirm across parent re-renders and traps Tab inside ConfirmDialog", async () => {
+    const r = makeRoom(3, (h) => {
+      h.selectedGame = "trivia";
+    });
+    r.act("p0", { type: "startGame" });
+    const onClose = vi.fn();
+
+    await act(async () => {
+      root.render(
+        createElement(HostMenu, {
+          view: r.view("p0"),
+          send: mockSend,
+          sendGame: mockSend,
+          token: "t0",
+          onClose,
+        }),
+      );
+    });
+
+    // Open confirm dialog inside HostMenu
+    const endBtn = [...container.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("End now and crown the leader"),
+    )!;
+    endBtn.focus();
+    await act(async () => endBtn.click());
+
+    const dialog = document.querySelector('[role="alertdialog"]')!;
+    const cancelBtn = [...dialog.querySelectorAll("button")].find((b) => b.textContent === "Cancel")!;
+    const okBtn = [...dialog.querySelectorAll("button")].find((b) => b.textContent === "OK")!;
+
+    // Default focus starts on Cancel
+    expect(document.activeElement).toBe(cancelBtn);
+
+    // Keyboard user moves focus to OK, then HostMenu re-renders on a room update
+    okBtn.focus();
+    expect(document.activeElement).toBe(okBtn);
+    await act(async () => {
+      root.render(
+        createElement(HostMenu, {
+          view: { ...r.view("p0") },
+          send: mockSend,
+          sendGame: mockSend,
+          token: "t0",
+          onClose: vi.fn(),
+        }),
+      );
+    });
+
+    // Focus must remain on OK (must NOT snap back to Cancel)
+    expect(document.activeElement).toBe(okBtn);
+
+    // Tab from last button (OK) wraps to first button (Cancel) rather than escaping into HostMenu
+    const tabForward = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    await act(async () => {
+      window.dispatchEvent(tabForward);
+    });
+    expect(tabForward.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(cancelBtn);
+
+    // Shift+Tab from first button (Cancel) wraps back to last button (OK)
+    const tabBack = new KeyboardEvent("keydown", {
+      key: "Tab",
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => {
+      window.dispatchEvent(tabBack);
+    });
+    expect(tabBack.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(okBtn);
+
+    // Backdrop button is excluded from Tab order
+    const backdrop = dialog.querySelector('button[aria-label="Cancel"]') as HTMLButtonElement;
+    expect(backdrop.tabIndex).toBe(-1);
+
+    // Escape closes dialog and restores focus to the trigger button in HostMenu
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(document.activeElement).toBe(endBtn);
   });
 });
 
@@ -718,12 +820,14 @@ describe("P1-17: Landing page renders immediately on phones with 3 setups and al
     for (const g of GAMES) {
       expect(container.textContent).toContain(g.name);
     }
-    // Category tabs filter the game preview cleanly
-    const sportsTab = [...container.querySelectorAll('[role="tab"]')].find((b) =>
+    // Category chips filter the game preview cleanly using aria-pressed toggle buttons
+    const sportsChip = [...container.querySelectorAll('button[aria-pressed]')].find((b) =>
       b.textContent?.startsWith("Sports"),
     ) as HTMLButtonElement;
-    expect(sportsTab).toBeTruthy();
-    await act(async () => sportsTab.click());
+    expect(sportsChip).toBeTruthy();
+    expect(sportsChip.getAttribute("aria-pressed")).toBe("false");
+    await act(async () => sportsChip.click());
+    expect(sportsChip.getAttribute("aria-pressed")).toBe("true");
     expect(container.textContent).toContain("Mini Golf");
     expect(container.textContent).toContain("Pool");
     expect(container.textContent).not.toContain("Doodle Telephone");

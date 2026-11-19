@@ -57,6 +57,12 @@ export interface State {
 export const DEFAULTS: Settings = { writeSeconds: 180, voteSeconds: 20 };
 const MAX_STATEMENT = 100;
 
+/**
+ * Phones auto-submit completed statements as the clock runs out, so writing
+ * stays open briefly past zero for last-second sends.
+ */
+export const WRITE_GRACE_MS = 3000;
+
 function setPhase(s: State, phase: Phase, ms: number | null, now: number) {
   s.phase = phase;
   s.phaseId++;
@@ -256,6 +262,11 @@ export const twoTruths: GameModule<State, Settings> = {
         if (actor.kind !== "player") throw new GameError("Players only.", 403);
         if (s.phase !== "write")
           throw new GameError("Writing time is over.", 409);
+        if (
+          Object.keys(s.entries).length > 0 &&
+          timerExpired(s.timer, (ctx.receivedAt ?? ctx.now) - WRITE_GRACE_MS)
+        )
+          throw new GameError("Writing time is over.", 409);
         const list = Array.isArray(a.statements) ? a.statements : [];
         const statements = [0, 1, 2].map((i) =>
           clampText(list[i], MAX_STATEMENT),
@@ -301,12 +312,10 @@ export const twoTruths: GameModule<State, Settings> = {
         .filter((p) => ctx.connected(p.id))
         .map((p) => p.id);
       const allDone = active.length > 0 && active.every((id) => s.entries[id]);
-      if (
-        (timerExpired(s.timer, ctx.now) || allDone) &&
-        Object.keys(s.entries).length > 0
-      )
+      const expired = timerExpired(s.timer, ctx.now - WRITE_GRACE_MS);
+      if ((expired || allDone) && Object.keys(s.entries).length > 0)
         beginGuessing(s, ctx);
-      else if (timerExpired(s.timer, ctx.now) && ctx.players.some((p) => ctx.connected(p.id)))
+      else if (expired && ctx.players.some((p) => ctx.connected(p.id)))
         s.timer = startTimer(60_000, ctx.now); // extend this same writing phase
     } else if (s.phase === "guess") {
       const eligible = voters(s, ctx);

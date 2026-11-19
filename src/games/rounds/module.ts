@@ -22,6 +22,19 @@ export { PACKS, QUESTION_COUNTS, type PackId } from "./packs";
 export type RoundId = "bluff" | "trivia" | "closecall";
 export interface Bet { option: string; stake: number }
 
+/**
+ * Phones auto-submit typed definitions, numeric estimates, and placed chips as
+ * the clock runs out, so those phases stay open briefly past zero for
+ * last-second sends (matching Doodle's DRAW_GRACE_MS and useRoom's +3s poll).
+ */
+export const SUBMIT_GRACE_MS = 3000;
+
+function phaseGraceMs(s: State): number {
+  if (s.phase === "answer" && s.id !== "trivia") return SUBMIT_GRACE_MS;
+  if (s.phase === "bet" && s.id === "closecall") return SUBMIT_GRACE_MS;
+  return 0;
+}
+
 export interface Settings {
   rounds: number;
   seconds: number;
@@ -465,7 +478,7 @@ function makeGame(id: RoundId): GameModule<State, Settings> {
         return;
       }
       // Judged by arrival: a write retrying under load shouldn't cost the answer.
-      if (timerExpired(s.timer, ctx.receivedAt ?? ctx.now))
+      if (timerExpired(s.timer, (ctx.receivedAt ?? ctx.now) - phaseGraceMs(s)))
         throw new GameError("Time is up. Wait for the next screen.", 409);
       if (s.timer.pausedMs !== null)
         throw new GameError("The host paused the round.", 409);
@@ -587,7 +600,7 @@ function makeGame(id: RoundId): GameModule<State, Settings> {
           ? active.filter((id) => s.options.some((o) => !o.owners.includes(id)))
           : active;
       if (
-        timerExpired(s.timer, ctx.now) ||
+        timerExpired(s.timer, ctx.now - phaseGraceMs(s)) ||
         (eligible.length > 0 && eligible.every((id) => id in done))
       ) {
         if (s.phase === "answer") close(s, ctx);

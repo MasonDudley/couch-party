@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { addPlayer, applyHubAction, CONNECTED_MS, HOST_GRACE_MS, maintainHub, NAME_MAX } from "@/lib/hub/engine";
 import { trackChanges } from "@/lib/hub/changes";
 import { thinkAlike, type State as ThinkState } from "@/games/thinkalike/module";
-import type { State as TruthState, TwoTruthsView } from "@/games/twotruths/module";
+import { WRITE_GRACE_MS, type State as TruthState, type TwoTruthsView } from "@/games/twotruths/module";
 import type { State as MafiaState, MafiaView } from "@/games/mafia/module";
 import type { State as DoodleState, DoodleView } from "@/games/doodle/module";
 import type { State as RoundState } from "@/games/rounds/module";
@@ -290,11 +290,11 @@ describe("Argon Think Alike and Two Truths regressions", () => {
   });
   it("10.1 extends an empty writing timer without invalidating host controls", () => {
     const r = room("twotruths", 3), s = r.state<TruthState>(), id = s.phaseId;
-    r.tick(180_000); expect(s.phaseId).toBe(id);
+    r.tick(180_000 + WRITE_GRACE_MS); expect(s.phaseId).toBe(id);
     expect(s.timer.endsAt).toBe(r.clock.now + 60_000);
     act(r, "p0", { type: "pause" }); expect(s.timer.pausedMs).toBe(60_000);
     act(r, "p0", { type: "resume" }); write(r, "p1");
-    r.tick(60_000, ["p2"]); expect(s.phase).toBe("guess");
+    r.tick(60_000 + WRITE_GRACE_MS, ["p2"]); expect(s.phase).toBe("guess");
     r.tick(20_000); expect(s.phase).toBe("reveal");
     expect((r.view("display").game!.view as TwoTruthsView).meta.hostCue).toMatch(/next player/);
   });

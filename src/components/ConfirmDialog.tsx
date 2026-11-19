@@ -29,17 +29,51 @@ export function ConfirmDialog({
   const titleId = useId();
   const bodyId = useId();
   const defaultBtnRef = useRef<HTMLButtonElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const dialogRef = useRef(dialog);
+  const onCloseRef = useRef(onClose);
 
   useEffect(() => {
-    if (!dialog) return;
+    dialogRef.current = dialog;
+    onCloseRef.current = onClose;
+  }, [dialog, onClose]);
+
+  const open = Boolean(dialog);
+  useEffect(() => {
+    if (!open) return;
     const prevFocus = document.activeElement as HTMLElement | null;
     defaultBtnRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopImmediatePropagation();
-        dialog.onCancel?.();
-        onClose();
+        dialogRef.current?.onCancel?.();
+        onCloseRef.current();
+        return;
+      }
+      if (e.key === "Tab") {
+        const panel = panelRef.current;
+        if (!panel) return;
+        const focusables = Array.from(
+          panel.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        );
+        if (focusables.length === 0) {
+          e.preventDefault();
+          return;
+        }
+        const active = document.activeElement as HTMLElement | null;
+        const idx = active ? focusables.indexOf(active) : -1;
+        if (e.shiftKey) {
+          if (idx <= 0) {
+            e.preventDefault();
+            focusables[focusables.length - 1].focus();
+          }
+        } else if (idx === -1 || idx >= focusables.length - 1) {
+          e.preventDefault();
+          focusables[0].focus();
+        }
       }
     };
     window.addEventListener("keydown", onKey, true);
@@ -47,7 +81,7 @@ export function ConfirmDialog({
       window.removeEventListener("keydown", onKey, true);
       prevFocus?.focus?.();
     };
-  }, [dialog, onClose]);
+  }, [open]);
 
   if (!dialog) return null;
 
@@ -75,11 +109,15 @@ export function ConfirmDialog({
     >
       <button
         type="button"
+        tabIndex={-1}
         className="anim-fade absolute inset-0 bg-black/70 backdrop-blur-[2px]"
         aria-label={isAlert ? "Dismiss dialog" : "Cancel"}
         onClick={dismiss}
       />
-      <div className="anim-pop panel relative flex w-full max-w-sm flex-col gap-4 border-line bg-bg-2 p-5 shadow-2xl">
+      <div
+        ref={panelRef}
+        className="anim-pop panel relative flex w-full max-w-sm flex-col gap-4 border-line bg-bg-2 p-5 shadow-2xl"
+      >
         <div className="flex flex-col gap-2">
           <h2 id={titleId} className="font-display text-xl font-extrabold">
             {heading}

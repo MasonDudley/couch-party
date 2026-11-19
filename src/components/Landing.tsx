@@ -121,15 +121,14 @@ export function GameCatalogPreview({ games }: { games: GameInfo[] }) {
         <p className="text-sm text-muted">Tap any game to preview how it plays.</p>
       </div>
 
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Game categories">
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Game categories">
         {LANDING_CATEGORIES.map((c) => {
           const selected = category === c.label;
           return (
             <button
               key={c.label}
               type="button"
-              role="tab"
-              aria-selected={selected}
+              aria-pressed={selected}
               className="chip text-sm"
               onClick={() => setCategory(c.label)}
             >

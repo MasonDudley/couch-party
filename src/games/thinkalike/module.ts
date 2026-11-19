@@ -67,6 +67,12 @@ export const DEFAULTS: Settings = {
 };
 const MAX_ANSWER = 40;
 
+/**
+ * Phones auto-submit whatever is typed as the clock runs out, so the answer
+ * phase stays open briefly past zero for last-second sends.
+ */
+export const ANSWER_GRACE_MS = 3000;
+
 function setPhase(s: State, phase: Phase, ms: number | null, now: number) {
   s.phase = phase;
   s.phaseId++;
@@ -282,6 +288,11 @@ export const thinkAlike: GameModule<State, Settings> = {
         if (actor.kind !== "player") throw new GameError("Players only.", 403);
         if (s.phase !== "answer")
           throw new GameError("Answers are closed.", 409);
+        if (
+          Object.keys(s.answers).length > 0 &&
+          timerExpired(s.timer, (ctx.receivedAt ?? ctx.now) - ANSWER_GRACE_MS)
+        )
+          throw new GameError("Answers are closed.", 409);
         if (!s.participants.includes(actor.id))
           throw new GameError("You'll join in next round.", 409);
         const text = clampText(a.text, MAX_ANSWER);
@@ -336,7 +347,7 @@ export const thinkAlike: GameModule<State, Settings> = {
     const active = s.participants.filter((id) => ctx.connected(id));
     const answered = Object.keys(s.answers).length;
     if (
-      timerExpired(s.timer, ctx.now) ||
+      timerExpired(s.timer, ctx.now - ANSWER_GRACE_MS) ||
       (answered > 0 && active.every((id) => s.answers[id]))
     ) {
       if (answered === 0) {
