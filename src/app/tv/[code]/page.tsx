@@ -10,9 +10,9 @@ import { SCREENS } from "@/games/screens";
 import type { HubView } from "@/lib/hub/view";
 import { useCountdown, useRoom } from "@/lib/client/useRoom";
 import { displays, lastDisplay, seats, useStored } from "@/lib/client/storage";
-import { rememberTv } from "@/lib/client/device";
+import { forgetTv, rememberTv } from "@/lib/client/device";
 import { ROOM_SCREEN_READY, ROOM_SCREEN_VIEW } from "@/lib/client/roomScreen";
-import { audioReady, setSound, sfx, unlockAudio } from "@/lib/client/sound";
+import { audioReady, onAudioStateChange, setSound, sfx, unlockAudio } from "@/lib/client/sound";
 import { duck, resumeMusic, setMusicScene, setMood, setPaused, setUrgent } from "@/lib/client/music";
 import { musicScene } from "@/lib/client/soundtracks";
 import { Avatar, Logo, QR } from "@/components/ui";
@@ -26,7 +26,7 @@ export default function TvPage() {
 
   if (mirror === undefined || token === undefined || seat === undefined) return <main className="stage min-h-dvh" />;
   if (mirror) return <Mirror code={code} token={seat?.token ?? null} />;
-  if (token === null) return <Restart message={`This screen isn't hosting room ${code}.`} />;
+  if (token === null) return <NotHosting code={code} />;
   return <Display code={code} token={token} />;
 }
 
@@ -107,6 +107,53 @@ function MirrorLobby({ view }: { view: HubView }) {
   );
 }
 
+/** Shown when visiting /tv/[code] without a display token: never remembers this device as a TV. */
+function NotHosting({ code }: { code: string }) {
+  const router = useRouter();
+  return (
+    <Centered>
+      <Logo text={APP_NAME} className="anim-float text-7xl" />
+      <h1 className="mt-8 font-display text-4xl font-bold md:text-5xl">This screen isn&apos;t hosting room {code}.</h1>
+      <p className="mt-4 max-w-lg text-xl text-muted">
+        Join room {code} from this device, or start a new TV screen here.
+      </p>
+      <div className="mt-8 flex w-full max-w-sm flex-col gap-3">
+        <button
+          type="button"
+          className="btn btn-primary text-lg"
+          onClick={() => {
+            forgetTv();
+            router.push(`/play/${code}`);
+          }}
+        >
+          📱 Join room {code}
+        </button>
+        <button
+          type="button"
+          className="btn text-lg"
+          onClick={() => {
+            forgetTv();
+            router.push("/join");
+          }}
+        >
+          Join a game instead
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost text-sm text-muted"
+          onClick={() => {
+            void unlockAudio();
+            rememberTv();
+            router.replace("/tv");
+          }}
+        >
+          📺 Host a new TV room here
+        </button>
+      </div>
+    </Centered>
+  );
+}
+
 /** Hands off to /tv, which resumes or creates a room by itself. */
 function Restart({ message, forget = false }: { message: string; forget?: boolean }) {
   const router = useRouter();
@@ -122,7 +169,27 @@ function Restart({ message, forget = false }: { message: string; forget?: boolea
       <p className="mt-4 text-2xl text-muted">
         <span className="waiting-dots">Setting up a fresh room</span>
       </p>
+      <div className="mt-6">
+        <JoinInsteadButton />
+      </div>
     </Centered>
+  );
+}
+
+/** Escape hatch for laptops/desktops that clicked TV mode and want to join as a player again. */
+function JoinInsteadButton() {
+  const router = useRouter();
+  return (
+    <button
+      type="button"
+      className="btn btn-ghost min-h-0 px-3 py-2 text-sm text-muted"
+      onClick={() => {
+        forgetTv();
+        router.push("/join");
+      }}
+    >
+      📱 Join a game instead
+    </button>
   );
 }
 
@@ -148,11 +215,13 @@ function Display({ code, token }: { code: string; token: string }) {
     router.replace(`/tv/${movedTo}`);
   }, [movedTo, token, router]);
 
+  const viewerKind = view?.viewer ?? null;
   useEffect(() => {
+    if (viewerKind !== "display") return;
     lastDisplay.set(code);
-    // A device that's showing a room is the TV, so skip the join screen next time.
+    // A device that's showing a room as its host display is the TV, so skip the join screen next time.
     rememberTv();
-  }, [code]);
+  }, [code, viewerKind]);
   useKeepAwake();
 
   if (error?.status === 404 || error?.status === 401) {
@@ -263,6 +332,7 @@ function Header({ view, joinUrl, audioBlocked, token }: { view: HubView; joinUrl
           </span>
         )}
         {host && view.game && !host.connected && <span className="text-lg text-muted">👑 {host.name} is reconnecting…</span>}
+        <JoinInsteadButton />
         <NewRoomButton code={view.code} token={token} />
         <SoundStatus sound={view.sound} blocked={audioBlocked} />
         <span className="rounded-xl bg-white px-4 py-2 font-display text-3xl font-extrabold tracking-[0.2em] text-bg">
@@ -426,19 +496,51 @@ function siteOf(url: string) {
 function useTvAudio(sound: HubView["sound"] | undefined) {
   const [blocked, setBlocked] = useState(false);
   useEffect(() => {
-    const tryStart = () => {
-      unlockAudio();
-      resumeMusic();
-      setBlocked(!audioReady());
+    let alive = true;
+    let checkTimer: ReturnType<typeof setTimeout> | null = null;
+    const sync = () => {
+      if (!alive) return;
+      const ready = audioReady();
+      if (ready) {
+        if (checkTimer) {
+          clearTimeout(checkTimer);
+          checkTimer = null;
+        }
+        resumeMusic();
+        setBlocked(false);
+      } else {
+        setBlocked(true);
+      }
     };
+    const tryStart = () => {
+      const pending = unlockAudio();
+      if (audioReady()) {
+        sync();
+        return;
+      }
+      // ctx.resume() is async and may stay pending indefinitely when autoplay is
+      // blocked; report blocked shortly if still not running, and clear at once
+      // via statechange or resume resolution as soon as it unlocks.
+      if (!checkTimer) {
+        checkTimer = setTimeout(() => {
+          checkTimer = null;
+          if (alive && !audioReady()) setBlocked(true);
+        }, 150);
+      }
+      void pending.then(sync);
+    };
+    const unsubscribe = onAudioStateChange(sync);
     const first = setTimeout(tryStart, 300);
     const retry = setInterval(tryStart, 3000);
     // If anyone does happen to click the TV, that unlocks audio immediately.
     window.addEventListener("pointerdown", tryStart);
     window.addEventListener("keydown", tryStart);
     return () => {
+      alive = false;
+      unsubscribe();
       clearTimeout(first);
       clearInterval(retry);
+      if (checkTimer) clearTimeout(checkTimer);
       window.removeEventListener("pointerdown", tryStart);
       window.removeEventListener("keydown", tryStart);
       setMood("off");

@@ -60,10 +60,27 @@ function applyLevels() {
   musicBus.gain.setTargetAtTime(settings.music * 0.6, t, 0.05);
 }
 
-export function unlockAudio() {
-  if (typeof window === "undefined") return;
+const stateListeners = new Set<() => void>();
+
+function notifyState() {
+  for (const listener of stateListeners) listener();
+}
+
+/** Subscribe to AudioContext state transitions (e.g. suspended → running). */
+export function onAudioStateChange(listener: () => void): () => void {
+  stateListeners.add(listener);
+  return () => {
+    stateListeners.delete(listener);
+  };
+}
+
+export function unlockAudio(): Promise<boolean> {
+  if (typeof window === "undefined" || typeof AudioContext === "undefined") {
+    return Promise.resolve(false);
+  }
   if (!ctx) {
     ctx = new AudioContext();
+    ctx.addEventListener?.("statechange", notifyState);
     master = ctx.createGain();
     const limiter = ctx.createDynamicsCompressor();
     limiter.threshold.value = -10;
@@ -78,7 +95,15 @@ export function unlockAudio() {
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     applyLevels();
   }
-  if (ctx.state === "suspended") void ctx.resume();
+  if (ctx.state === "running") return Promise.resolve(true);
+  if (ctx.state === "closed") return Promise.resolve(false);
+  return ctx
+    .resume()
+    .then(() => {
+      notifyState();
+      return ctx?.state === "running";
+    })
+    .catch(() => false);
 }
 
 export function audioReady() {

@@ -14,12 +14,13 @@ import { quickJoin } from "@/lib/client/quickJoin";
 import { useCountdown, useRoom } from "@/lib/client/useRoom";
 import { seats, useStored, type Seat } from "@/lib/client/storage";
 import { unlockAudio } from "@/lib/client/sound";
-import { AnimatedNumber, Avatar, QR } from "@/components/ui";
+import { AnimatedNumber, Avatar } from "@/components/ui";
 import { setNoTv, Status, tv } from "@/components/game";
 import { JoinForm } from "./JoinForm";
 import { RoomScreen } from "./RoomScreen";
 import { HostMenu, hostNeedsAttention } from "./HostMenu";
 import { ProfileSheet } from "./ProfileSheet";
+import { Invite } from "./InviteCard";
 
 type Send = (a: unknown) => Promise<boolean>;
 
@@ -82,6 +83,22 @@ function Controller({
   const finishedGame = view?.game?.finished ? view.game.id : null;
   if (finishedGame && (lastFinished?.code !== code || lastFinished.gameId !== finishedGame)) {
     setLastFinished({ code, gameId: finishedGame });
+  }
+  // Notice when automatic host succession (or handoff) promotes this player to host.
+  const [hostTrack, setHostTrack] = useState<{ code: string; isHost: boolean | null; promoted: boolean }>({
+    code,
+    isHost: null,
+    promoted: false,
+  });
+  const currentIsHost = view?.me ? view.me.isHost : null;
+  if (hostTrack.code !== code) {
+    setHostTrack({ code, isHost: currentIsHost, promoted: false });
+  } else if (currentIsHost !== null && hostTrack.isHost !== currentIsHost) {
+    setHostTrack({
+      code,
+      isHost: currentIsHost,
+      promoted: hostTrack.isHost === false && currentIsHost === true,
+    });
   }
   const gameNumber = view?.gameNumber;
   const sendGame = useCallback((action: unknown) => send({ type: "game", gameNumber, action }), [send, gameNumber]);
@@ -161,6 +178,9 @@ function Controller({
 
   setNoTv(view.noTv);
   const screens = view.game ? SCREENS[view.game.id] : null;
+  const meta = view.game?.view.meta;
+  const hostName = view.players.find((p) => p.isHost)?.name ?? "the host";
+  const hostCue = !view.me.isHost && meta?.hostCue && meta.pausedMs == null ? meta.hostCue : null;
   const stageKey = view.game ? `${view.game.id}:${view.gameNumber}:${view.game.view.meta.sceneKey ?? view.game.view.meta.stageKey}` : "lobby";
   const feedbackGameId = view.game?.id ?? (lastFinished?.code === code ? lastFinished.gameId : null);
   const nextHostName =
@@ -174,9 +194,38 @@ function Controller({
           Reconnecting… your seat is saved.
         </div>
       )}
-      <div className="flex flex-1 flex-col gap-6 px-4 pt-4 pb-8" onPointerDown={unlockAudio}>
+      {hostTrack.promoted && view.me.isHost && (
+        <div
+          role="status"
+          className="anim-rise mx-4 mt-3 flex items-center justify-between gap-3 rounded-2xl border border-accent/50 bg-accent/15 px-4 py-3 text-sm font-semibold text-ink"
+        >
+          <span>
+            👑 You&apos;re now the host.{view.game ? " You control the game pace and ⚙️ menu." : " Pick a game to start."}
+          </span>
+          <button
+            type="button"
+            className="btn btn-ghost min-h-9 shrink-0 px-3 py-1 text-xs"
+            aria-label="Dismiss host promotion notice"
+            onClick={() => setHostTrack((prev) => (prev.promoted ? { ...prev, promoted: false } : prev))}
+          >
+            Got it
+          </button>
+        </div>
+      )}
+      <div className="flex flex-1 flex-col gap-6 px-4 pt-4 pb-8" onPointerDown={() => void unlockAudio()}>
         {view.noTv && view.game && <RoomScreen code={code} view={view} serverNow={serverNow} inline={view.game.id !== "minigolf" && view.game.id !== "pool"} />}
-        {view.noTv && !view.game && <Invite code={code} />}
+        {!view.game && <Invite code={code} compact={!view.noTv} />}
+        {hostCue && (
+          <div
+            role="status"
+            className="anim-rise flex items-center justify-center gap-2 rounded-2xl border border-line bg-panel px-4 py-2.5 text-center text-sm font-semibold shadow-sm"
+          >
+            <span aria-hidden>👑</span>
+            <span className="waiting-dots">
+              Waiting for {hostName} to {hostCue}
+            </span>
+          </div>
+        )}
         <div key={stageKey} className="anim-phase flex flex-col gap-6">
           {view.game && screens ? (
             <screens.Phone hub={view} game={view.game.view as never} sendGame={sendGame} seconds={countdown?.seconds ?? null} />
@@ -282,10 +331,25 @@ function HostLobby({ view, send }: { view: HubView; send: Send }) {
         <h1 className="font-display text-3xl font-extrabold">👑 Pick a game</h1>
         <p className="text-muted">
           {view.noTv
-            ? "You're the host. Players and room options are in ⚙️."
+            ? view.hasHouseDeck
+              ? "You're the host. Players, room options, and the house deck are in ⚙️."
+              : "You're the host. Players and room options are in ⚙️."
             : "You're the host. Players, TV sound, and the house deck are in ⚙️."}
         </p>
       </div>
+      <section className="panel flex flex-col gap-2.5 p-3.5" aria-label="Players in room">
+        <div className="flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wider text-muted">
+          <span>
+            👥 {view.players.length} {view.players.length === 1 ? "player" : "players"} in room
+          </span>
+          {!enough && (
+            <span>
+              Need {info.minPlayers - view.players.length} more for {info.name}
+            </span>
+          )}
+        </div>
+        <PlayerList view={view} left />
+      </section>
       <div className="flex flex-wrap gap-2" aria-label="Game categories">
         {[Object.keys(groups)[0], "All", ...Object.keys(groups).slice(1)].map(category => <button key={category} className={`chip ${filter === category ? "border-accent text-accent" : ""}`} aria-pressed={filter === category} onClick={() => setFilter(category)}>{category}{category === "All" ? ` · ${GAMES.length}` : ""}</button>)}
       </div>
@@ -307,6 +371,11 @@ function HostLobby({ view, send }: { view: HubView; send: Send }) {
               </span>
               <span className="font-display font-bold leading-tight">{g.name}</span>
               <span className="text-xs text-muted">{g.ready ? `${g.minPlayers}–${g.maxPlayers} players · ${g.minutes} min` : "Coming soon"}</span>
+              {g.voiceRecommended && (
+                <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-semibold leading-snug text-ink/90">
+                  🗣️ Best in person or on voice call
+                </span>
+              )}
             </button>
           );
         })}
@@ -320,6 +389,11 @@ function HostLobby({ view, send }: { view: HubView; send: Send }) {
             <p className="text-sm text-muted">{info.tagline}</p>
           </div>
         </div>
+        {info.voiceRecommended && (
+          <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs font-semibold text-ink">
+            🗣️ Best in person or on voice call
+          </span>
+        )}
         <ol className="list-inside list-decimal space-y-1 text-sm text-muted">
           {info.howTo.map((step) => (
             <li key={step}>{step}</li>
@@ -354,41 +428,9 @@ function AfterGame({ view, send }: { view: HubView; send: Send }) {
   );
 }
 
-/** Phones-only rooms: anyone can bring friends in by code, QR or share link. */
-function Invite({ code }: { code: string }) {
-  const [copied, setCopied] = useState(false);
-  const url = typeof window !== "undefined" ? `${window.location.origin}/play/${code}` : "";
-  const share = async () => {
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: "Join my Couch Party", text: `Join my game with code ${code}`, url });
-        return;
-      }
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {}
-  };
+function PlayerList({ view, left = false }: { view: HubView; left?: boolean }) {
   return (
-    <section className="panel flex flex-col items-center gap-4 p-5 text-center" aria-label="Invite friends">
-      <p className="text-xs font-bold uppercase tracking-[0.18em] text-muted">Invite friends · no TV needed</p>
-      <div className="rounded-2xl bg-white p-2">
-        <QR value={url} size={168} />
-      </div>
-      <div>
-        <p className="text-sm text-muted">or enter this code at {typeof window !== "undefined" ? window.location.host : ""}</p>
-        <p className="font-display text-5xl font-extrabold tracking-[0.25em]">{code}</p>
-      </div>
-      <button className="btn btn-primary w-full" onClick={() => void share()}>
-        {copied ? "✓ Link copied" : "📤 Share invite link"}
-      </button>
-    </section>
-  );
-}
-
-function PlayerList({ view }: { view: HubView }) {
-  return (
-    <div className="flex flex-wrap justify-center gap-3">
+    <div className={`flex flex-wrap gap-3 ${left ? "justify-start" : "justify-center"}`}>
       {view.players.map((p) => (
         <div key={p.id} className="anim-pop flex items-center gap-2 rounded-full bg-white/5 py-1 pr-3 pl-1">
           <Avatar player={p} size={32} dim={!p.connected} />

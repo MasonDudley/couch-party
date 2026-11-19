@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Logo } from "@/components/ui";
 import { rememberTv } from "@/lib/client/device";
+import { unlockAudio } from "@/lib/client/sound";
+import { houseKey } from "@/lib/client/storage";
 
 export default function Join() {
   const router = useRouter();
@@ -19,7 +21,7 @@ export default function Join() {
       const res = await fetch("/api/rooms", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ noTv: true }),
+        body: JSON.stringify({ noTv: true, houseKey: houseKey() }),
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? "Couldn't start a room.");
@@ -95,6 +97,7 @@ export default function Join() {
           <button
             className="btn w-full max-w-sm border-side-b text-xl"
             onClick={() => {
+              void unlockAudio();
               rememberTv();
               router.replace("/tv");
             }}

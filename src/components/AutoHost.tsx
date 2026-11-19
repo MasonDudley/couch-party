@@ -6,6 +6,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Logo } from "@/components/ui";
+import { forgetTv } from "@/lib/client/device";
 import { displays, houseKey, lastDisplay } from "@/lib/client/storage";
 
 const RETRY_MS = 5000;
@@ -75,6 +76,16 @@ export function AutoHost() {
           <span className="waiting-dots">Setting up your room</span>
         )}
       </p>
+      <button
+        type="button"
+        className="btn btn-ghost mt-8 min-h-0 px-4 py-2 text-sm text-muted"
+        onClick={() => {
+          forgetTv();
+          router.push("/join");
+        }}
+      >
+        📱 Join a game instead
+      </button>
     </main>
   );
 }

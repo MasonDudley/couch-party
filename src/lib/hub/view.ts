@@ -22,6 +22,7 @@ export interface HubView {
   viewer: "display" | "player";
   players: HubPlayerView[];
   hostId: string | null;
+  hasHouseDeck: boolean;
   houseCount: number;
   sound: SoundLevels;
   movedTo: string | null;
@@ -70,6 +71,7 @@ export function buildHubView(hub: HubState, actor: Actor, presence: Presence, no
     viewer: actor.kind,
     players,
     hostId: hub.hostId,
+    hasHouseDeck: Boolean(hub.houseKeyHash),
     houseCount: hub.houseCount,
     sound: hub.sound ?? DEFAULT_SOUND,
     movedTo: hub.movedTo ?? null,

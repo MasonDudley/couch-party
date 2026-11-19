@@ -10,15 +10,39 @@ import { useEffect, useState } from "react";
 import { AutoHost } from "@/components/AutoHost";
 import { Logo } from "@/components/ui";
 import { deviceKind, rememberTv } from "@/lib/client/device";
+import { unlockAudio } from "@/lib/client/sound";
+import { houseKey } from "@/lib/client/storage";
 
 export default function Home() {
   const router = useRouter();
   const [mode, setMode] = useState<"loading" | "host" | "ask">("loading");
+  const [starting, setStarting] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     const kind = deviceKind();
     if (kind === "phone") router.replace("/join");
     else queueMicrotask(() => setMode(kind === "tv" ? "host" : "ask"));
   }, [router]);
+
+  async function hostAndPlay() {
+    void unlockAudio();
+    setStarting(true);
+    setProblem(null);
+    try {
+      const res = await fetch("/api/rooms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ noTv: true, houseKey: houseKey() }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error ?? "Couldn't start a room.");
+      router.push(`/play/${body.code}`);
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : "Couldn't reach the server.");
+      setStarting(false);
+    }
+  }
+
   if (mode === "host") return <AutoHost />;
   if (mode === "loading") return <main className="stage min-h-dvh" />;
   return (
@@ -31,18 +55,31 @@ export default function Home() {
         <button
           className="btn btn-primary min-h-20 text-2xl"
           onClick={() => {
+            void unlockAudio();
             rememberTv();
             setMode("host");
           }}
         >
           📺 Show the game on this screen
         </button>
+        <button
+          className="btn min-h-20 border-side-b text-2xl"
+          disabled={starting}
+          onClick={() => void hostAndPlay()}
+        >
+          {starting ? "Starting…" : "🎮 Host & play on this device"}
+        </button>
         <Link className="btn min-h-20 text-2xl" href="/join">
           📱 Join with a code
         </Link>
+        {problem && (
+          <p role="alert" className="text-sm font-semibold text-accent">
+            {problem}
+          </p>
+        )}
       </div>
       <p className="mt-6 max-w-md text-sm text-muted">
-        The shared screen shows a QR code. Everyone else joins from their phone.
+        Show on a TV for a shared screen, or host &amp; play right on this device and share the invite link.
       </p>
     </main>
   );

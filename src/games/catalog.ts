@@ -12,6 +12,8 @@ export interface GameInfo {
   maxPlayers: number;
   minutes: string;
   accent: string;
+  /** Verbal/social games that play best in person or over a voice call. */
+  voiceRecommended?: boolean;
   /** Hidden from the picker until it's built. */
   ready: boolean;
 }
@@ -34,6 +36,7 @@ export const GAMES: GameInfo[] = [
     maxPlayers: 12,
     minutes: "15–30",
     accent: "#ff5fa2",
+    voiceRecommended: true,
     ready: true,
   },
   {
@@ -66,6 +69,7 @@ export const GAMES: GameInfo[] = [
     maxPlayers: 12,
     minutes: "15–25",
     accent: "#ffb020",
+    voiceRecommended: true,
     ready: true,
   },
   {
@@ -131,6 +135,7 @@ export const GAMES: GameInfo[] = [
     maxPlayers: 12,
     minutes: "20–40",
     accent: "#ff6b6b",
+    voiceRecommended: true,
     ready: true,
   },
   {

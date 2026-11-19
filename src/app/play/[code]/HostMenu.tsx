@@ -14,6 +14,7 @@ import { HouseDeckList } from "@/components/HouseDeck";
 import { Avatar } from "@/components/ui";
 import { Choice } from "@/components/game";
 import { FeedbackPanel } from "./FeedbackPanel";
+import { Invite } from "./InviteCard";
 
 type Send = (a: unknown) => Promise<boolean>;
 
@@ -107,21 +108,29 @@ export function HostMenu({
             />
           </Section>
 
-          {/* Sound and the house deck belong to a TV; phones-only rooms have neither. */}
+          <Section title="📤 Invite friends">
+            <Invite code={view.code} compact />
+          </Section>
+
+          {/* TV sound belongs to a shared TV display. */}
           {!view.noTv && (
             <Section title={`${view.sound.muted ? "🔇" : "🔊"} TV sound`}>
               <SoundSliders initial={view.sound} send={send} />
             </Section>
           )}
 
-          {!view.noTv && (
-          <Section title={`🗃️ House deck (${view.houseCount})`}>
-            <p className="text-sm text-muted">Cards your group voted to keep. They live with this TV.</p>
-            <button className="btn" aria-expanded={deckOpen} onClick={() => setDeckOpen(!deckOpen)}>
-              {deckOpen ? "Hide house deck" : "View and edit cards"}
-            </button>
-            {deckOpen && <HouseDeckList endpoint={`/api/rooms/${view.code}/house`} token={token} compact />}
-          </Section>
+          {view.hasHouseDeck && (
+            <Section title={`🗃️ House deck (${view.houseCount})`}>
+              <p className="text-sm text-muted">
+                {view.noTv
+                  ? "Cards your group voted to keep. They live with the room creator's device."
+                  : "Cards your group voted to keep. They live with this TV."}
+              </p>
+              <button className="btn" aria-expanded={deckOpen} onClick={() => setDeckOpen(!deckOpen)}>
+                {deckOpen ? "Hide house deck" : "View and edit cards"}
+              </button>
+              {deckOpen && <HouseDeckList endpoint={`/api/rooms/${view.code}/house`} token={token} compact />}
+            </Section>
           )}
 
           <Section title="Game">
