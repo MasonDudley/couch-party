@@ -2,7 +2,7 @@
 // house-deck syncing, and realtime notification.
 
 import "server-only";
-import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomInt } from "node:crypto";
 import { after } from "next/server";
 import { isDeepStrictEqual } from "node:util";
 import { trackChanges } from "@/lib/hub/changes";
@@ -12,6 +12,7 @@ import { buildHubView, type HubView } from "@/lib/hub/view";
 import type { Actor, GameId, HouseSaveCard, HubState, Presence } from "@/lib/hub/types";
 import { GAME_INFO } from "@/games/catalog";
 import type { Chain as DoodleChain, State as DoodleState } from "@/games/doodle/module";
+import { secretsEqual } from "./http";
 import { FEEDBACK_CATEGORIES, getStore, type FeedbackCategory, type Store } from "./store";
 
 const CODE_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ"; // no vowels: avoids accidental words and I/O confusion
@@ -137,22 +138,27 @@ async function notify(code: string, version: number) {
 function authenticate(state: HubState, token: string | null): Actor | null {
   if (!token) return null;
   const hash = hashSecret(token);
-  if (hash === state.displayTokenHash) return { kind: "display" };
-  const p = state.players.find((x) => x.tokenHash === hash);
-  return p ? { kind: "player", id: p.id } : null;
+  let matched: Actor | null = null;
+  if (secretsEqual(hash, state.displayTokenHash)) matched = { kind: "display" };
+  for (const p of state.players) {
+    if (secretsEqual(hash, p.tokenHash) && !matched) matched = { kind: "player", id: p.id };
+  }
+  return matched;
 }
 
 /** Strictly for read-only getView() checks — NEVER used in authenticate() or write endpoints. */
 function isSpectatorToken(state: HubState, token: string | null): boolean {
-  if (!token || !state.spectatorToken) return false;
-  const expected = createHash("sha256").update(state.spectatorToken).digest();
-  const actual = createHash("sha256").update(token).digest();
-  return timingSafeEqual(expected, actual);
+  return secretsEqual(token, state.spectatorToken);
 }
 
 function unauthenticatedError(state: HubState, token: string | null): GameError {
-  if (token && state.removedTokenHashes?.includes(hashSecret(token))) {
-    return new GameError("You were removed from this room.", 403, "removed");
+  if (token && state.removedTokenHashes?.length) {
+    const hash = hashSecret(token);
+    let removed = false;
+    for (const h of state.removedTokenHashes) {
+      if (secretsEqual(hash, h)) removed = true;
+    }
+    if (removed) return new GameError("You were removed from this room.", 403, "removed");
   }
   return new GameError("You're not in this room.", 401);
 }

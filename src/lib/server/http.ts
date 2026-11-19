@@ -1,10 +1,19 @@
 import "server-only";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { networkInterfaces } from "node:os";
 import { GameError } from "@/lib/hub/kit";
 
 export function bearer(req: Request): string | null {
   const h = req.headers.get("authorization");
   return h?.startsWith("Bearer ") ? h.slice(7) : null;
+}
+
+/** Constant-time secret comparison using fixed-length SHA-256 digests. */
+export function secretsEqual(actual: string | null | undefined, expected: string | null | undefined): boolean {
+  if (!actual || !expected) return false;
+  const a = createHash("sha256").update(actual).digest();
+  const b = createHash("sha256").update(expected).digest();
+  return timingSafeEqual(a, b);
 }
 
 export function clientIp(req: Request): string {

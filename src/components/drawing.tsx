@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useImperativeHandle, useRef, useState, type RefObject } from "react";
 import type { Stroke } from "@/games/doodle/module";
 // Kept in the browser too; the server revalidates every drawing independently.
 const COLORS = [
@@ -25,33 +25,67 @@ function path(stroke: Stroke, w: number, h: number) {
     .map(([x, y], i) => `${i ? "L" : "M"}${x * w},${y * h}`)
     .join(" ");
 }
-function Strokes({ strokes, aspect }: { strokes: Stroke[]; aspect: number }) {
+const StrokeItem = memo(function StrokeItem({
+  stroke,
+  w,
+  h,
+}: {
+  stroke: Stroke;
+  w: number;
+  h: number;
+}) {
+  return stroke.points.length === 1 ? (
+    <circle
+      cx={stroke.points[0][0] * w}
+      cy={stroke.points[0][1] * h}
+      r={stroke.width / 2}
+      fill={stroke.color}
+    />
+  ) : (
+    <path
+      d={path(stroke, w, h)}
+      stroke={stroke.color}
+      strokeWidth={stroke.width}
+      fill="none"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  );
+});
+
+const Strokes = memo(function Strokes({
+  strokes,
+  aspect,
+}: {
+  strokes: Stroke[];
+  aspect: number;
+}) {
   const { w, h } = box(aspect);
   return (
     <>
-      {strokes.map((s, i) =>
-        s.points.length === 1 ? (
-          <circle
-            key={i}
-            cx={s.points[0][0] * w}
-            cy={s.points[0][1] * h}
-            r={s.width / 2}
-            fill={s.color}
-          />
-        ) : (
-          <path
-            key={i}
-            d={path(s, w, h)}
-            stroke={s.color}
-            strokeWidth={s.width}
-            fill="none"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        ),
-      )}
+      {strokes.map((s, i) => (
+        <StrokeItem key={i} stroke={s} w={w} h={h} />
+      ))}
     </>
   );
+});
+
+interface ActiveStrokeHandle {
+  set: (stroke: Stroke | null) => void;
+}
+
+function ActiveStroke({
+  w,
+  h,
+  handleRef,
+}: {
+  w: number;
+  h: number;
+  handleRef: RefObject<ActiveStrokeHandle | null>;
+}) {
+  const [stroke, setStroke] = useState<Stroke | null>(null);
+  useImperativeHandle(handleRef, () => ({ set: setStroke }), []);
+  return stroke ? <StrokeItem stroke={stroke} w={w} h={h} /> : null;
 }
 export function DrawingPicture({
   strokes,
@@ -127,6 +161,9 @@ export function DrawingPad({
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [open, setOpen] = useState(true);
   const strokesRef = useRef(strokes);
+  const activeStrokeRef = useRef<Stroke | null>(null);
+  const activeLayerRef = useRef<ActiveStrokeHandle | null>(null);
+  const [hasActive, setHasActive] = useState(false);
   const aspectRef = useRef(aspect);
   const pointer = useRef<number | null>(null);
   const area = useRef<HTMLDivElement>(null);
@@ -138,6 +175,24 @@ export function DrawingPad({
     strokesRef.current = next;
     setStrokes(next);
   };
+  const clearActive = () => {
+    pointer.current = null;
+    activeStrokeRef.current = null;
+    activeLayerRef.current?.set(null);
+    setHasActive(false);
+  };
+  const commitActive = () => {
+    const current = activeStrokeRef.current;
+    if (!current) return;
+    activeStrokeRef.current = null;
+    activeLayerRef.current?.set(null);
+    setHasActive(false);
+    update([...strokesRef.current, current]);
+  };
+  const allStrokes = () =>
+    activeStrokeRef.current
+      ? [...strokesRef.current, activeStrokeRef.current]
+      : strokesRef.current;
   const save = () => {
     try {
       localStorage.setItem(
@@ -167,11 +222,14 @@ export function DrawingPad({
     };
   }, [open]);
   const submit = async () => {
-    if (busy || !strokesRef.current.length) return;
+    const currentStrokes = allStrokes();
+    if (busy || !currentStrokes.length) return;
+    pointer.current = null;
+    commitActive();
     setBusy(true);
     try {
       const ok = await onSubmit(
-        strokesRef.current,
+        currentStrokes,
         aspectRef.current ?? shape,
       );
       if (ok)
@@ -190,11 +248,10 @@ export function DrawingPad({
       seconds === null ||
       seconds > 1 ||
       autoSent.current ||
-      !strokesRef.current.length
+      !allStrokes().length
     )
       return;
     autoSent.current = true;
-    pointer.current = null;
     void submit();
   });
   const point = (e: React.PointerEvent<SVGSVGElement>): [number, number] => {
@@ -207,8 +264,10 @@ export function DrawingPad({
   const finish = (e: React.PointerEvent<SVGSVGElement>) => {
     if (pointer.current !== e.pointerId) return;
     pointer.current = null;
+    commitActive();
     save();
   };
+  const hasStrokes = strokes.length > 0 || hasActive;
   const fit = size
     ? size.w / size.h > shape
       ? { width: size.h * shape, height: size.h }
@@ -242,7 +301,7 @@ export function DrawingPad({
         </p>
         {seconds !== null && (
           <span
-            className={`chip tabular-nums ${urgent ? "text-accent" : ""}`}
+            className={`chip shrink-0 whitespace-nowrap tabular-nums ${urgent ? "text-accent" : ""}`}
             aria-label={`${seconds} seconds left`}
           >
             {paused ? "⏸ " : "⏱ "}
@@ -250,14 +309,18 @@ export function DrawingPad({
           </span>
         )}
         <button
-          className="chip"
-          aria-label="Shrink the whiteboard"
+          type="button"
+          className="chip shrink-0 whitespace-nowrap px-3 text-sm"
+          title="Minimize whiteboard to access room controls"
+          aria-label="Minimize whiteboard to access room controls"
           onClick={() => {
+            pointer.current = null;
+            commitActive();
             save();
             setOpen(false);
           }}
         >
-          ▾
+          <span aria-hidden="true">▾</span> Minimize
         </button>
       </div>
       <div
@@ -285,33 +348,32 @@ export function DrawingPad({
                 aspectRef.current = shape;
                 setAspect(shape);
               }
-              update([
-                ...strokesRef.current,
-                {
-                  color,
-                  width: color === "#ffffff" ? 20 : width,
-                  points: [point(e)],
-                },
-              ]);
+              const next: Stroke = {
+                color,
+                width: color === "#ffffff" ? 20 : width,
+                points: [point(e)],
+              };
+              activeStrokeRef.current = next;
+              activeLayerRef.current?.set(next);
+              setHasActive(true);
             }}
             onPointerMove={(e) => {
               if (pointer.current !== e.pointerId) return;
-              const all = strokesRef.current;
-              const current = all[all.length - 1];
-              if (current.points.length >= 200) return;
+              const current = activeStrokeRef.current;
+              if (!current || current.points.length >= 200) return;
               const p = point(e),
                 last = current.points[current.points.length - 1];
               if (Math.hypot(p[0] - last[0], p[1] - last[1]) < 0.005) return;
-              update([
-                ...all.slice(0, -1),
-                { ...current, points: [...current.points, p] },
-              ]);
+              const next: Stroke = { ...current, points: [...current.points, p] };
+              activeStrokeRef.current = next;
+              activeLayerRef.current?.set(next);
             }}
             onPointerUp={finish}
             onPointerCancel={finish}
             onLostPointerCapture={finish}
           >
             <Strokes strokes={strokes} aspect={shape} />
+            <ActiveStroke w={vw} h={vh} handleRef={activeLayerRef} />
           </svg>
         )}
       </div>
@@ -353,9 +415,13 @@ export function DrawingPad({
         <div className="grid grid-cols-[1fr_1fr_2fr] gap-2">
           <button
             className="btn btn-ghost whitespace-nowrap px-2"
-            disabled={busy || !strokes.length}
+            disabled={busy || !hasStrokes}
             onClick={() => {
-              update(strokesRef.current.slice(0, -1));
+              if (activeStrokeRef.current) {
+                clearActive();
+              } else {
+                update(strokesRef.current.slice(0, -1));
+              }
               save();
             }}
           >
@@ -363,8 +429,9 @@ export function DrawingPad({
           </button>
           <button
             className="btn btn-ghost whitespace-nowrap px-2"
-            disabled={busy || !strokes.length}
+            disabled={busy || !hasStrokes}
             onClick={() => {
+              clearActive();
               update([]);
               aspectRef.current = null;
               setAspect(null);
@@ -375,7 +442,7 @@ export function DrawingPad({
           </button>
           <button
             className="btn btn-primary whitespace-nowrap px-2"
-            disabled={busy || !strokes.length}
+            disabled={busy || !hasStrokes}
             onClick={() => void submit()}
           >
             {busy ? "Passing it on…" : "Pass it on →"}
