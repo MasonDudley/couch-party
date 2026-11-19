@@ -12,6 +12,7 @@ import type { HubView as RoomView } from "@/lib/hub/view";
 import { GAME_INFO } from "@/games/catalog";
 import { SCREENS } from "@/games/screens";
 import { HouseDeckList } from "@/components/HouseDeck";
+import { ConfirmDialog, type DialogRequest } from "@/components/ConfirmDialog";
 import { Avatar } from "@/components/ui";
 import { Choice } from "@/components/game";
 import { FeedbackPanel } from "./FeedbackPanel";
@@ -52,18 +53,22 @@ export function HostMenu({
   const [freshBusy, setFreshBusy] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [dialog, setDialog] = useState<DialogRequest | null>(null);
   const router = useRouter();
   const deviceAudioMode = useRoomAudioMode(view.code) ?? "off";
 
   // New code, same TV and settings. The host joins first so they stay host.
-  const startFresh = async () => {
-    if (!confirm("Start a brand-new room? Everyone gets a new code to join, and scores reset.")) return;
+  const runStartFresh = async () => {
     setFreshBusy(true);
     try {
       const res = await fetch(`/api/rooms/${view.code}/fresh`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
-      const body = await res.json();
+      const body = await res.json().catch(() => null);
       if (!res.ok) {
-        alert(body.error ?? "Couldn't start a new room.");
+        setDialog({
+          kind: "alert",
+          title: "Couldn't start a new room",
+          message: body?.error ?? "Couldn't start a new room.",
+        });
         return;
       }
       if (view.noTv) {
@@ -73,9 +78,23 @@ export function HostMenu({
       await quickJoin(body.code);
       onClose();
       router.push(`/play/${body.code}`);
+    } catch {
+      setDialog({
+        kind: "alert",
+        title: "Couldn't start a new room",
+        message: "Couldn't reach the server. Check your connection and try again.",
+      });
     } finally {
       setFreshBusy(false);
     }
+  };
+  const startFresh = () => {
+    setDialog({
+      kind: "confirm",
+      title: "Start a fresh room?",
+      message: "Start a brand-new room? Everyone gets a new code to join, and scores reset.",
+      onConfirm: () => void runStartFresh(),
+    });
   };
   const inGame = Boolean(view.game && !view.game.finished);
   const GameSection = view.game ? SCREENS[view.game.id]?.HostMenuSection : undefined;
@@ -151,23 +170,35 @@ export function HostMenu({
               <>
                 <button
                   className="btn btn-danger"
-                  onClick={() => {
-                    if (confirm(`End ${GAME_INFO[view.game!.id].name} now? The current leader gets the trophy.`)) {
-                      void send({ type: "endGame" });
-                      onClose();
-                    }
-                  }}
+                  onClick={() =>
+                    setDialog({
+                      kind: "confirm",
+                      title: "End this game?",
+                      message: `End ${GAME_INFO[view.game!.id].name} now? The current leader gets the trophy.`,
+                      danger: true,
+                      onConfirm: () => {
+                        void send({ type: "endGame" });
+                        onClose();
+                      },
+                    })
+                  }
                 >
                   🏆 End now and crown the leader
                 </button>
                 <button
                   className="btn"
-                  onClick={() => {
-                    if (confirm(`End ${GAME_INFO[view.game!.id].name} now without awarding trophies?`)) {
-                      void send({ type: "endGame", award: false });
-                      onClose();
-                    }
-                  }}
+                  onClick={() =>
+                    setDialog({
+                      kind: "confirm",
+                      title: "End without trophies?",
+                      message: `End ${GAME_INFO[view.game!.id].name} now without awarding trophies?`,
+                      danger: true,
+                      onConfirm: () => {
+                        void send({ type: "endGame", award: false });
+                        onClose();
+                      },
+                    })
+                  }
                 >
                   End now, no trophies
                 </button>
@@ -177,10 +208,20 @@ export function HostMenu({
               <button
                 className="btn"
                 onClick={() => {
-                  if (!inGame || confirm("Leave this game and go back to the game picker?")) {
+                  if (!inGame) {
                     void send({ type: "backToLobby" });
                     onClose();
+                    return;
                   }
+                  setDialog({
+                    kind: "confirm",
+                    title: "Leave this game?",
+                    message: "Leave this game and go back to the game picker?",
+                    onConfirm: () => {
+                      void send({ type: "backToLobby" });
+                      onClose();
+                    },
+                  });
                 }}
               >
                 🎮 Back to the game picker
@@ -242,6 +283,7 @@ export function HostMenu({
           )}
         </div>
       </div>
+      <ConfirmDialog dialog={dialog} onClose={() => setDialog(null)} />
     </div>
   );
 }
@@ -299,6 +341,7 @@ function SoundSliders({ initial, send }: { initial: RoomView["sound"]; send: Sen
 /** Host tools for people: hand over host, remove an offline seat, or kick & block. */
 export function ManagePlayers({ view, send }: { view: RoomView; send: Send }) {
   const [confirming, setConfirming] = useState<{ id: string; block: boolean } | null>(null);
+  const [passTarget, setPassTarget] = useState<{ id: string; name: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const others = view.players.filter((p) => !p.isHost);
   if (others.length === 0) return null;
@@ -326,7 +369,7 @@ export function ManagePlayers({ view, send }: { view: RoomView; send: Send }) {
                 aria-label={`Make ${p.name} the host`}
                 title="Make host"
                 disabled={busy}
-                onClick={() => confirm(`Make ${p.name} the host? You'll become a regular player.`) && send({ type: "passHost", playerId: p.id })}
+                onClick={() => setPassTarget({ id: p.id, name: p.name })}
               >
                 👑
               </button>
@@ -416,6 +459,21 @@ export function ManagePlayers({ view, send }: { view: RoomView; send: Send }) {
           </div>
         );
       })}
+      <ConfirmDialog
+        dialog={
+          passTarget
+            ? {
+                kind: "confirm",
+                title: "Pass host?",
+                message: `Make ${passTarget.name} the host? You'll become a regular player.`,
+                onConfirm: () => {
+                  void send({ type: "passHost", playerId: passTarget.id });
+                },
+              }
+            : null
+        }
+        onClose={() => setPassTarget(null)}
+      />
     </div>
   );
 }

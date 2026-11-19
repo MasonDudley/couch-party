@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { DECKS } from "@/content";
 import type { Card, Heat } from "@/games/sway/types";
 import { CardFace } from "@/components/ui";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 
 type HouseCard = Card & { houseCardId: string; createdAt: number };
 
@@ -17,6 +18,7 @@ export function HouseDeckList({ endpoint, token, compact = false }: { endpoint: 
   const [reload, setReload] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  const [removingId, setRemovingId] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -95,7 +97,7 @@ export function HouseDeckList({ endpoint, token, compact = false }: { endpoint: 
                     </button>
                     <button
                       className="btn btn-danger min-h-11 py-1"
-                      onClick={() => confirm("Remove this card from the house deck?") && call("DELETE", undefined, `?id=${c.houseCardId}`)}
+                      onClick={() => setRemovingId(c.houseCardId)}
                     >
                       Remove
                     </button>
@@ -106,6 +108,22 @@ export function HouseDeckList({ endpoint, token, compact = false }: { endpoint: 
           ))}
         </ul>
       )}
+      <ConfirmDialog
+        dialog={
+          removingId
+            ? {
+                kind: "confirm",
+                title: "Remove card?",
+                message: "Remove this card from the house deck?",
+                danger: true,
+                onConfirm: () => {
+                  void call("DELETE", undefined, `?id=${removingId}`);
+                },
+              }
+            : null
+        }
+        onClose={() => setRemovingId(null)}
+      />
     </div>
   );
 }

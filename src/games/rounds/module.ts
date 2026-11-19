@@ -535,17 +535,19 @@ function makeGame(id: RoundId): GameModule<State, Settings> {
           const x = obj(b);
           return { option: str(x.option), stake: Number(x.stake) };
         });
+        const total = bets.reduce((sum, b) => sum + b.stake, 0);
         if (
           bets.some(
             (b) =>
               !s.options.some((o) => o.id === b.option) ||
               ![1, 2].includes(b.stake),
           ) ||
-          bets.reduce((sum, b) => sum + b.stake, 0) !== 2 ||
+          total < 1 ||
+          total > 2 ||
           new Set(bets.map((b) => b.option)).size !== bets.length
         )
           throw new GameError(
-            "Use exactly two chips, on one or two different estimates.",
+            "Use up to two chips, on one or two different estimates.",
           );
         s.bets[actor.id] = bets;
         return;

@@ -430,6 +430,10 @@ export function RoundPhone({
             multiline={g.id === "bluff"}
             inputMode={g.id === "closecall" ? "decimal" : "text"}
             submitted={g.me?.answer ?? null}
+            seconds={seconds}
+            paused={g.meta.pausedMs !== null}
+            autoSubmit
+            canAutoSubmit={g.id === "closecall" ? isCloseCallEstimate : undefined}
             onSubmit={(text) => send({ type: "answer", text })}
           />
         )
@@ -463,7 +467,14 @@ export function RoundPhone({
           )}
         </>
       ) : g.phase === "bet" ? (
-        <Betting key={`${g.round}:bets`} hub={hub} game={g} send={send} />
+        <Betting
+          key={`${g.round}:bets`}
+          hub={hub}
+          game={g}
+          send={send}
+          seconds={seconds}
+          paused={g.meta.pausedMs !== null}
+        />
       ) : (
         <>
           <Status
@@ -647,20 +658,56 @@ export function RoundPhone({
     </>
   );
 }
+function isCloseCallEstimate(raw: string): boolean {
+  const clean = raw.replace(/[,\s]/g, "");
+  return /^\d+(\.\d{1,3})?$/.test(clean) && Number.isFinite(Number(clean)) && Number(clean) <= 1e9;
+}
+
 function Betting({
   hub,
   game: g,
   send,
+  seconds,
+  paused,
 }: {
   hub: HubView;
   game: RoundView;
   send: SendFn;
+  seconds: number | null;
+  paused: boolean;
 }) {
   const [chips, setChips] = useState<string[]>(
     g.me?.bets?.flatMap((b) => Array(b.stake).fill(b.option)) ?? [],
   );
   const [busy, setBusy] = useState(false);
+  const autoSent = useRef(false);
   const locked = g.me?.bets !== null;
+  const submitBets = async (placed: string[]) => {
+    setBusy(true);
+    const bets: Bet[] = Array.from(new Set(placed)).map((option) => ({
+      option,
+      stake: placed.filter((x) => x === option).length,
+    }));
+    await send({ type: "bet", bets });
+    setBusy(false);
+  };
+  useEffect(() => {
+    if (seconds !== null && seconds > 1) {
+      autoSent.current = false;
+    }
+    if (
+      paused ||
+      locked ||
+      busy ||
+      autoSent.current ||
+      seconds === null ||
+      seconds > 1 ||
+      chips.length === 0
+    )
+      return;
+    autoSent.current = true;
+    void submitBets(chips);
+  });
   return (
     <div className="flex flex-col gap-3">
       <p className="text-muted">
@@ -708,18 +755,13 @@ function Betting({
           <button
             className="btn btn-primary"
             disabled={busy || chips.length !== 2}
-            onClick={async () => {
-              setBusy(true);
-              const bets: Bet[] = Array.from(new Set(chips)).map((option) => ({
-                option,
-                stake: chips.filter((x) => x === option).length,
-              }));
-              await send({ type: "bet", bets });
-              setBusy(false);
-            }}
+            onClick={() => void submitBets(chips)}
           >
             {busy ? "Placing bets…" : "Lock in my bets"}
           </button>
+          <p className="text-center text-sm text-muted">
+            Placed chips are sent when time runs out.
+          </p>
         </>
       )}
       {locked && (

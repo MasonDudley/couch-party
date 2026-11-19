@@ -412,8 +412,10 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outlin
 
 /* Shared physical game surface. Phone boards rotate into portrait for precise aiming. */
 .sports-board {display:block;width:100%;max-height:53vh;aspect-ratio:2/1;user-select:none;overflow:visible;}
-.sports-board.phone-board {height:clamp(220px,calc(100svh - 440px),620px);width:auto;max-width:100%;max-height:none;aspect-ratio:1/2;margin:0 auto;touch-action:none;}
-.sports-board.phone-board.golf-board {height:clamp(320px,calc(100svh - 250px),1100px);}
+.sports-board.phone-board {width:min(100%,clamp(220px,34svh,340px));height:auto;max-width:100%;max-height:none;aspect-ratio:1/2;margin:0 auto;touch-action:none;}
+.sports-board.phone-board.golf-board {width:auto;height:clamp(320px,calc(100svh - 250px),1100px);}
+.sports-board.pool-landscape {width:min(100%,620px);height:auto;max-height:68svh;aspect-ratio:2/1;margin:0 auto;touch-action:none;}
+.pool-stage {position:relative;}
 .golf-power {display:flex;flex-direction:column;gap:6px;}
 .golf-power-bar {height:10px;border-radius:999px;background:var(--panel-2);overflow:hidden;}
 .golf-power-bar>span {display:block;height:100%;border-radius:inherit;transition:width .05s linear;}
@@ -423,7 +425,8 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outlin
 .sports-tv>section {display:flex;flex-direction:column;gap:16px;min-height:0;}
 .sports-tv .game-title {font-size:clamp(30px,4vw,58px);line-height:1.1;}
 .sports-tv>aside {min-height:0;overflow:auto;border-left:1px solid var(--line);padding-left:24px;}
-.sports-controls {position:sticky;bottom:0;z-index:20;display:flex;flex-direction:column;gap:10px;background:var(--bg);padding:12px 0 calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line);}
+.sports-controls {position:sticky;bottom:0;z-index:20;display:flex;flex-direction:column;gap:8px;background:var(--bg);padding:10px 0 calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line);}
+@media (orientation: landscape) and (max-height: 540px) {.sports-controls {position:static;}}
 .sports-controls input[type=range] {min-width:0;flex:1;accent-color:var(--accent);height:36px;}
 .sports-scores {display:flex;flex-direction:column;gap:12px;}
 .sports-score-row {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;padding:10px 0;border-bottom:1px solid var(--line);}

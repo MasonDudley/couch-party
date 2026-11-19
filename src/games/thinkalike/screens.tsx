@@ -258,6 +258,9 @@ export function ThinkPhone({
             placeholder="Think like the herd…"
             maxLength={40}
             submitted={me.answer}
+            seconds={seconds}
+            paused={paused}
+            autoSubmit
             onSubmit={(text) =>
               sendGame({ type: "answer", text, phaseId: g.phaseId })
             }

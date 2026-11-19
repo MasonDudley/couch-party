@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, useId } from "react";
+import { memo, useEffect, useRef, useState, useId, useSyncExternalStore } from "react";
 import type { HubView } from "@/lib/hub/view";
 import type { SendFn } from "@/games/screens";
 import { Choice, HostBar, SecondsLeft, Status, tv } from "@/components/game";
@@ -41,28 +41,61 @@ const BALL_COLORS = [
  * once nothing moves the board is a still picture and stops re-rendering.
  */
 function useClock(now: number, paused: boolean, until: number) {
-  const [time, setTime] = useState(now);
+  const idle = paused || now > until;
+  const [tick, setTick] = useState<{ base: number; time: number }>({ base: now, time: now });
   useEffect(() => {
+    if (idle) return;
     const at = performance.now();
     let t: ReturnType<typeof setInterval> | undefined;
     const update = () => {
-      const next = paused ? now : now + performance.now() - at;
-      setTime(next);
+      const next = now + performance.now() - at;
+      setTick({ base: now, time: next });
       if (next > until && t !== undefined) {
         clearInterval(t);
         t = undefined;
       }
     };
-    update();
-    if (!paused && now <= until) t = setInterval(update, 33);
+    t = setInterval(update, 33);
     return () => clearInterval(t);
-  }, [now, paused, until]);
-  return time;
+  }, [now, idle, until]);
+  if (idle) return now;
+  return tick.base === now ? tick.time : now;
 }
-// Golf bumpers move for the whole hole; a pool table only moves during a shot
-// (plus the second its sounds play in).
-const golfUntil = (g: GolfView) => (g.phase === "play" ? Infinity : 0);
+// Golf balls only animate while a shot is rolling (plus the 1s sound window);
+// moving bumpers animate in their own isolated SVG group so stationary holes
+// and stationary balls never re-render GolfPhone/GolfTv at 30Hz.
+export function golfUntil(g: GolfView): number {
+  if (g.phase !== "play") return 0;
+  let until = 0;
+  for (const p of Object.values(g.players)) {
+    if (p.until > until) until = p.until;
+    if (p.shot?.frames.length) {
+      const end = p.shot.at + p.shot.duration * 1000 + 1000;
+      if (end > until) until = end;
+    }
+  }
+  return until;
+}
 const poolUntil = (g: PoolView) => (g.shot ? g.shot.at + g.shot.duration * 1000 + 1000 : 0);
+
+const LANDSCAPE_PHONE_QUERY = "(orientation: landscape) and (max-height: 540px)";
+function subscribeLandscapePhone(onChange: () => void) {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => {};
+  const mql = window.matchMedia(LANDSCAPE_PHONE_QUERY);
+  if (typeof mql.addEventListener === "function") {
+    mql.addEventListener("change", onChange);
+    return () => mql.removeEventListener("change", onChange);
+  }
+  mql.addListener?.(onChange);
+  return () => mql.removeListener?.(onChange);
+}
+function getLandscapePhoneSnapshot() {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  return window.matchMedia(LANDSCAPE_PHONE_QUERY).matches;
+}
+function useLandscapePhone() {
+  return useSyncExternalStore(subscribeLandscapePhone, getLandscapePhoneSnapshot, () => false);
+}
 /** The shot's outcome waits until the replay shows it. */
 const poolMessage = (g: PoolView, time: number) =>
   g.shot && time < g.shot.at + g.shot.duration * 1000 ? "Rolling…" : g.message;
@@ -167,12 +200,200 @@ function SlingshotGuide({
     </g>
   );
 }
+const CourseTerrain = memo(function CourseTerrain({
+  course,
+  railId,
+}: {
+  course: Course;
+  railId: string;
+}) {
+  return (
+    <>
+      {course.outside?.map((a, i) => (
+        <rect
+          key={`o${i}`}
+          x={a.x - 4}
+          y={a.y - 4}
+          width={a.w + 8}
+          height={a.h + 8}
+          rx="18"
+          fill={`url(#${railId})`}
+          stroke="#57ac78"
+          strokeWidth="8"
+        />
+      ))}
+      {course.sand.map((a, i) => (
+        <rect
+          key={`s${i}`}
+          x={a.x}
+          y={a.y}
+          width={a.w}
+          height={a.h}
+          rx="15"
+          fill="#dec18a"
+          stroke="#bca36d"
+          strokeWidth="4"
+        />
+      ))}
+      {course.water.map((a, i) => (
+        <g key={`w${i}`}>
+          <rect
+            x={a.x}
+            y={a.y}
+            width={a.w}
+            height={a.h}
+            rx="12"
+            fill="#197cba"
+            stroke="#66c2e8"
+            strokeWidth="4"
+          />
+          <path
+            d={`M ${a.x + 12} ${a.y + a.h / 2} q 15 -9 30 0 t 30 0 t 30 0`}
+            fill="none"
+            stroke="#a0e2ff"
+            opacity=".6"
+            strokeWidth="3"
+          />
+        </g>
+      ))}
+      {course.slopes.map((a, i) => {
+        const along = a.w >= a.h,
+          n = Math.max(1, Math.floor(Math.max(a.w, a.h) / 90)),
+          turn = (Math.atan2(a.ay, a.ax) * 180) / Math.PI;
+        return (
+          <g key={`sl${i}`}>
+            <rect
+              x={a.x}
+              y={a.y}
+              width={a.w}
+              height={a.h}
+              rx="10"
+              fill="#9acf7d"
+              opacity=".25"
+            />
+            {Array.from({ length: n }, (_, k) => (
+              <path
+                key={k}
+                d="M -6 -14 l 12 14 -12 14"
+                transform={`translate(${along ? a.x + ((k + 0.5) * a.w) / n : a.x + a.w / 2},${along ? a.y + a.h / 2 : a.y + ((k + 0.5) * a.h) / n}) rotate(${turn})`}
+                stroke="#b7e1a4"
+                strokeWidth="5"
+                fill="none"
+              />
+            ))}
+          </g>
+        );
+      })}
+      {course.walls.map((a, i) => (
+        <g key={`r${i}`}>
+          <rect
+            x={a.x + 2}
+            y={a.y + 4}
+            width={a.w}
+            height={a.h}
+            rx="8"
+            fill="#000000"
+            opacity=".28"
+          />
+          <rect
+            x={a.x}
+            y={a.y}
+            width={a.w}
+            height={a.h}
+            rx="8"
+            fill="#d8ded0"
+            stroke="#8b9c89"
+            strokeWidth="4"
+          />
+        </g>
+      ))}
+      {course.bumpers
+        .filter((b) => b.travel === 0 || b.period <= 0)
+        .map((b, i) => (
+          <g key={`sb${i}`}>
+            <circle
+              cx={b.x}
+              cy={b.y}
+              r={b.r}
+              fill="#e3ba5d"
+              stroke="#fff1b4"
+              strokeWidth="6"
+            />
+            <circle cx={b.x} cy={b.y} r={b.r - 12} fill="#ae743a" />
+          </g>
+        ))}
+      <circle
+        cx={course.cup.x}
+        cy={course.cup.y}
+        r="19"
+        fill="#082e1e"
+        stroke="#a6d3b5"
+        strokeWidth="3"
+      />
+      <path
+        d={`M ${course.cup.x} ${course.cup.y} v -62 l 37 12 -37 12`}
+        fill="#f7d66f"
+        stroke="#f1f5e8"
+        strokeWidth="3"
+      />
+      <circle
+        cx={course.start.x}
+        cy={course.start.y}
+        r="18"
+        stroke="#dbf7cd"
+        strokeDasharray="4 5"
+        opacity=".5"
+        fill="none"
+      />
+    </>
+  );
+});
+function MovingBumpers({
+  bumpers,
+  now,
+  courseEpoch,
+  paused,
+  playing,
+}: {
+  bumpers: Course["bumpers"];
+  now: number;
+  courseEpoch: number;
+  paused: boolean;
+  playing: boolean;
+}) {
+  const time = useClock(now, paused, playing ? Infinity : 0);
+  const elapsed = (time - courseEpoch) / 1000;
+  return (
+    <>
+      {bumpers.map((b, i) => {
+        const p = bumperAt(b, elapsed);
+        return (
+          <g key={`mb${i}`} data-moving-bumper="true">
+            <circle
+              cx={p.x}
+              cy={p.y}
+              r={b.r}
+              fill="#e3ba5d"
+              stroke="#fff1b4"
+              strokeWidth="6"
+            />
+            <circle cx={p.x} cy={p.y} r={b.r - 12} fill="#ae743a" />
+          </g>
+        );
+      })}
+    </>
+  );
+}
 function Board({
   pool = false,
   course,
   balls,
-  time,
+  bumperNow = 0,
+  courseEpoch = 0,
+  paused = false,
+  playing = false,
   phone = false,
+  landscapePool = false,
   aim,
   placement,
   onAim,
@@ -185,8 +406,12 @@ function Board({
   pool?: boolean;
   course?: Course;
   balls: (Ball & { color?: string; label?: string; ghost?: boolean; opacity?: number })[];
-  time: number;
+  bumperNow?: number;
+  courseEpoch?: number;
+  paused?: boolean;
+  playing?: boolean;
   phone?: boolean;
+  landscapePool?: boolean;
   aim?: number;
   placement?: Point | null;
   onAim?: (angle: number) => void;
@@ -205,7 +430,8 @@ function Board({
   const w = pool ? 1000 : (course?.w ?? 900),
     h = pool ? 500 : (course?.h ?? 500),
     ballR = pool ? 14 : GOLF_BALL_R,
-    ball = balls.find((b) => b.id === 0 && !b.sunk && !b.ghost);
+    ball = balls.find((b) => b.id === 0 && !b.sunk && !b.ghost),
+    movingBumpers = course?.bumpers.filter((b) => b.travel !== 0 && b.period > 0) ?? [];
   const toCourse = (e: React.PointerEvent) => {
     const matrix = surface.current?.getScreenCTM();
     if (!matrix) return null;
@@ -251,7 +477,7 @@ function Board({
   }
   return (
     <svg
-      className={`sports-board ${phone ? "phone-board" : ""} ${golf ? "golf-board" : ""}`}
+      className={`sports-board ${phone ? "phone-board" : ""} ${pool && phone ? "pool-board" : ""} ${landscapePool ? "pool-landscape" : ""} ${golf ? "golf-board" : ""}`}
       viewBox={phone ? `0 0 ${h} ${w}` : `0 0 ${w} ${h}`}
       role="img"
       aria-label={pool ? "Pool table" : `${course?.name} mini golf course`}
@@ -299,9 +525,6 @@ function Board({
         >
           <rect width="55" height={h} fill="#ffffff" opacity=".025" />
         </pattern>
-        <filter id={`${id}shadow`}>
-          <feDropShadow dx="1" dy="3" stdDeviation="2" floodOpacity=".55" />
-        </filter>
       </defs>
       <g
         ref={surface}
@@ -361,134 +584,16 @@ function Board({
         ) : (
           course && (
             <>
-              {course.outside?.map((a, i) => (
-                <rect
-                  key={`o${i}`}
-                  x={a.x - 4}
-                  y={a.y - 4}
-                  width={a.w + 8}
-                  height={a.h + 8}
-                  rx="18"
-                  fill={`url(#${id}rail)`}
-                  stroke="#57ac78"
-                  strokeWidth="8"
+              <CourseTerrain course={course} railId={`${id}rail`} />
+              {movingBumpers.length > 0 && (
+                <MovingBumpers
+                  bumpers={movingBumpers}
+                  now={bumperNow}
+                  courseEpoch={courseEpoch}
+                  paused={paused}
+                  playing={playing}
                 />
-              ))}
-              {course.sand.map((a, i) => (
-                <rect
-                  key={`s${i}`}
-                  x={a.x}
-                  y={a.y}
-                  width={a.w}
-                  height={a.h}
-                  rx="15"
-                  fill="#dec18a"
-                  stroke="#bca36d"
-                  strokeWidth="4"
-                />
-              ))}
-              {course.water.map((a, i) => (
-                <g key={`w${i}`}>
-                  <rect
-                    x={a.x}
-                    y={a.y}
-                    width={a.w}
-                    height={a.h}
-                    rx="12"
-                    fill="#197cba"
-                    stroke="#66c2e8"
-                    strokeWidth="4"
-                  />
-                  <path
-                    d={`M ${a.x + 12} ${a.y + a.h / 2} q 15 -9 30 0 t 30 0 t 30 0`}
-                    fill="none"
-                    stroke="#a0e2ff"
-                    opacity=".6"
-                    strokeWidth="3"
-                  />
-                </g>
-              ))}
-              {course.slopes.map((a, i) => {
-                const along = a.w >= a.h,
-                  n = Math.max(1, Math.floor(Math.max(a.w, a.h) / 90)),
-                  turn = (Math.atan2(a.ay, a.ax) * 180) / Math.PI;
-                return (
-                  <g key={`sl${i}`}>
-                    <rect
-                      x={a.x}
-                      y={a.y}
-                      width={a.w}
-                      height={a.h}
-                      rx="10"
-                      fill="#9acf7d"
-                      opacity=".25"
-                    />
-                    {Array.from({ length: n }, (_, k) => (
-                      <path
-                        key={k}
-                        d="M -6 -14 l 12 14 -12 14"
-                        transform={`translate(${along ? a.x + ((k + 0.5) * a.w) / n : a.x + a.w / 2},${along ? a.y + a.h / 2 : a.y + ((k + 0.5) * a.h) / n}) rotate(${turn})`}
-                        stroke="#b7e1a4"
-                        strokeWidth="5"
-                        fill="none"
-                      />
-                    ))}
-                  </g>
-                );
-              })}
-              {course.walls.map((a, i) => (
-                <rect
-                  key={`r${i}`}
-                  x={a.x}
-                  y={a.y}
-                  width={a.w}
-                  height={a.h}
-                  rx="8"
-                  fill="#d8ded0"
-                  stroke="#8b9c89"
-                  strokeWidth="4"
-                  filter={`url(#${id}shadow)`}
-                />
-              ))}
-              {course.bumpers.map((b, i) => {
-                const p = bumperAt(b, time / 1000);
-                return (
-                  <g key={`b${i}`}>
-                    <circle
-                      cx={p.x}
-                      cy={p.y}
-                      r={b.r}
-                      fill="#e3ba5d"
-                      stroke="#fff1b4"
-                      strokeWidth="6"
-                    />
-                    <circle cx={p.x} cy={p.y} r={b.r - 12} fill="#ae743a" />
-                  </g>
-                );
-              })}
-              <circle
-                cx={course.cup.x}
-                cy={course.cup.y}
-                r="19"
-                fill="#082e1e"
-                stroke="#a6d3b5"
-                strokeWidth="3"
-              />
-              <path
-                d={`M ${course.cup.x} ${course.cup.y} v -62 l 37 12 -37 12`}
-                fill="#f7d66f"
-                stroke="#f1f5e8"
-                strokeWidth="3"
-              />
-              <circle
-                cx={course.start.x}
-                cy={course.start.y}
-                r="18"
-                stroke="#dbf7cd"
-                strokeDasharray="4 5"
-                opacity=".5"
-                fill="none"
-              />
+              )}
             </>
           )
         )}
@@ -523,11 +628,13 @@ function Board({
             <g
               key={b.id}
               transform={`translate(${b.x},${b.y})`}
-              filter={b.ghost ? undefined : `url(#${id}shadow)`}
               opacity={b.opacity ?? (b.ghost ? 0.45 : undefined)}
               data-ghost={b.ghost ? "true" : undefined}
               data-ball-id={b.id}
             >
+              {!b.ghost && (
+                <circle cx="1.5" cy="3" r={ballR} fill="#000000" opacity=".32" />
+              )}
               <circle
                 r={ballR}
                 fill={
@@ -845,9 +952,10 @@ function GolfAim({
   send: SendFn;
 }) {
   const p = g.me!,
-    [angle, setAngle] = useState(
-      Math.atan2(g.course.cup.y - p.ball.y, g.course.cup.x - p.ball.x),
-    ),
+    defaultAngle = Math.atan2(g.course.cup.y - p.ball.y, g.course.cup.x - p.ball.x),
+    [angleState, setAngleState] = useState({ strokes: p.strokes, angle: defaultAngle }),
+    angle = angleState.strokes === p.strokes ? angleState.angle : defaultAngle,
+    setAngle = (next: number) => setAngleState({ strokes: p.strokes, angle: next }),
     [pull, setPull] = useState<{ angle: number; power: number } | null>(null),
     [busy, setBusy] = useState(false),
     [hint, setHint] = useState("");
@@ -865,6 +973,7 @@ function GolfAim({
   const balls = [...others, ...myBall];
   const putt = async (a: number, power: number) => {
     setBusy(true);
+    setHint("");
     try {
       navigator.vibrate?.(15);
     } catch {}
@@ -925,7 +1034,10 @@ function GolfAim({
       <Board
         course={g.course}
         balls={balls}
-        time={time - g.courseEpoch}
+        bumperNow={g.now}
+        courseEpoch={g.courseEpoch}
+        paused={g.meta.pausedMs !== null}
+        playing={g.phase === "play"}
         phone
         golf
         aim={active && !pull ? angle : undefined}
@@ -1047,7 +1159,7 @@ export function GolfPhone({
         </>
       ) : g.me && g.canPlay ? (
         <GolfAim
-          key={`${g.hole}.${hub.me?.id}.${g.me.strokes}`}
+          key={`${g.hole}.${hub.me?.id}`}
           hub={hub}
           g={g}
           time={time}
@@ -1058,7 +1170,10 @@ export function GolfPhone({
           <Board
             course={g.course}
             balls={golfOpponentBalls(hub, g, time, hub.me?.id, 0.72)}
-            time={time - g.courseEpoch}
+            bumperNow={g.now}
+            courseEpoch={g.courseEpoch}
+            paused={g.meta.pausedMs !== null}
+            playing={g.phase === "play"}
             phone
             golf
           />
@@ -1133,7 +1248,14 @@ export function GolfTv({
         <h1 className="game-title">
           {g.phase === "recap" ? formatGolfWinners(winnerNames) : g.course.name}
         </h1>
-        <Board course={g.course} balls={balls} time={time-g.courseEpoch} />
+        <Board
+          course={g.course}
+          balls={balls}
+          bumperNow={g.now}
+          courseEpoch={g.courseEpoch}
+          paused={g.meta.pausedMs !== null}
+          playing={g.phase === "play"}
+        />
         <p className="text-muted">
           {g.phase === "play"
             ? "Everyone plays on their own phone · Fewest strokes wins"
@@ -1205,14 +1327,15 @@ function PoolAim({
       Math.atan2(target.y - cue.y, target.x - cue.x),
     ),
     [placement, setPlacement] = useState<Point | null>(null);
+  const landscape = useLandscapePhone();
   const balls = animated(g.balls, g.shot, time);
   return (
-    <>
+    <div className="pool-stage flex flex-col gap-3">
       <Board
         pool
         balls={balls}
-        time={time}
-        phone
+        phone={!landscape}
+        landscapePool={landscape}
         aim={g.canShoot && !g.ballInHand ? angle : undefined}
         placement={g.ballInHand ? placement : null}
         interactive={g.canShoot}
@@ -1243,7 +1366,7 @@ function PoolAim({
             : `Watch the current shooter on ${tv(noTv)}.`}
         </p>
       )}
-    </>
+    </div>
   );
 }
 export function PoolPhone({
@@ -1378,7 +1501,7 @@ export function PoolTv({
               ? `${poolTeamLabel(hub, g, Number(g.rackWinner))} wins the rack`
               : `${name}’s shot`}
         </h1>
-        <Board pool balls={animated(g.balls, g.shot, time)} time={time} />
+        <Board pool balls={animated(g.balls, g.shot, time)} />
         <p className="text-accent">{poolMessage(g, time)}</p>
       </section>
       <aside>

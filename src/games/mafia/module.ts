@@ -200,7 +200,7 @@ function view(s: State, viewerId: string | null) {
     scores: scores ?? {},
     history: s.phase === "recap" ? s.history : null,
     votes: s.phase === "verdict" ? s.votes : null,
-    readyCount: s.phase === "roles" ? s.ready.length : null,
+    readyCount: s.phase === "roles" || s.phase === "night" ? s.ready.length : null,
     votedCount: s.phase === "vote" ? Object.keys(s.votes).length : null,
     me: viewerId
       ? {

@@ -1,88 +1,73 @@
-"use client";
-
-// Open the site on a TV and a room appears with its QR code. Phones and tablets
-// are sent to /join (which has a "This is the TV" button in case we guess wrong).
-// Laptops and desktops could be either, so they get two big buttons.
+// Server-rendered landing page: zero blank flash on phones or laptops, shows
+// all three play setups and previews all 20 games before starting or joining.
+// Smart TVs and devices that previously hosted auto-launch the TV lobby.
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { AutoHost } from "@/components/AutoHost";
-import { Logo } from "@/components/ui";
-import { deviceKind, rememberTv } from "@/lib/client/device";
-import { initNoTvRoomAudio } from "@/lib/client/phoneAudio";
-import { unlockAudio } from "@/lib/client/sound";
-import { houseKey } from "@/lib/client/storage";
+import { GAMES } from "@/games/catalog";
+import { GameCatalogPreview, LandingShell } from "@/components/Landing";
+
+const SETUPS = [
+  {
+    icon: "📺",
+    title: "Living-room TV",
+    accent: "border-accent/50",
+    body: "Open Couch Party on a TV, tablet, or laptop. Everyone scans the QR code and uses their phone as a private controller.",
+  },
+  {
+    icon: "📱",
+    title: "Phones-only",
+    accent: "border-side-b/50",
+    body: "Out to dinner or no TV handy? Start a room right on your phone — every player gets both their controller and the shared room screen.",
+  },
+  {
+    icon: "🌍",
+    title: "Remote with friends",
+    accent: "border-good/50",
+    body: "Send an invite link over text or Discord. Play from anywhere, and optionally open a shared screen on a laptop or TV.",
+  },
+] as const;
 
 export default function Home() {
-  const router = useRouter();
-  const [mode, setMode] = useState<"loading" | "host" | "ask">("loading");
-  const [starting, setStarting] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  useEffect(() => {
-    const kind = deviceKind();
-    if (kind === "phone") router.replace("/join");
-    else queueMicrotask(() => setMode(kind === "tv" ? "host" : "ask"));
-  }, [router]);
-
-  async function hostAndPlay() {
-    void unlockAudio({ playback: true });
-    setStarting(true);
-    setProblem(null);
-    try {
-      const res = await fetch("/api/rooms", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ noTv: true, houseKey: houseKey() }),
-      });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? "Couldn't start a room.");
-      initNoTvRoomAudio(body.code);
-      router.push(`/play/${body.code}`);
-    } catch (e) {
-      setProblem(e instanceof Error ? e.message : "Couldn't reach the server.");
-      setStarting(false);
-    }
-  }
-
-  if (mode === "host") return <AutoHost />;
-  if (mode === "loading") return <main className="stage min-h-dvh" />;
   return (
-    <main className="stage stage-blobs flex min-h-dvh flex-col items-center justify-center px-6 py-12 text-center">
-      <div className="anim-float">
-        <Logo text="Couch Party" animate className="block text-7xl md:text-8xl" />
-      </div>
-      <p className="mt-3 text-lg text-muted">Party games for the whole group.</p>
-      <div className="mt-10 flex w-full max-w-md flex-col gap-4">
-        <button
-          className="btn btn-primary min-h-20 text-2xl"
-          onClick={() => {
-            void unlockAudio({ playback: true });
-            rememberTv();
-            setMode("host");
-          }}
-        >
-          📺 Show the game on this screen
-        </button>
-        <button
-          className="btn min-h-20 border-side-b text-2xl"
-          disabled={starting}
-          onClick={() => void hostAndPlay()}
-        >
-          {starting ? "Starting…" : "🎮 Host & play on this device"}
-        </button>
-        <Link className="btn min-h-20 text-2xl" href="/join">
-          📱 Join with a code
-        </Link>
-        {problem && (
-          <p role="alert" className="text-sm font-semibold text-accent">
-            {problem}
-          </p>
-        )}
-      </div>
-      <p className="mt-6 max-w-md text-sm text-muted">
-        Show on a TV for a shared screen, or host &amp; play right on this device and share the invite link.
-      </p>
-    </main>
+    <LandingShell>
+      <section aria-labelledby="setups-heading" className="flex flex-col gap-4">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-side-b">Three ways to play</p>
+          <h2 id="setups-heading" className="font-display text-3xl font-extrabold sm:text-4xl">
+            Works wherever your group is
+          </h2>
+        </div>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          {SETUPS.map((setup) => (
+            <div key={setup.title} className={`panel flex flex-col gap-2 p-5 ${setup.accent}`}>
+              <div className="flex items-center gap-2.5">
+                <span className="text-2xl" aria-hidden>
+                  {setup.icon}
+                </span>
+                <h3 className="font-display text-xl font-extrabold">{setup.title}</h3>
+              </div>
+              <p className="text-sm leading-relaxed text-muted">{setup.body}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <GameCatalogPreview games={GAMES} />
+
+      <footer className="panel flex flex-col items-center justify-between gap-4 p-6 text-center sm:flex-row sm:text-left">
+        <div>
+          <h2 className="font-display text-2xl font-extrabold">Already have a room code?</h2>
+          <p className="text-sm text-muted">Jump straight into the join screen, or manage your saved house deck.</p>
+        </div>
+        <div className="flex flex-wrap justify-center gap-3">
+          <Link className="btn btn-primary" href="/join">
+            Go to Join screen
+          </Link>
+          <Link className="btn btn-ghost" href="/deck">
+            🗃️ House deck
+          </Link>
+        </div>
+      </footer>
+    </LandingShell>
   );
 }

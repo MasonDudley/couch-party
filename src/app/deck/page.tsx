@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { houseKey, readHouseKey, setHouseKey, useStored } from "@/lib/client/storage";
 import { HouseDeckList } from "@/components/HouseDeck";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Logo, QR } from "@/components/ui";
 
 /**
@@ -13,14 +14,15 @@ import { Logo, QR } from "@/components/ui";
 export default function DeckPage() {
   const key = useStored(readHouseKey);
   const [share, setShare] = useState(false);
+  const [pendingKey, setPendingKey] = useState<string | null>(null);
 
   // Adopt a deck shared via link, or create this device's key on first visit.
   useEffect(() => {
     const fromLink = new URLSearchParams(window.location.hash.slice(1)).get("key");
     if (fromLink) {
       history.replaceState(null, "", "/deck");
-      if (fromLink !== readHouseKey() && confirm("Use the shared house deck on this device? This device will switch to that deck.")) {
-        setHouseKey(fromLink);
+      if (fromLink !== readHouseKey()) {
+        queueMicrotask(() => setPendingKey(fromLink));
         return;
       }
     }
@@ -54,6 +56,24 @@ export default function DeckPage() {
         )}
         {key && <HouseDeckList endpoint="/api/house" token={key} />}
       </div>
+      <ConfirmDialog
+        dialog={
+          pendingKey
+            ? {
+                kind: "confirm",
+                title: "Switch house deck?",
+                message: "Use the shared house deck on this device? This device will switch to that deck.",
+                onConfirm: () => {
+                  setHouseKey(pendingKey);
+                },
+                onCancel: () => {
+                  houseKey();
+                },
+              }
+            : null
+        }
+        onClose={() => setPendingKey(null)}
+      />
     </main>
   );
 }

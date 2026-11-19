@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { HubView } from "@/lib/hub/view";
 import { Avatar, TimerRing } from "@/components/ui";
 import {
@@ -252,6 +252,8 @@ export function TwoTruthsPhone({
         ) : (
           <WriteForm
             draftKey={`cp.truths.${hub.code}.${hub.gameNumber}.${hub.me?.id}`}
+            seconds={seconds}
+            paused={paused}
             onSubmit={(statements, lie) =>
               sendGame({ type: "write", statements, lie, phaseId: g.phaseId })
             }
@@ -460,8 +462,12 @@ function Written({ entry }: { entry: { statements: string[]; lie: number } }) {
 function WriteForm({
   onSubmit,
   draftKey,
+  seconds,
+  paused,
 }: {
   draftKey: string;
+  seconds: number | null;
+  paused: boolean;
   onSubmit: (statements: string[], lie: number) => Promise<boolean>;
 }) {
   const [draft] = useState(() => {
@@ -486,7 +492,37 @@ function WriteForm({
     } catch {}
   };
   const [busy, setBusy] = useState(false);
+  const autoSent = useRef(false);
   const ready = statements.every((s) => s.trim()) && lie !== null;
+  const submit = async (list: string[], lieIdx: number) => {
+    setBusy(true);
+    if (
+      await onSubmit(
+        list.map((s) => s.trim()),
+        lieIdx,
+      )
+    )
+      try {
+        localStorage.removeItem(draftKey);
+      } catch {}
+    setBusy(false);
+  };
+  useEffect(() => {
+    if (seconds !== null && seconds > 1) {
+      autoSent.current = false;
+    }
+    if (
+      paused ||
+      busy ||
+      autoSent.current ||
+      seconds === null ||
+      seconds > 1 ||
+      !ready
+    )
+      return;
+    autoSent.current = true;
+    void submit(statements, lie);
+  });
   const placeholders = [
     "I've been to 12 countries",
     "I once met a famous athlete",
@@ -498,17 +534,7 @@ function WriteForm({
       onSubmit={async (e) => {
         e.preventDefault();
         if (!ready) return;
-        setBusy(true);
-        if (
-          await onSubmit(
-            statements.map((s) => s.trim()),
-            lie!,
-          )
-        )
-          try {
-            localStorage.removeItem(draftKey);
-          } catch {}
-        setBusy(false);
+        await submit(statements, lie);
       }}
     >
       <p className="text-muted">
@@ -556,6 +582,9 @@ function WriteForm({
             ? "Tap which one is the lie"
             : "Lock it in"}
       </button>
+      <p className="text-center text-sm text-muted">
+        If all three are filled and a lie is marked, they&apos;re sent when time runs out.
+      </p>
     </form>
   );
 }

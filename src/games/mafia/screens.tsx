@@ -305,6 +305,8 @@ export function MafiaPhone({
   seconds: number | null;
 }) {
   const [show, setShow] = useState(false);
+  const [peekPhase, setPeekPhase] = useState<number | null>(null);
+  const peeking = peekPhase === g.phaseId;
   const send = (a: unknown) =>
     sendGame({ ...(a as object), phaseId: g.phaseId });
   const me = g.me;
@@ -378,21 +380,28 @@ export function MafiaPhone({
       </Status>
     );
   }
+  const livingCount = g.alive.length;
+  const ready = g.readyCount ?? 0;
+  const voted = g.votedCount ?? 0;
   const controls = hub.me?.isHost ? (
     <HostBar
       primary={{
         label:
           g.phase === "roles"
-            ? "Start the first night →"
+            ? `Start the first night (${ready}/${livingCount} ready) →`
             : g.phase === "night"
-              ? "Bring on the morning →"
+              ? `Bring on the morning (${ready}/${livingCount} ready) →`
               : g.phase === "dawn"
                 ? "Start the discussion →"
                 : g.phase === "discuss"
                   ? "Open the vote →"
                   : g.phase === "vote"
-                    ? "Reveal the vote →"
+                    ? `Reveal the vote (${voted}/${livingCount} voted) →`
                     : "Continue →",
+        quiet:
+          (g.phase === "roles" && ready < livingCount) ||
+          (g.phase === "night" && ready < livingCount) ||
+          (g.phase === "vote" && voted < livingCount),
         onClick: () => send({ type: "advance" }),
       }}
       timed={g.meta.timerTotal !== null}
@@ -435,6 +444,47 @@ export function MafiaPhone({
         </span>
         <SecondsLeft seconds={seconds} paused={g.meta.pausedMs !== null} />
       </div>
+      {!watching && role && g.phase !== "roles" && (
+        <section aria-label="Secret role reminder" className="flex flex-col gap-2">
+          {!peeking ? (
+            <button
+              type="button"
+              className="btn btn-ghost min-h-11 justify-center text-sm"
+              aria-expanded={false}
+              onClick={() => setPeekPhase(g.phaseId)}
+            >
+              🔒 Peek at my secret role
+            </button>
+          ) : (
+            <div className="anim-pop panel flex flex-col items-center gap-2 border-accent/40 p-4 text-center">
+              <span className="text-4xl" aria-hidden>
+                {role.icon}
+              </span>
+              <h2 className="font-display text-2xl font-extrabold">{role.name}</h2>
+              <p className="text-sm text-muted">{role.body}</p>
+              {me && me.teammates.length > 0 && (
+                <p className="mt-1 text-sm font-bold text-accent">
+                  Your Mafia:{" "}
+                  {me.teammates
+                    .map((id) => {
+                      const name = player(hub, id)?.name ?? "A teammate";
+                      return g.alive.includes(id) ? name : `${name} (out)`;
+                    })
+                    .join(", ")}
+                </p>
+              )}
+              <button
+                type="button"
+                className="btn btn-ghost mt-1 min-h-11 text-sm"
+                aria-expanded={true}
+                onClick={() => setPeekPhase(null)}
+              >
+                Hide my role
+              </button>
+            </div>
+          )}
+        </section>
+      )}
       {me?.spectator ? (
         <div
           role="status"

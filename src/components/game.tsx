@@ -151,6 +151,7 @@ export function AnswerBox({
   seconds,
   paused,
   autoSubmit = false,
+  canAutoSubmit,
   clearOnSubmit = false,
 }: {
   label: string;
@@ -166,6 +167,8 @@ export function AnswerBox({
   seconds?: number | null;
   paused?: boolean;
   autoSubmit?: boolean;
+  /** Optional guard for auto-submit (e.g. skip invalid numeric drafts). */
+  canAutoSubmit?: (text: string) => boolean;
   /** Keep the input mounted, cleared, and focused across repeated submissions. */
   clearOnSubmit?: boolean;
 }) {
@@ -201,9 +204,12 @@ export function AnswerBox({
         } catch {}
     }
   };
-  // Time's nearly up: send what's typed instead of losing it. The server keeps
-  // the phase open a few seconds past the clock for this.
+  // Time's nearly up: send what's typed instead of losing it.
   useEffect(() => {
+    if (seconds !== null && seconds !== undefined && seconds > 1) {
+      autoSent.current = false;
+    }
+    const trimmed = text.trim();
     if (
       !autoSubmit ||
       paused ||
@@ -213,11 +219,12 @@ export function AnswerBox({
       autoSent.current ||
       busy ||
       !editing ||
-      !text.trim()
+      !trimmed ||
+      (canAutoSubmit && !canAutoSubmit(trimmed))
     )
       return;
     autoSent.current = true;
-    void submit(text.trim());
+    void submit(trimmed);
   });
   if (!editing && submitted !== null) {
     return (
