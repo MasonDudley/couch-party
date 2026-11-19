@@ -8,6 +8,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GAMES, GAME_INFO } from "@/games/catalog";
 import { SCREENS } from "@/games/screens";
+import type { GameId } from "@/lib/hub/types";
 import type { HubView } from "@/lib/hub/view";
 import { quickJoin } from "@/lib/client/quickJoin";
 import { useCountdown, useRoom } from "@/lib/client/useRoom";
@@ -56,6 +57,11 @@ function Controller({ code, seat, onLostSeat }: { code: string; seat: Seat; onLo
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   const [profileOpen, setProfileOpen] = useState(false);
   const closeProfile = useCallback(() => setProfileOpen(false), []);
+  const [lastFinished, setLastFinished] = useState<{ code: string; gameId: GameId } | null>(null);
+  const finishedGame = view?.game?.finished ? view.game.id : null;
+  if (finishedGame && (lastFinished?.code !== code || lastFinished.gameId !== finishedGame)) {
+    setLastFinished({ code, gameId: finishedGame });
+  }
   const gameNumber = view?.gameNumber;
   const sendGame = useCallback((action: unknown) => send({ type: "game", gameNumber, action }), [send, gameNumber]);
 
@@ -108,6 +114,7 @@ function Controller({ code, seat, onLostSeat }: { code: string; seat: Seat; onLo
   setNoTv(view.noTv);
   const screens = view.game ? SCREENS[view.game.id] : null;
   const stageKey = view.game ? `${view.game.id}:${view.gameNumber}:${view.game.view.meta.sceneKey ?? view.game.view.meta.stageKey}` : "lobby";
+  const feedbackGameId = view.game?.id ?? (lastFinished?.code === code ? lastFinished.gameId : null);
 
   return (
     <Shell>
@@ -136,11 +143,11 @@ function Controller({ code, seat, onLostSeat }: { code: string; seat: Seat; onLo
           onClose={closeProfile}
           code={code}
           token={seat.token}
-          gameId={view.game?.id ?? view.selectedGame}
+          gameId={feedbackGameId}
         />
       )}
       {menuOpen && view.me.isHost && (
-        <HostMenu view={view} send={send} sendGame={sendGame} token={seat.token} onClose={closeMenu} />
+        <HostMenu view={view} send={send} sendGame={sendGame} token={seat.token} feedbackGameId={feedbackGameId} onClose={closeMenu} />
       )}
       {actionError && (
         // A small toast pinned to the top that taps pass straight through, so it

@@ -6,6 +6,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { quickJoin } from "@/lib/client/quickJoin";
+import type { GameId } from "@/lib/hub/types";
 import type { HubView as RoomView } from "@/lib/hub/view";
 import { GAME_INFO } from "@/games/catalog";
 import { SCREENS } from "@/games/screens";
@@ -28,12 +29,14 @@ export function HostMenu({
   send,
   sendGame,
   token,
+  feedbackGameId = view.game?.id ?? null,
   onClose,
 }: {
   view: RoomView;
   send: Send;
   sendGame: Send;
   token: string;
+  feedbackGameId?: GameId | null;
   onClose: () => void;
 }) {
   const [deckOpen, setDeckOpen] = useState(false);
@@ -163,9 +166,11 @@ export function HostMenu({
             </p>
           </Section>
 
-          <Section title="Feedback">
-            <FeedbackPanel code={view.code} token={token} gameId={view.game?.id ?? view.selectedGame} />
-          </Section>
+          {feedbackGameId && (
+            <Section title="Feedback">
+              <FeedbackPanel code={view.code} token={token} gameId={feedbackGameId} />
+            </Section>
+          )}
         </div>
       </div>
     </div>

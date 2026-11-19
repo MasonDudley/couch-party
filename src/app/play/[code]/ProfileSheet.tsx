@@ -24,7 +24,7 @@ export function ProfileSheet({
   onClose: () => void;
   code: string;
   token: string;
-  gameId: GameId;
+  gameId: GameId | null;
 }) {
   const [name, setName] = useState(me.name);
   const [avatar, setAvatar] = useState(me.avatar);
@@ -115,9 +115,11 @@ export function ProfileSheet({
             {busy ? "Saving…" : "Save"}
           </button>
         </form>
-        <div className="border-t border-line pt-4">
-          <FeedbackPanel code={code} token={token} gameId={gameId} />
-        </div>
+        {gameId && (
+          <div className="border-t border-line pt-4">
+            <FeedbackPanel code={code} token={token} gameId={gameId} />
+          </div>
+        )}
       </div>
     </div>
   );

@@ -181,16 +181,16 @@ function useAutosave<T>(
   };
   return { value, update, flush, saving };
 }
-function useRoundNow(g: ArcadeView) {
+function useRoundNow(g: ArcadeView, intervalMs = 100) {
   const [now, setNow] = useState(g.now);
   useEffect(() => {
     const at = performance.now();
     const update = () =>
       setNow(g.meta.pausedMs !== null ? g.now : g.now + performance.now() - at);
     update();
-    const t = setInterval(update, 50);
+    const t = setInterval(update, intervalMs);
     return () => clearInterval(t);
-  }, [g.now, g.meta.pausedMs]);
+  }, [g.now, g.meta.pausedMs, intervalMs]);
   return now;
 }
 export function ArcadeTv({
@@ -1500,7 +1500,7 @@ function QuickSort({
 const PATTERN_STEP_MS = 650;
 const PATTERN_LIT_MS = 500; // 150ms dark gap at the end of each step separates consecutive identical lights.
 function PatternPanic({ g, send }: { g: ArcadeView; send: SendFn }) {
-  const now = useRoundNow(g),
+  const now = useRoundNow(g, 50),
     [input, setInput] = useState<number[]>([]),
     [busy, setBusy] = useState(false),
     p = g.me!,

@@ -99,8 +99,91 @@ describe("Batch A P0 fixes", () => {
     expect(container.textContent).not.toContain("Sent to Mason");
   });
 
-  it("P0-5: PatternPanic separates consecutive identical lights with a dark gap and step counter", async () => {
+  it("P0-4 nit: lobby hides feedback before any game is played and tags lobby feedback with the last finished game", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    // Fresh lobby (default selectedGame is "sway", nothing played yet): no feedback panel in either menu.
+    const r = makeRoom(3);
+    mockHub = r.view("p0");
+    expect(mockHub.selectedGame).toBe("sway");
+    expect(mockHub.game).toBeNull();
+    await act(async () => root.render(createElement(PlayPage)));
+
+    const profileBtn = container.querySelector('button[aria-label="Change your name or icon"]') as HTMLButtonElement;
+    await act(async () => profileBtn.click());
+    expect(container.textContent).not.toContain("Send feedback / Report an issue");
+    const cancelBtn = [...container.querySelectorAll("button")].find((b) => b.textContent === "Cancel")!;
+    await act(async () => cancelBtn.click());
+
+    const hostMenuBtn = container.querySelector('button[aria-label="Host menu"]') as HTMLButtonElement;
+    await act(async () => hostMenuBtn.click());
+    expect(container.textContent).not.toContain("Send feedback / Report an issue");
+    const doneBtn = [...container.querySelectorAll("button")].find((b) => b.textContent === "Done")!;
+    await act(async () => doneBtn.click());
+
+    // Finish a Trivia game, then return to lobby and select Pool.
+    r.act("p0", { type: "selectGame", game: "trivia" });
+    r.act("p0", { type: "startGame" });
+    r.act("p0", { type: "endGame" });
+    mockHub = r.view("p0");
+    await act(async () => root.render(createElement(PlayPage)));
+
+    r.act("p0", { type: "backToLobby" });
+    r.act("p0", { type: "selectGame", game: "pool" });
+    mockHub = r.view("p0");
+    expect(mockHub.game).toBeNull();
+    expect(mockHub.selectedGame).toBe("pool");
+    await act(async () => root.render(createElement(PlayPage)));
+
+    // Submitting feedback from HostMenu in lobby tags the finished game ("trivia"), not selectedGame ("pool").
+    await act(async () => (container.querySelector('button[aria-label="Host menu"]') as HTMLButtonElement).click());
+    const openBtn = [...container.querySelectorAll("button")].find((b) => b.textContent === "Send feedback / Report an issue")!;
+    await act(async () => openBtn.click());
+    const bugBtn = [...container.querySelectorAll<HTMLButtonElement>('button[role="radio"]')].find((b) => b.textContent?.includes("Bug"))!;
+    await act(async () => bugBtn.click());
+    const submitBtn = [...container.querySelectorAll<HTMLButtonElement>('button[type="submit"]')].find((b) => b.textContent === "Send feedback")!;
+    await act(async () => submitBtn.click());
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, hostInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(hostInit.body))).toMatchObject({ game: "trivia", category: "bug" });
+
+    // Close HostMenu and verify ProfileSheet in lobby also tags the finished game ("trivia"), not selectedGame ("pool").
+    const closeHostBtn = [...container.querySelectorAll("button")].find((b) => b.textContent === "Done")!;
+    await act(async () => closeHostBtn.click());
+    await act(async () => (container.querySelector('button[aria-label="Change your name or icon"]') as HTMLButtonElement).click());
+    const openProfileFeedback = [...container.querySelectorAll("button")].find((b) => b.textContent === "Send feedback / Report an issue")!;
+    await act(async () => openProfileFeedback.click());
+    const impBtn = [...container.querySelectorAll<HTMLButtonElement>('button[role="radio"]')].find((b) => b.textContent?.includes("Improvement"))!;
+    await act(async () => impBtn.click());
+    const submitProfileFeedback = [...container.querySelectorAll<HTMLButtonElement>('button[type="submit"]')].find((b) => b.textContent === "Send feedback")!;
+    await act(async () => submitProfileFeedback.click());
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [, profileInit] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(profileInit.body))).toMatchObject({ game: "trivia", category: "improvement" });
+  });
+
+  it("P0-5: PatternPanic separates consecutive identical lights with a dark gap and step counter on 50ms ticks while TapTarget stays at 100ms", async () => {
     vi.useFakeTimers();
+    const intervalSpy = vi.spyOn(globalThis, "setInterval");
+
+    // TapTarget keeps the 100ms useRoundNow cadence.
+    const tapRoom = makeRoom(2, (hub) => {
+      hub.selectedGame = "taptarget";
+    });
+    tapRoom.act("p0", { type: "startGame" });
+    tapRoom.tick(5000);
+    const tapHub = tapRoom.view("p0");
+    await act(async () =>
+      root.render(createElement(ArcadePhone, { hub: tapHub, game: tapHub.game!.view as ArcadeView, sendGame: async () => true, seconds: 60 })),
+    );
+    expect(intervalSpy.mock.calls.map(([, ms]) => ms)).toContain(100);
+    expect(intervalSpy.mock.calls.map(([, ms]) => ms)).not.toContain(50);
+
+    // PatternPanic uses 50ms ticks so 500ms lit / 150ms dark edges land crisply.
+    intervalSpy.mockClear();
     const r = makeRoom(2, (hub) => {
       hub.selectedGame = "patternpanic";
     });
@@ -110,31 +193,44 @@ describe("Batch A P0 fixes", () => {
     s.item.sequence = [1, 1, 2, 0, 3, 2, 1, 0, 2, 3];
     s.players.p0.level = 3;
     s.players.p0.watchAt = r.view("p0").now;
+    const hub = r.view("p0");
+    const view = { ...(hub.game!.view as ArcadeView), now: s.players.p0.watchAt! };
 
-    const renderAt = async (offsetMs: number) => {
-      const hub = r.view("p0");
-      const view = { ...(hub.game!.view as ArcadeView), now: s.players.p0.watchAt! + offsetMs };
-      await act(async () =>
-        root.render(createElement(ArcadePhone, { hub, game: view, sendGame: async () => true, seconds: 60 })),
-      );
-    };
+    await act(async () =>
+      root.render(createElement(ArcadePhone, { hub, game: view, sendGame: async () => true, seconds: 60 })),
+    );
+    expect(intervalSpy.mock.calls.map(([, ms]) => ms)).toContain(50);
 
     const litIndices = () =>
       [...container.querySelectorAll(".pattern-pad")].flatMap((el, i) => (el.classList.contains("lit") ? [i] : []));
 
-    // Step 0 lit window (800 + 200ms)
-    await renderAt(800 + 200);
+    // 800ms intro delay: still dark at 750ms, lights up at 800ms.
+    await act(async () => vi.advanceTimersByTime(750));
+    expect(litIndices()).toEqual([]);
+    await act(async () => vi.advanceTimersByTime(50));
     expect(litIndices()).toEqual([1]);
     expect(container.textContent).toContain("1 / 3");
 
-    // Step 0 off-gap (800 + 550ms -> inside 500..650ms dark gap)
-    await renderAt(800 + 550);
+    // Step 0 stays lit through 1250ms, then drops dark right at 1300ms (800 + 500ms).
+    await act(async () => vi.advanceTimersByTime(450));
+    expect(litIndices()).toEqual([1]);
+    await act(async () => vi.advanceTimersByTime(50));
     expect(litIndices()).toEqual([]);
 
-    // Step 1 lit window (800 + 650 + 100ms) — same pad (1) lights up again cleanly
-    await renderAt(800 + 650 + 100);
+    // 150ms dark gap: stays dark at 1400ms, then step 1 lights pad 1 again right at 1450ms (800 + 650ms).
+    await act(async () => vi.advanceTimersByTime(100));
+    expect(litIndices()).toEqual([]);
+    await act(async () => vi.advanceTimersByTime(50));
     expect(litIndices()).toEqual([1]);
     expect(container.textContent).toContain("2 / 3");
+
+    // Step 1 drops dark at 1950ms and step 2 lights pad 2 at 2100ms.
+    await act(async () => vi.advanceTimersByTime(500));
+    expect(litIndices()).toEqual([]);
+    await act(async () => vi.advanceTimersByTime(150));
+    expect(litIndices()).toEqual([2]);
+    expect(container.textContent).toContain("3 / 3");
+    intervalSpy.mockRestore();
   });
 
   it("P0-6: DrawingPad eraser button renders dark glyph and visible border on white background", async () => {
