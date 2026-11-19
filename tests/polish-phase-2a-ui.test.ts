@@ -206,6 +206,92 @@ describe("Phase 2A Item 1: DoodlePhone native replay and chain-tabbed recap", ()
     expect(fetchMock).not.toHaveBeenCalled();
     expect(container.textContent).toContain(s.chains[2].entries[0].text!);
   });
+
+  it("shows error state on chain fetch failure and retries successfully via Try again", async () => {
+    const r = playDoodleToReplay(false);
+    const s = r.state<DoodleState>();
+    for (let i = 0; i < 20 && s.phase !== "recap"; i++) gameAct(r, "p0", { type: "advance" });
+    expect(s.phase).toBe("recap");
+
+    const hub = r.view("p1");
+    const view = hub.game!.view as DoodleView;
+
+    let resolveRetry!: (res: Response) => void;
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ error: "Temporary failure" }, { status: 500 }))
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveRetry = resolve;
+          }),
+      )
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(Response.json({ chain: s.chains[1] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const sends = vi.fn(async () => true);
+
+    await act(async () =>
+      root.render(
+        createElement(DoodlePhone, {
+          hub,
+          game: view,
+          sendGame: sends,
+          seconds: null,
+          token: "p1-token",
+        }),
+      ),
+    );
+
+    expect(container.textContent).not.toContain("Loading chain…");
+    expect(container.textContent).toContain("Temporary failure");
+    expect(container.textContent).not.toContain(s.chains[0].entries[0].text!);
+    const retryBtn = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Try again",
+    );
+    expect(retryBtn).toBeDefined();
+
+    // Clicking Try again clears the error, enters loading state, and refetches chain 0.
+    await act(async () => retryBtn!.click());
+    expect(container.textContent).toContain("Loading chain…");
+    expect(container.textContent).not.toContain("Temporary failure");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `/api/rooms/${hub.code}/chain?i=0`,
+      expect.objectContaining({
+        headers: { Authorization: "Bearer p1-token" },
+        cache: "no-store",
+      }),
+    );
+
+    await act(async () => {
+      resolveRetry(Response.json({ chain: s.chains[0] }));
+    });
+    expect(container.textContent).not.toContain("Loading chain…");
+    expect(container.textContent).not.toContain("Try again");
+    expect(container.textContent).toContain(s.chains[0].entries[0].text!);
+
+    // Network rejection on tab 2 shows fallback message and recovers via Try again.
+    const tabs = [...container.querySelectorAll('[role="tab"]')];
+    await act(async () => (tabs[1] as HTMLButtonElement).click());
+    expect(container.textContent).toContain("Couldn't load this chain.");
+    const retryBtn2 = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Try again",
+    );
+    expect(retryBtn2).toBeDefined();
+
+    await act(async () => retryBtn2!.click());
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `/api/rooms/${hub.code}/chain?i=1`,
+      expect.objectContaining({
+        headers: { Authorization: "Bearer p1-token" },
+      }),
+    );
+    expect(container.textContent).not.toContain("Couldn't load this chain.");
+    expect(container.textContent).toContain(s.chains[1].entries[0].text!);
+    expect(sends).not.toHaveBeenCalled();
+  });
 });
 
 describe("Phase 2A Item 2: ThinkPhone reveal & recap parity", () => {
@@ -410,7 +496,7 @@ describe("Phase 2A Items 3 & 6: RoundPhone reveal parity (Bluff, Trivia, Close C
     expect(container.textContent).toContain(`+${s.gains.p1}`);
   });
 
-  it("shows no 'Bet by' in Close Call RoundPhone during the bet phase", async () => {
+  it("shows no 'Bet by' in Close Call RoundPhone during the bet phase even if betsBy is populated", async () => {
     const r = startRound("closecall");
     const s = r.state<RoundState>();
     s.item.answer = 100;
@@ -423,11 +509,17 @@ describe("Phase 2A Items 3 & 6: RoundPhone reveal parity (Bluff, Trivia, Close C
 
     const hub = r.view("p1");
     const view = hub.game!.view as RoundView;
+    expect(view.betsBy).toBeNull();
+    // Inject reveal-only data while phase is still "bet" to verify the component branch itself hides it.
+    const leakedView: RoundView = {
+      ...view,
+      betsBy: { p0: [{ option: opt50.id, stake: 2 }] },
+    };
     await act(async () =>
       root.render(
         createElement(RoundPhone, {
           hub,
-          game: view,
+          game: leakedView,
           sendGame: async () => true,
           seconds: 20,
         }),
@@ -435,6 +527,7 @@ describe("Phase 2A Items 3 & 6: RoundPhone reveal parity (Bluff, Trivia, Close C
     );
 
     expect(container.textContent).not.toContain("Bet by");
+    expect(container.textContent).not.toContain("×2");
   });
 
   it("shows 'Round reveal' instead of 'No points this round' to players sitting out the round", async () => {
@@ -515,7 +608,7 @@ describe("Phase 2A Item 4: TwoTruthsPhone reveal & recap parity", () => {
     expect(container.textContent).toContain("+1");
   });
 
-  it("shows no 'LIE' text and no 'Picked by' during the guess phase", async () => {
+  it("shows no 'LIE' text and no 'Picked by' during the guess phase even if lie and votesBy are populated", async () => {
     const r = makeRoom(4, (h) => {
       h.selectedGame = "twotruths";
     });
@@ -535,11 +628,19 @@ describe("Phase 2A Item 4: TwoTruthsPhone reveal & recap parity", () => {
 
     const hub = r.view(voters[1]);
     const view = hub.game!.view as TwoTruthsView;
+    expect(view.lie).toBeNull();
+    expect(view.votesBy).toBeNull();
+    // Inject reveal-only data while phase is still "guess" to verify the component branch itself hides it.
+    const leakedView: TwoTruthsView = {
+      ...view,
+      lie: 0,
+      votesBy: { [voters[0]]: 0 },
+    };
     await act(async () =>
       root.render(
         createElement(TwoTruthsPhone, {
           hub,
-          game: view,
+          game: leakedView,
           sendGame: async () => true,
           seconds: 25,
         }),
@@ -589,7 +690,7 @@ describe("Phase 2A Item 5: ArcadePhone reveal parity", () => {
     expect(container.textContent).toContain("P2");
   });
 
-  it("shows no 'Secret code' in codebreak ArcadePhone during the play phase", async () => {
+  it("shows no 'Secret code' in codebreak ArcadePhone during the play phase even if code is populated", async () => {
     const r = makeRoom(3, (h) => {
       h.selectedGame = "codebreak";
     });
@@ -599,11 +700,17 @@ describe("Phase 2A Item 5: ArcadePhone reveal parity", () => {
 
     const hub = r.view("p1");
     const view = hub.game!.view as ArcadeView;
+    expect(view.code).toEqual([]);
+    // Inject reveal-only code while phase is still "play" to verify the component branch itself hides it.
+    const leakedView: ArcadeView = {
+      ...view,
+      code: [1, 2, 3, 4],
+    };
     await act(async () =>
       root.render(
         createElement(ArcadePhone, {
           hub,
-          game: view,
+          game: leakedView,
           sendGame: async () => true,
           seconds: 40,
         }),
@@ -612,6 +719,7 @@ describe("Phase 2A Item 5: ArcadePhone reveal parity", () => {
 
     expect(container.textContent).not.toContain("Secret code");
     expect(container.textContent).not.toContain("The code was");
+    expect(container.textContent).not.toContain("1 · 2 · 3 · 4");
   });
 
   it("surfaces SharedAnswer for memorydash, quicksort, riskit, wordrush, and oneletter on ArcadePhone", async () => {

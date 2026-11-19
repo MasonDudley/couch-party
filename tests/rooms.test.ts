@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("next/server", () => ({ after: () => {} }));
+vi.mock("next/server", () => ({ after: (fn: () => unknown) => fn() }));
 import { act, createRoom, getDoodleChain, getView, hashSecret, joinRoom, startFreshRoom, submitFeedback } from "@/lib/server/rooms";
 import { getStore, resetMemoryStore } from "@/lib/server/store";
 import { createHubState } from "@/lib/hub/engine";
@@ -131,7 +131,7 @@ describe("Argon persistence regressions", () => {
     process.env.SUPABASE_URL = "https://example.supabase.co";
     process.env.SUPABASE_SERVICE_ROLE_KEY = "sb_secret_test";
     const update = vi.spyOn(store, "updateRoom");
-    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 200 }));
 
     // Fetch each chain via the HTTP route as a seated player.
     for (let i = 0; i < doodleState.chains.length; i++) {
