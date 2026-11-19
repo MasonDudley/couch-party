@@ -213,7 +213,15 @@ function Controller({
         </div>
       )}
       <div className="flex flex-1 flex-col gap-6 px-4 pt-4 pb-8" onPointerDown={() => void unlockAudio()}>
-        {view.noTv && view.game && <RoomScreen code={code} view={view} serverNow={serverNow} inline={view.game.id !== "minigolf" && view.game.id !== "pool"} />}
+        {view.game && (
+          <RoomScreen
+            code={code}
+            view={view}
+            serverNow={serverNow}
+            seconds={countdown?.seconds ?? null}
+            paused={countdown?.paused ?? false}
+          />
+        )}
         {!view.game && <Invite code={code} compact={!view.noTv} />}
         {hostCue && (
           <div

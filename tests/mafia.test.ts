@@ -111,6 +111,40 @@ describe("Mafia", () => {
     expect(mine(villager).teamPicks).toEqual({});
     expect(JSON.stringify(r.view("display"))).not.toContain(`"${m1}":"${villager}"`);
   });
+  it("never exposes living roles or live teamPicks to dead players or spectators", () => {
+    const r = room(8);
+    const roles = st(r).roles;
+    const [m1, m2] = Object.keys(roles).filter((id) => roles[id] === "mafia");
+    const villager = Object.keys(roles).find((id) => roles[id] === "villager")!;
+    // Add a mid-game spectator.
+    r.hub.players.push({
+      id: "spec",
+      name: "Spec",
+      avatar: "👀",
+      color: "#ffffff",
+      tokenHash: "spec",
+      joinedAt: r.clock.now,
+      trophies: 0,
+    });
+    // Eliminate m2 so m2 is dead while m1 is still alive.
+    st(r).alive = st(r).alive.filter((id) => id !== m2);
+    advance(r); // night 1
+    act(r, m1, { type: "nightAction", target: villager });
+
+    const deadMafiaView = r.view(m2).game!.view as MafiaView;
+    const specView = r.view("spec").game!.view as MafiaView;
+    expect(deadMafiaView.me!.alive).toBe(false);
+    expect(deadMafiaView.me!.teamPicks).toEqual({});
+    expect(specView.me!.spectator).toBe(true);
+    expect(specView.me!.role).toBeNull();
+    expect(specView.me!.teammates).toEqual([]);
+    expect(specView.me!.teamPicks).toEqual({});
+    expect(specView.me!.intel).toBeNull();
+    // Only eliminated players appear in publicRoles; living players' roles stay hidden.
+    expect(specView.publicRoles).toEqual({ [m2]: "mafia" });
+    expect(specView.publicRoles[m1]).toBeUndefined();
+    expect(specView.publicRoles[villager]).toBeUndefined();
+  });
   it("keeps the detective's past results", () => {
     const r = room();
     fixed(r);

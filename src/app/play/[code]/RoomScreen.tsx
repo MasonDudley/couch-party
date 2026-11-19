@@ -1,10 +1,9 @@
 "use client";
 
-// Phones-only rooms: every phone carries a small copy of the TV ("the room
-// screen"). It's the real TV layout rendered in a fixed-size frame and scaled to
-// fit, so every game works without a phone-specific results screen. Tap it to
-// fill the phone sideways. The frame doesn't fetch anything itself: this page
-// hands it the snapshots it already has.
+// Compact 1-line live room status bar with an opt-in, unrotated, scrollable
+// room-screen modal. Keeps the TV view inside an isolated <iframe> so TV
+// vw/vh/dvh/fixed CSS cannot bleed into /play/[code] and useSportsAudio()
+// cannot execute against the phone's unlocked AudioContext.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { HubView } from "@/lib/hub/view";
@@ -12,22 +11,24 @@ import { ROOM_SCREEN_READY, ROOM_SCREEN_VIEW } from "@/lib/client/roomScreen";
 
 const W = 1024;
 const H = 640;
-const HIDDEN_KEY = "cp.roomScreenHidden";
 
 export function RoomScreen({
   code,
   view,
   serverNow,
-  inline = true,
+  seconds,
+  paused,
 }: {
   code: string;
   view: HubView;
   serverNow: () => number;
-  inline?: boolean;
+  seconds?: number | null;
+  paused?: boolean;
 }) {
-  const box = useRef<HTMLButtonElement>(null);
   const iframe = useRef<HTMLIFrameElement>(null);
   const latest = useRef({ view, serverNow });
+  const [open, setOpen] = useState(false);
+
   const post = useCallback(() => {
     const { view: v, serverNow: now } = latest.current;
     iframe.current?.contentWindow?.postMessage(
@@ -45,128 +46,104 @@ export function RoomScreen({
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, [post]);
-  // …and every fresh snapshot after that.
+
+  // …and every fresh snapshot while the modal is open.
   useEffect(() => {
     latest.current = { view, serverNow };
-    post();
-  }, [view, serverNow, post]);
-  const [width, setWidth] = useState(0);
-  const [full, setFull] = useState(false);
-  const [hidden, setHidden] = useState(() => {
-    try {
-      return localStorage.getItem(HIDDEN_KEY) === "1";
-    } catch {
-      return false;
-    }
-  });
-  const [viewport, setViewport] = useState({ w: 0, h: 0 });
+    if (open) post();
+  }, [view, serverNow, post, open]);
 
   useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const ro = new ResizeObserver(([e]) => setWidth(e.contentRect.width));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [hidden]);
-
-  useEffect(() => {
-    const update = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
-    update();
-    window.addEventListener("resize", update);
-    return () => window.removeEventListener("resize", update);
-  }, []);
-
-  useEffect(() => {
-    if (!full) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setFull(false);
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [full]);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [open]);
 
-  const toggleHidden = () => {
-    const next = !hidden;
-    setHidden(next);
-    try {
-      localStorage.setItem(HIDDEN_KEY, next ? "1" : "0");
-    } catch {}
-  };
+  const meta = view.game?.view.meta;
+  const playerIds = new Set(view.players.map((p) => p.id));
+  const doneCount = meta?.doneIds ? meta.doneIds.filter((id) => playerIds.has(id)).length : null;
+  const primaryStatus =
+    doneCount !== null
+      ? `${doneCount}/${view.players.length} locked in`
+      : meta?.mood === "recap"
+        ? "Final scores"
+        : (meta?.badge ?? `${view.players.length} ${view.players.length === 1 ? "player" : "players"}`);
 
-  // Games that already draw their own board on the phone (golf, pool) only get a
-  // button; an inline copy would push the controls over the board.
-  if (!inline && !full)
-    return (
-      <button className="btn btn-ghost min-h-11 w-full text-base" onClick={() => setFull(true)}>
-        📺 Watch the room screen
-      </button>
-    );
-
-  if (hidden && inline)
-    return (
-      <button className="btn btn-ghost min-h-11 w-full text-base" onClick={toggleHidden}>
-        📺 Show the room screen
-      </button>
-    );
-
-  // Full screen: fill the phone sideways. In portrait we rotate the frame so
-  // people just turn their phone.
-  const portrait = viewport.h > viewport.w;
-  const long = Math.max(viewport.w, viewport.h);
-  const short = Math.min(viewport.w, viewport.h);
-  const fullScale = Math.min(long / W, short / H);
-  const inlineScale = width / W;
-
-  const frame = (
-    <iframe
-      ref={iframe}
-      src={`/tv/${code}?screen`}
-      title="Room screen"
-      className="pointer-events-none block border-0"
-      style={{ width: W, height: H, transformOrigin: "0 0", transform: `scale(${full ? fullScale : inlineScale})` }}
-    />
-  );
+  const isPaused = paused ?? (meta?.pausedMs !== null && meta?.pausedMs !== undefined);
+  const shownSeconds =
+    seconds !== undefined
+      ? seconds
+      : meta?.pausedMs !== null && meta?.pausedMs !== undefined
+        ? Math.ceil(meta.pausedMs / 1000)
+        : meta?.endsAt
+          ? Math.ceil(Math.max(0, meta.endsAt - serverNow()) / 1000)
+          : null;
+  const timerLabel = isPaused ? "⏸️ Paused" : shownSeconds !== null ? `⏱️ ${shownSeconds}s` : null;
+  const urgent = !isPaused && shownSeconds !== null && shownSeconds <= 5;
 
   return (
     <>
-      {inline && !hidden && (
-      <section className="flex flex-col gap-2" aria-label="Room screen">
-        <div className="flex items-center justify-between px-1">
-          <span className="text-xs font-bold uppercase tracking-[0.18em] text-muted">📺 Room screen</span>
-          <button className="text-sm font-semibold text-muted underline-offset-4 hover:underline" onClick={toggleHidden}>
-            Hide
-          </button>
+      <section className="panel flex min-h-11 items-center justify-between gap-3 px-3 py-2" aria-label="Room status">
+        <div className="flex min-w-0 flex-1 items-center gap-2 truncate text-sm font-semibold text-muted">
+          <span className="truncate text-ink">{primaryStatus}</span>
+          {timerLabel && (
+            <>
+              <span aria-hidden>·</span>
+              <span className={`shrink-0 tabular-nums ${urgent ? "font-bold text-accent" : ""}`}>{timerLabel}</span>
+            </>
+          )}
         </div>
         <button
-          ref={box}
-          className="relative w-full overflow-hidden rounded-2xl border border-line bg-bg shadow-xl"
-          style={{ height: (width * H) / W || undefined, aspectRatio: width ? undefined : `${W} / ${H}` }}
-          onClick={() => setFull(true)}
-          aria-label="Open the room screen full size"
+          type="button"
+          className="btn btn-ghost min-h-9 shrink-0 px-3 py-1 text-sm"
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          onClick={() => setOpen((v) => !v)}
         >
-          {!full && width > 0 && frame}
-          <span className="absolute right-2 bottom-2 rounded-full bg-black/70 px-3 py-1 text-xs font-bold text-white">
-            ⤢ Tap to enlarge
-          </span>
+          📺 Room screen
         </button>
       </section>
-      )}
-      {full && (
-        <div className="fixed inset-0 z-[60] overflow-hidden bg-black" role="dialog" aria-modal="true" aria-label="Room screen">
-          <div
-            className="absolute top-1/2 left-1/2"
-            style={{
-              width: W * fullScale,
-              height: H * fullScale,
-              transform: `translate(-50%, -50%) ${portrait ? "rotate(90deg)" : ""}`,
-            }}
-          >
-            {frame}
+
+      {open && (
+        <div
+          className="fixed inset-0 z-[60] flex flex-col bg-bg"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Room screen"
+        >
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line bg-bg px-4 py-3">
+            <div className="min-w-0">
+              <div className="truncate font-display text-base font-extrabold">📺 Room screen</div>
+              <div className="truncate text-xs text-muted">
+                {primaryStatus}
+                {timerLabel ? ` · ${timerLabel}` : ""}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn min-h-11 shrink-0 px-4 py-1 text-sm"
+              onClick={() => setOpen(false)}
+            >
+              ✕ Close
+            </button>
           </div>
-          <button
-            className="absolute top-3 right-3 z-10 rounded-full bg-white/90 px-4 py-2 font-bold text-black shadow-xl"
-            onClick={() => setFull(false)}
-          >
-            ✕ Close
-          </button>
+          <div className="safe-bottom min-h-0 flex-1 overflow-auto overscroll-contain p-3">
+            <iframe
+              ref={iframe}
+              src={`/tv/${code}?screen`}
+              title="Room screen"
+              className="mx-auto block shrink-0 rounded-2xl border border-line bg-bg shadow-2xl"
+              style={{ width: W, height: H }}
+            />
+          </div>
         </div>
       )}
     </>

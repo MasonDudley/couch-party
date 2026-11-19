@@ -221,9 +221,9 @@ function view(s: State, viewerId: string | null) {
               ? (s.intel[viewerId] ?? null)
               : null,
           intelHistory: role === "detective" ? (s.intelLog?.[viewerId] ?? []) : [],
-          /** Mafia see where their teammates are aiming, so they can agree. */
+          /** Living Mafia see where their teammates are aiming, so they can agree. */
           teamPicks:
-            role === "mafia" && s.phase === "night"
+            alive && role === "mafia" && s.phase === "night"
               ? Object.fromEntries(
                   Object.entries(s.actions).filter(
                     ([id]) => id !== viewerId && s.roles[id] === "mafia",

@@ -5,10 +5,10 @@
 import { useEffect, useState } from "react";
 import type { HubView } from "@/lib/hub/view";
 import { sfx } from "@/lib/client/sound";
-import { AnimatedNumber, CardFace, SideMark, SplitBar, sideLabels } from "@/components/ui";
+import { AnimatedNumber, Avatar, CardFace, SideMark, SplitBar, sideLabels } from "@/components/ui";
 import { Buzz, Status, tv } from "@/components/game";
 import { HostReview, SubmitCards } from "./Crowd";
-import { toRoomView, type RoomView } from "./adapter";
+import { cardTitle, swayHighlights, toRoomView, type RoomView } from "./adapter";
 import type { Side, SwayAction } from "./types";
 import type { SwayView } from "./view";
 
@@ -253,16 +253,25 @@ function ResultScreen({ view }: { view: RoomView }) {
   const r = round.result!;
   const me = view.me!;
   const mine = round.awards.find((a) => a.id === me.id);
+  const hasAward = Boolean(mine);
   const labels = sideLabels(round.card);
-  // Hold the personal result for a beat so it lands with the big-screen reveal.
-  const [revealed, setRevealed] = useState(false);
+  const moved = r.movedToA + r.movedToB;
+  const byId = Object.fromEntries(view.players.map((p) => [p.id, p]));
+  const gains = Object.fromEntries(round.awards.map((a) => [a.id, a.persuasion + a.openness]));
+  const standings = [...view.players.filter((p) => !p.spectator)].sort((a, b) => b.score - a.score);
+  // Hold the personal result for a beat in TV rooms so it lands with the big-screen reveal.
+  const [revealed, setRevealed] = useState(view.noTv);
   useEffect(() => {
+    if (view.noTv) {
+      if (hasAward && navigator.vibrate) navigator.vibrate([30, 60, 30]);
+      return;
+    }
     const t = setTimeout(() => {
       setRevealed(true);
-      if (mine && navigator.vibrate) navigator.vibrate([30, 60, 30]);
+      if (hasAward && navigator.vibrate) navigator.vibrate([30, 60, 30]);
     }, 1400);
     return () => clearTimeout(t);
-  }, [mine]);
+  }, [view.noTv, hasAward]);
 
   if (!revealed) return <Status emoji="🥁" title="The results are in" body={`Look at ${tv()}!`} waiting />;
 
@@ -284,7 +293,7 @@ function ResultScreen({ view }: { view: RoomView }) {
     title = "Ready for the next card";
     body = "You'll be voting from here on.";
     emoji = "🍿";
-  } else if (r.movedToA + r.movedToB === 0) {
+  } else if (moved === 0) {
     body = "Nobody changed their mind.";
     emoji = "🧱";
   }
@@ -295,10 +304,78 @@ function ResultScreen({ view }: { view: RoomView }) {
           +{gained}
         </div>
       )}
+      {round.card.author && (
+        <p className="text-sm font-semibold text-muted">
+          Card written by <span className="text-ink">{round.card.author}</span>
+        </p>
+      )}
       <div className="panel flex flex-col gap-3 p-4 text-left">
         <div className="text-sm font-semibold uppercase tracking-wider text-muted">Before → after</div>
         <SplitBar a={r.finalA} b={r.finalB} from={{ a: r.openingA, b: r.openingB }} labels={labels} delay={400} />
+        {moved > 0 && (
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm font-bold">
+            {r.movedToA > 0 && (
+              <span className="text-side-a">
+                <SideMark side="A" /> +{r.movedToA} to {labels.A}
+              </span>
+            )}
+            {r.movedToB > 0 && (
+              <span className="text-side-b">
+                <SideMark side="B" /> +{r.movedToB} to {labels.B}
+              </span>
+            )}
+          </div>
+        )}
       </div>
+      {round.awards.length > 0 && (
+        <section className="flex flex-col gap-2 text-left" aria-label="Round awards">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">Round awards</h2>
+          <div className="flex flex-wrap gap-2">
+            {round.awards.map((a) => {
+              const p = byId[a.id];
+              if (!p) return null;
+              const parts: string[] = [];
+              if (a.persuasion > 0) parts.push(`+${a.persuasion} persuasion 🗣️`);
+              if (a.openness > 0) parts.push(`+${a.openness} open mind 🧠`);
+              return (
+                <div
+                  key={a.id}
+                  className={`panel flex items-center gap-2.5 px-3 py-2 ${a.id === me.id ? "border-good/60" : ""}`}
+                >
+                  <Avatar player={p} size={30} />
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-bold">{p.name}</div>
+                    <div className="text-xs text-muted">{parts.join(" · ")}</div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+      {standings.length > 0 && (
+        <section className="flex flex-col gap-2 text-left" aria-label="Standings">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">Standings</h2>
+          <ol className="panel flex max-h-72 flex-col gap-2 overflow-y-auto p-3">
+            {standings.map((p) => {
+              const place = 1 + standings.filter((x) => x.score > p.score).length;
+              const gain = gains[p.id] ?? 0;
+              return (
+                <li
+                  key={p.id}
+                  className={`flex items-center gap-3 rounded-xl px-2 py-1 ${p.id === me.id ? "bg-white/10" : ""}`}
+                >
+                  <span className="w-6 text-right font-bold text-muted">{place}</span>
+                  <Avatar player={p} size={30} />
+                  <span className="min-w-0 flex-1 truncate font-semibold">{p.name}</span>
+                  {gain > 0 && <span className="text-sm font-bold text-good">+{gain}</span>}
+                  <strong className="tabular-nums">{p.score}</strong>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      )}
       <p className="text-muted">
         Total score:{" "}
         <strong className="text-ink">
@@ -310,13 +387,26 @@ function ResultScreen({ view }: { view: RoomView }) {
 }
 
 function KeepScreen({ view, send }: { view: RoomView; send: Send }) {
-  const k = view.round!.keep!;
+  const round = view.round!;
+  const k = round.keep!;
   const me = view.me!;
   if (k.resolved) {
-    return k.kept ? (
-      <Status emoji="💎" title="Kept for the house deck!" body="This card can come back in a future game." />
-    ) : (
-      <Status emoji="🗑️" title="Card passed" body="It won't be saved." />
+    const pct = !k.hostDecides && k.yes + k.no > 0 ? Math.round((k.yes / (k.yes + k.no)) * 100) : null;
+    return (
+      <Status
+        emoji={k.kept ? "💎" : "🗑️"}
+        title={k.kept ? "Kept for the house deck!" : "Card passed"}
+        body={k.kept ? "This card can come back in a future game." : "It won't be saved."}
+      >
+        {pct !== null && (
+          <p className="text-base font-semibold text-muted tabular-nums">{pct}% voted to keep</p>
+        )}
+        {round.card.author && (
+          <p className="text-sm text-muted">
+            Card written by <span className="font-semibold text-ink">{round.card.author}</span>
+          </p>
+        )}
+      </Status>
     );
   }
   if (me.isAuthor && view.settings.authorReveal !== "never") {
@@ -365,14 +455,80 @@ function RecapScreen({ view }: { view: RoomView }) {
   const rank = 1 + r.scores.filter((s) => s.score > score).length;
   const tied = r.scores.filter((s) => s.score === score).length > 1;
   const won = rank === 1 && score > 0;
+  const nobodyScored = r.scores.every((p) => p.score <= 0);
+  const tiles = swayHighlights(r);
   return (
     <Status
       emoji={won ? (tied ? "🤝" : "🏆") : "🎬"}
-      title={won ? (tied ? "You tied for first!" : "You won!") : `You finished ${tied ? "tied for " : ""}#${rank}`}
-      body={`${score} points · ${mine?.persuasion ?? 0} persuasion · ${mine?.openness ?? 0} open-minded`}
+      title={
+        nobodyScored
+          ? "That's a wrap"
+          : won
+            ? tied
+              ? "You tied for first!"
+              : "You won!"
+            : `You finished ${tied ? "tied for " : ""}#${rank}`
+      }
+      body={`${score} point${score === 1 ? "" : "s"} · ${mine?.persuasion ?? 0} persuasion · ${mine?.openness ?? 0} open-minded`}
     >
       {won && !tied && <Buzz />}
-      <p className="text-muted">Check {tv()} for highlights.</p>
+      {tiles.length > 0 && (
+        <div className="flex flex-col gap-2 text-left" aria-label="Highlights">
+          {tiles.map((t) => (
+            <div key={t.title} className="panel flex items-start gap-3 p-3">
+              <span className="shrink-0 text-2xl" aria-hidden>
+                {t.icon}
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-semibold uppercase tracking-wider text-muted">{t.title}</div>
+                <div className="mt-0.5 text-base font-bold break-words">{t.body}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {r.scores.length > 0 && (
+        <ol
+          className="panel flex max-h-80 flex-col gap-2 overflow-y-auto p-3 text-left"
+          aria-label="Final standings"
+        >
+          {r.scores.map((p) => {
+            const place = 1 + r.scores.filter((x) => x.score > p.score).length;
+            return (
+              <li
+                key={p.id}
+                className={`flex items-center gap-3 rounded-xl px-2 py-1 ${p.id === me.id ? "bg-white/10" : ""}`}
+              >
+                <span className="w-6 text-right font-bold text-muted">{place}</span>
+                <Avatar player={p} size={30} />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-semibold">{p.name}</div>
+                  <div className="text-xs text-muted">
+                    {p.persuasion} persuasion · {p.openness} open
+                  </div>
+                </div>
+                <strong className="tabular-nums">{p.score}</strong>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {r.authors.length > 0 && (
+        <section className="panel flex flex-col gap-2 p-4 text-left" aria-label="Who wrote what">
+          <h2 className="font-display text-lg font-bold">Who wrote what</h2>
+          <ul className="space-y-1.5 text-sm">
+            {r.authors.map((a) => (
+              <li key={a.card.id} className="break-words">
+                <span className="font-bold">{a.author}</span> <span className="text-muted">wrote</span>{" "}
+                {cardTitle(a.card)}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <p className="text-sm text-muted">
+        {r.roundsPlayed} card{r.roundsPlayed === 1 ? "" : "s"} debated.
+      </p>
     </Status>
   );
 }

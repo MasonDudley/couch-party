@@ -16,7 +16,7 @@ import {
   useFlip,
 } from "@/components/ui";
 import { KEEP_MS, TIMER_PRESETS } from "./engine";
-import { toRoomView, type RoomView } from "./adapter";
+import { cardTitle, swayHighlights, toRoomView, type RoomView } from "./adapter";
 import type { SwayView } from "./view";
 
 export function SwayTv({ hub, game, seconds, paused }: { hub: HubView; game: SwayView; seconds: number; paused: boolean }) {
@@ -370,34 +370,7 @@ function Recap({ view }: { view: RoomView }) {
   const r = view.recap!;
   const top = r.scores[0];
   const winners = top && top.score > 0 ? r.scores.filter((p) => p.score === top.score) : [];
-  const names = (list: { name: string }[]) =>
-    list.length === r.scores.length && list.length > 2
-      ? "Everyone"
-      : list.length > 3
-        ? `${list
-            .slice(0, 3)
-            .map((x) => x.name)
-            .join(", ")} +${list.length - 3}`
-        : list.map((x) => x.name).join(" & ");
-  const tiles: { icon: string; title: string; body: string }[] = [];
-  if (r.mostPersuasive.length)
-    tiles.push({
-      icon: "🗣️",
-      title: "Most persuasive",
-      body: `${names(r.mostPersuasive)} · ${r.mostPersuasive[0].points} pt${r.mostPersuasive[0].points === 1 ? "" : "s"}`,
-    });
-  if (r.mostOpen.length)
-    tiles.push({
-      icon: "🧠",
-      title: "Most open-minded",
-      body: `${names(r.mostOpen)} · changed sides ${r.mostOpen[0].points}×`,
-    });
-  if (r.biggestSwing)
-    tiles.push({ icon: "🌪️", title: "Biggest swing", body: `${cardTitle(r.biggestSwing.card)} · ${r.biggestSwing.moved} moved` });
-  if (r.closestSplit)
-    tiles.push({ icon: "⚖️", title: "Most divided", body: `${cardTitle(r.closestSplit.card)} · ${r.closestSplit.a}–${r.closestSplit.b}` });
-  if (r.bestKept) tiles.push({ icon: "💎", title: "Room favorite", body: `${cardTitle(r.bestKept.card)} · ${r.bestKept.percent}% keep` });
-  if (r.kept.length) tiles.push({ icon: "🗃️", title: "New house cards", body: `${r.kept.length} added to your house deck` });
+  const tiles = swayHighlights(r);
 
   const podium = r.scores.slice(0, 3);
   // Display order: 2nd, 1st, 3rd.
@@ -489,9 +462,5 @@ function Recap({ view }: { view: RoomView }) {
       </aside>
     </div>
   );
-}
-
-function cardTitle(card: { format: string; text?: string; sideA?: string; sideB?: string }) {
-  return card.format === "versus" ? `${card.sideA} vs ${card.sideB}` : `“${card.text}”`;
 }
 

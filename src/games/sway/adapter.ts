@@ -27,6 +27,7 @@ export interface RoomView extends Omit<SwayView, "meta" | "stats" | "me"> {
   now: number;
   version: number;
   viewer: "display" | "player";
+  noTv: boolean;
   phaseEndsAt: number | null;
   pausedRemainingMs: number | null;
   timerTotal: number | null;
@@ -52,6 +53,7 @@ export function toRoomView(hub: HubView, g: SwayView): RoomView {
     now: hub.now,
     version: hub.version,
     viewer: hub.viewer,
+    noTv: hub.noTv,
     phase: g.phase,
     phaseId: g.phaseId,
     phaseEndsAt: g.meta.endsAt,
@@ -76,4 +78,40 @@ export function toRoomView(hub: HubView, g: SwayView): RoomView {
     host: g.host,
     me: hub.me && g.me ? { ...hub.me, ...g.me } : null,
   };
+}
+
+export function cardTitle(card: { format: string; text?: string; sideA?: string; sideB?: string }) {
+  return card.format === "versus" ? `${card.sideA} vs ${card.sideB}` : `“${card.text}”`;
+}
+
+export function swayHighlights(r: RecapView): { icon: string; title: string; body: string }[] {
+  const names = (list: { name: string }[]) =>
+    list.length === r.scores.length && list.length > 2
+      ? "Everyone"
+      : list.length > 3
+        ? `${list
+            .slice(0, 3)
+            .map((x) => x.name)
+            .join(", ")} +${list.length - 3}`
+        : list.map((x) => x.name).join(" & ");
+  const tiles: { icon: string; title: string; body: string }[] = [];
+  if (r.mostPersuasive.length)
+    tiles.push({
+      icon: "🗣️",
+      title: "Most persuasive",
+      body: `${names(r.mostPersuasive)} · ${r.mostPersuasive[0].points} pt${r.mostPersuasive[0].points === 1 ? "" : "s"}`,
+    });
+  if (r.mostOpen.length)
+    tiles.push({
+      icon: "🧠",
+      title: "Most open-minded",
+      body: `${names(r.mostOpen)} · changed sides ${r.mostOpen[0].points}×`,
+    });
+  if (r.biggestSwing)
+    tiles.push({ icon: "🌪️", title: "Biggest swing", body: `${cardTitle(r.biggestSwing.card)} · ${r.biggestSwing.moved} moved` });
+  if (r.closestSplit)
+    tiles.push({ icon: "⚖️", title: "Most divided", body: `${cardTitle(r.closestSplit.card)} · ${r.closestSplit.a}–${r.closestSplit.b}` });
+  if (r.bestKept) tiles.push({ icon: "💎", title: "Room favorite", body: `${cardTitle(r.bestKept.card)} · ${r.bestKept.percent}% keep` });
+  if (r.kept.length) tiles.push({ icon: "🗃️", title: "New house cards", body: `${r.kept.length} added to your house deck` });
+  return tiles;
 }
