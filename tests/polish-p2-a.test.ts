@@ -296,6 +296,74 @@ describe("P2-3: SwayTv tie-aware ranks match podium", () => {
     );
     expect(rankCells).toEqual(["1", "1", "3"]);
   });
+
+  it("renders tie-aware ranks (1, 1, 1, 4) for a 3-way tie in both Final scores and Result Scoreboard", async () => {
+    vi.useFakeTimers();
+    const r = makeRoom(4);
+    r.act("p0", { type: "startGame" });
+    const s = r.state<SwayState>();
+    s.stats = {
+      p0: { score: 5, persuasion: 4, openness: 1 },
+      p1: { score: 5, persuasion: 5, openness: 0 },
+      p2: { score: 5, persuasion: 3, openness: 2 },
+      p3: { score: 2, persuasion: 1, openness: 1 },
+    };
+
+    // Result Scoreboard
+    s.phase = "result";
+    s.round!.result = {
+      openingA: 2,
+      openingB: 2,
+      finalA: 3,
+      finalB: 1,
+      movedToA: 1,
+      movedToB: 0,
+      awards: {
+        p0: { persuasion: 1, openness: 0 },
+        p1: { persuasion: 1, openness: 0 },
+        p2: { persuasion: 1, openness: 0 },
+        p3: { persuasion: 0, openness: 1 },
+      },
+    };
+    const resultHub = r.view("display");
+    await act(async () =>
+      root.render(
+        createElement(SwayTv, {
+          hub: resultHub,
+          game: resultHub.game!.view as SwayView,
+          seconds: 0,
+          paused: false,
+        }),
+      ),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    const resultRanks = [
+      ...container.querySelectorAll("aside [data-flip] > span:first-child"),
+    ].map((el) => el.textContent?.trim());
+    expect(resultRanks).toEqual(["1", "1", "1", "4"]);
+
+    // Recap Final scores + headline
+    s.phase = "recap";
+    s.round = null;
+    const recapHub = r.view("display");
+    await act(async () =>
+      root.render(
+        createElement(SwayTv, {
+          hub: recapHub,
+          game: recapHub.game!.view as SwayView,
+          seconds: 0,
+          paused: false,
+        }),
+      ),
+    );
+    expect(container.textContent).toContain("It's a 3-way tie!");
+    const finalRanks = [
+      ...container.querySelectorAll("aside > div > span:first-child"),
+    ].map((el) => el.textContent?.trim());
+    expect(finalRanks).toEqual(["1", "1", "1", "4"]);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -385,6 +453,32 @@ describe("P2-4: Two Truths copy edges", () => {
     expect(container.textContent).toContain("See final scores");
     expect(container.textContent).not.toContain("Next player");
   });
+
+  it("sets meta.hostCue to 'show the next player' on non-final reveals and 'show the final scores' on the final reveal", () => {
+    const r = makeRoom(3, (h) => {
+      h.selectedGame = "twotruths";
+    });
+    r.act("p0", { type: "startGame" });
+    for (const id of ["p0", "p1", "p2"]) {
+      r.game(id, { type: "write", statements: ["T1", "T2", "Lie"], lie: 2 });
+    }
+    const s = r.state<TwoTruthsState>();
+    s.order = ["p1", "p2", "p0"];
+    s.turn = 0;
+
+    // Turn 1 of 3 -> reveal (non-final)
+    r.game("p0", { type: "advance", phaseId: s.phaseId });
+    expect((r.view("display").game!.view as TwoTruthsView).meta.hostCue).toBe("show the next player");
+    expect((r.view("p1").game!.view as TwoTruthsView).meta.hostCue).toBe("show the next player");
+
+    // Advance to Turn 3 of 3 -> reveal (final)
+    r.game("p0", { type: "advance", phaseId: s.phaseId }); // -> turn 2 guess
+    r.game("p0", { type: "advance", phaseId: s.phaseId }); // -> turn 2 reveal
+    r.game("p0", { type: "advance", phaseId: s.phaseId }); // -> turn 3 guess
+    r.game("p0", { type: "advance", phaseId: s.phaseId }); // -> turn 3 reveal
+    expect((r.view("display").game!.view as TwoTruthsView).meta.hostCue).toBe("show the final scores");
+    expect((r.view("p1").game!.view as TwoTruthsView).meta.hostCue).toBe("show the final scores");
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -468,6 +562,47 @@ describe("P2-5: Close Call Betting chip replacement and RoundTv rich highlights"
     expect(container.textContent).toContain("Steadiest bettor");
     expect(container.textContent).toContain("Stumped the whole room");
   });
+
+  it("shows all tied player names in Biggest payday when multiple players tie", async () => {
+    const r = makeRoom(3, (h) => {
+      h.selectedGame = "closecall";
+    });
+    r.act("p0", { type: "startGame" });
+    const s = r.state<RoundState>();
+    s.phase = "recap";
+    s.scores = { p0: 10, p1: 10, p2: 10 };
+    s.history = [
+      { prompt: "Height of the Eiffel Tower in feet", answer: 1083, gains: { p0: 10, p1: 10, p2: 10 } },
+    ];
+    const hub = r.view("display");
+    await act(async () =>
+      root.render(createElement(RoundTv, { hub, game: hub.game!.view as RoundView, seconds: 0, paused: false })),
+    );
+
+    const paydayTile = [...container.querySelectorAll(".tv-tiles > div")].find((el) =>
+      el.textContent?.includes("Biggest payday"),
+    );
+    expect(paydayTile).toBeDefined();
+    expect(paydayTile!.textContent).toContain("P0");
+    expect(paydayTile!.textContent).toContain("P1");
+    expect(paydayTile!.textContent).toContain("P2");
+
+    // Also handles ties across different rounds without attributing to only one prompt
+    s.history = [
+      { prompt: "Height of the Eiffel Tower in feet", answer: 1083, gains: { p0: 8 } },
+      { prompt: "Year the first iPhone launched", answer: 2007, gains: { p1: 8 } },
+    ];
+    const hub2 = r.view("display");
+    await act(async () =>
+      root.render(createElement(RoundTv, { hub: hub2, game: hub2.game!.view as RoundView, seconds: 0, paused: false })),
+    );
+    const paydayTile2 = [...container.querySelectorAll(".tv-tiles > div")].find((el) =>
+      el.textContent?.includes("Biggest payday"),
+    );
+    expect(paydayTile2!.textContent).toContain("P0");
+    expect(paydayTile2!.textContent).toContain("P1");
+    expect(paydayTile2!.textContent).not.toContain("Eiffel Tower");
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -537,6 +672,91 @@ describe("P2-7: AutoHost retries transient network/5xx errors without orphaning 
     expect(fetchSpy).toHaveBeenCalledTimes(3);
     expect(fetchSpy.mock.calls[2][0]).toBe("/api/rooms");
     expect(routerReplace).toHaveBeenCalledWith("/tv/WXYZ");
+  });
+
+  it("shows a server-error message on 500 and falls back to creating a new room after 6 retries", async () => {
+    vi.useFakeTimers();
+    displays.set("ABCD", "tok-abcd");
+    lastDisplay.set("ABCD");
+
+    const fetchSpy = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+      if (input === "/api/rooms") {
+        return new Response(JSON.stringify({ code: "NEW1", displayToken: "tok-new1" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response("Internal Server Error", { status: 500 });
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+
+    await act(async () => {
+      root.render(createElement(AutoHost));
+      await Promise.resolve();
+    });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(container.textContent).not.toContain("Can't reach the server");
+    expect(container.textContent).toContain("Retrying");
+    expect(routerReplace).not.toHaveBeenCalled();
+
+    // Advance through 5 retries -> still retrying GET, no POST yet
+    for (let i = 0; i < 5; i++) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+    }
+    expect(fetchSpy.mock.calls.every((c) => c[0] === "/api/rooms/ABCD")).toBe(true);
+    expect(routerReplace).not.toHaveBeenCalled();
+
+    // 6th retry still gets 500 -> falls back to POST /api/rooms
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(fetchSpy.mock.calls.some((c) => c[0] === "/api/rooms")).toBe(true);
+    expect(routerReplace).toHaveBeenCalledWith("/tv/NEW1");
+  });
+
+  it("treats non-retryable 4xx (e.g. 410) as none, while retrying 408 and 429", async () => {
+    vi.useFakeTimers();
+    displays.set("ABCD", "tok-abcd");
+    lastDisplay.set("ABCD");
+
+    const fetchSpy = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response("Timeout", { status: 408 }))
+      .mockResolvedValueOnce(new Response("Too Many Requests", { status: 429 }))
+      .mockResolvedValueOnce(new Response("Gone", { status: 410 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: "NEW2", displayToken: "tok-new2" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchSpy);
+
+    await act(async () => {
+      root.render(createElement(AutoHost));
+      await Promise.resolve();
+    });
+    // 408 retries
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(routerReplace).not.toHaveBeenCalled();
+
+    // 429 retries
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(routerReplace).not.toHaveBeenCalled();
+
+    // 410 -> none -> creates a fresh room
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(4);
+    expect(fetchSpy.mock.calls[3][0]).toBe("/api/rooms");
+    expect(routerReplace).toHaveBeenCalledWith("/tv/NEW2");
   });
 });
 
@@ -630,6 +850,37 @@ describe("P2-8: Stand-in host snap-back protection and wakeLock visibility guard
     expect(container.querySelector('[role="dialog"][aria-label="Host menu"]')).toBeNull();
   });
 
+  it("clears an open confirm dialog when host is lost so it does not reappear if host returns", async () => {
+    const r = makeRoom(3);
+    r.act("p0", { type: "startGame" });
+    seats.set("ROOM", { token: "t0", playerId: "p0" });
+    mockHub = { ...r.view("p0"), code: "ROOM" };
+    await act(async () => root.render(createElement(PlayPage)));
+
+    // Host opens HostMenu and opens the "End this game?" confirm dialog
+    const gearBtn = container.querySelector('button[aria-label="Host menu"]') as HTMLButtonElement;
+    await act(async () => gearBtn.click());
+    const endBtn = [...container.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("End now and crown the leader"),
+    )!;
+    await act(async () => endBtn.click());
+    expect(document.body.querySelector('[role="alertdialog"]')?.textContent).toContain("End this game?");
+
+    // Host passes to p1 while p0 keeps HostMenu open -> confirm dialog is hidden and cleared
+    r.act("p0", { type: "passHost", playerId: "p1" });
+    mockHub = { ...r.view("p0"), code: "ROOM" };
+    await act(async () => root.render(createElement(PlayPage)));
+    expect(container.textContent).toContain("P1 is host now");
+    expect(document.body.querySelector('[role="alertdialog"]')).toBeNull();
+
+    // Host returns to p0 while HostMenu is still open -> stale confirm dialog must NOT reappear
+    r.act("p1", { type: "passHost", playerId: "p0" });
+    mockHub = { ...r.view("p0"), code: "ROOM" };
+    await act(async () => root.render(createElement(PlayPage)));
+    expect(container.querySelector('[role="dialog"][aria-label="Host menu"]')).not.toBeNull();
+    expect(document.body.querySelector('[role="alertdialog"]')).toBeNull();
+  });
+
   it("does not request a screen wakeLock while the tab is hidden", async () => {
     const release = vi.fn(async () => {});
     const request = vi.fn(async () => ({ release }));
@@ -694,5 +945,26 @@ describe("P2-9: Balanced Top picks 2-column grid including Sway", () => {
     ];
     expect(cardsAfter.length % 2).toBe(0);
     expect(cardsAfter.some((c) => c.textContent?.includes("Sway"))).toBe(true);
+  });
+
+  it("keeps an even 2-column grid with no orphan when selectedGame is not a Top pick (twotruths)", async () => {
+    const r = makeRoom(3, (h) => {
+      h.selectedGame = "twotruths";
+    });
+    seats.set("ROOM", { token: "t0", playerId: "p0" });
+    mockHub = { ...r.view("p0"), code: "ROOM" };
+
+    await act(async () => root.render(createElement(PlayPage)));
+
+    const gridCards = [...container.querySelectorAll('.grid-cols-2 button[role="radio"]')];
+    expect(gridCards.length).toBeGreaterThan(0);
+    expect(gridCards.length % 2).toBe(0);
+
+    // Two Truths & a Lie is still visible and checked in the Games radiogroup
+    const allCards = [
+      ...container.querySelectorAll('[role="radiogroup"][aria-label="Games"] button[role="radio"]'),
+    ];
+    const selectedCard = allCards.find((c) => c.getAttribute("aria-checked") === "true");
+    expect(selectedCard?.textContent).toContain("Two Truths & a Lie");
   });
 });

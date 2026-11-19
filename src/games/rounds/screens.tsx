@@ -27,21 +27,36 @@ const optColor = (i: number) => OPTION_COLORS[i % OPTION_COLORS.length];
 function shortPrompt(text: string, max = 56) {
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 }
+function formatNames(names: string[]) {
+  if (names.length <= 2) return names.join(" & ");
+  return `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
+}
 function roundHighlights(hub: HubView, g: RoundView): Highlight[] {
   const history = g.history ?? [];
   const highlights: Highlight[] = [];
   const activeIds = new Set(hub.players.map((p) => p.id));
 
-  let bestHaul: { id: string; points: number; prompt: string } | null = null;
+  let maxSinglePts = 0;
+  const bestEntries: Array<{ id: string; prompt: string }> = [];
   for (const r of history) {
     for (const [id, pts] of Object.entries(r.gains)) {
       if (!activeIds.has(id) || pts <= 0) continue;
-      if (!bestHaul || pts > bestHaul.points) {
-        bestHaul = { id, points: pts, prompt: r.prompt };
+      if (pts > maxSinglePts) {
+        maxSinglePts = pts;
+        bestEntries.length = 0;
+        bestEntries.push({ id, prompt: r.prompt });
+      } else if (pts === maxSinglePts) {
+        bestEntries.push({ id, prompt: r.prompt });
       }
     }
   }
-  if (bestHaul) {
+  if (bestEntries.length > 0) {
+    const uniqueNames = [...new Set(bestEntries.map((e) => e.id))].map((id) => name(hub, id));
+    const uniquePrompts = [...new Set(bestEntries.map((e) => e.prompt))];
+    const detail =
+      uniquePrompts.length === 1
+        ? `+${maxSinglePts} on “${shortPrompt(uniquePrompts[0])}”`
+        : `+${maxSinglePts} in a round`;
     highlights.push({
       icon: g.id === "closecall" ? "💰" : g.id === "trivia" ? "⚡" : "🎭",
       title:
@@ -50,7 +65,7 @@ function roundHighlights(hub: HubView, g: RoundView): Highlight[] {
           : g.id === "trivia"
             ? "Best single question"
             : "Biggest single round",
-      body: `${name(hub, bestHaul.id)} (+${bestHaul.points} on “${shortPrompt(bestHaul.prompt)}”)`,
+      body: `${formatNames(uniqueNames)} (${detail})`,
     });
   }
 

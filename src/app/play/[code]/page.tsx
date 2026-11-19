@@ -419,6 +419,9 @@ function HostLobby({ view, send }: { view: HubView; send: Send }) {
   const enough = view.players.length >= info.minPlayers;
   const blockReason = enough ? (screens?.startBlockReason?.(view, view.settings as never) ?? null) : null;
   const canStart = enough && !blockReason;
+  const categoryGames = filter === "All" ? GAMES : GAMES.filter((g) => groups[filter].includes(g.id));
+  const pinnedSelected =
+    filter !== "All" && !groups[filter].includes(selected) ? (GAMES.find((g) => g.id === selected) ?? null) : null;
   return (
     <>
       <div className="flex flex-col gap-1">
@@ -447,32 +450,68 @@ function HostLobby({ view, send }: { view: HubView; send: Send }) {
       <div className="flex flex-wrap gap-2" aria-label="Game categories">
         {[Object.keys(groups)[0], "All", ...Object.keys(groups).slice(1)].map(category => <button key={category} className={`chip ${filter === category ? "border-accent text-accent" : ""}`} aria-pressed={filter === category} onClick={() => setFilter(category)}>{category}{category === "All" ? ` · ${GAMES.length}` : ""}</button>)}
       </div>
-      <div className="grid grid-cols-2 gap-3" role="radiogroup" aria-label="Games">
-        {GAMES.filter(g => filter === "All" || groups[filter].includes(g.id) || g.id === selected).map((g) => {
-          const on = g.id === selected;
-          return (
-            <button
-              key={g.id}
-              role="radio"
-              aria-checked={on}
-              disabled={!g.ready}
-              onClick={() => g.ready && send({ type: "selectGame", game: g.id })}
-              className={`relative flex flex-col items-start gap-1 rounded-2xl border-2 p-3 text-left transition-transform active:scale-[0.97] ${on ? "anim-bump" : ""} ${g.ready ? "" : "opacity-45"}`}
-              style={{ borderColor: on ? g.accent : "var(--line)", background: on ? `${g.accent}22` : "var(--panel)" }}
-            >
-              <span className="text-3xl" aria-hidden>
-                {g.emoji}
+      <div className="flex flex-col gap-3" role="radiogroup" aria-label="Games">
+        {pinnedSelected && (
+          <button
+            key={pinnedSelected.id}
+            role="radio"
+            aria-checked={true}
+            disabled={!pinnedSelected.ready}
+            onClick={() => pinnedSelected.ready && send({ type: "selectGame", game: pinnedSelected.id })}
+            className={`anim-bump relative flex w-full items-center gap-3 rounded-2xl border-2 p-3 text-left transition-transform active:scale-[0.98] ${pinnedSelected.ready ? "" : "opacity-45"}`}
+            style={{ borderColor: pinnedSelected.accent, background: `${pinnedSelected.accent}22` }}
+          >
+            <span className="shrink-0 text-3xl" aria-hidden>
+              {pinnedSelected.emoji}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-2">
+                <span className="font-display font-bold leading-tight">{pinnedSelected.name}</span>
+                <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-ink">
+                  Selected
+                </span>
               </span>
-              <span className="font-display font-bold leading-tight">{g.name}</span>
-              <span className="text-xs text-muted">{g.ready ? `${g.minPlayers}–${g.maxPlayers} players · ${g.minutes} min` : "Coming soon"}</span>
-              {g.voiceRecommended && (
+              <span className="mt-0.5 block text-xs text-muted">
+                {pinnedSelected.ready
+                  ? `${pinnedSelected.minPlayers}–${pinnedSelected.maxPlayers} players · ${pinnedSelected.minutes} min`
+                  : "Coming soon"}
+              </span>
+              {pinnedSelected.voiceRecommended && (
                 <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-semibold leading-snug text-ink/90">
                   🗣️ Best in person or on voice call
                 </span>
               )}
-            </button>
-          );
-        })}
+            </span>
+          </button>
+        )}
+        <div className="grid grid-cols-2 gap-3">
+          {categoryGames.map((g, i) => {
+            const on = g.id === selected;
+            const spanFull = categoryGames.length % 2 === 1 && i === categoryGames.length - 1;
+            return (
+              <button
+                key={g.id}
+                role="radio"
+                aria-checked={on}
+                disabled={!g.ready}
+                onClick={() => g.ready && send({ type: "selectGame", game: g.id })}
+                className={`relative flex flex-col items-start gap-1 rounded-2xl border-2 p-3 text-left transition-transform active:scale-[0.97] ${on ? "anim-bump" : ""} ${spanFull ? "col-span-2" : ""} ${g.ready ? "" : "opacity-45"}`}
+                style={{ borderColor: on ? g.accent : "var(--line)", background: on ? `${g.accent}22` : "var(--panel)" }}
+              >
+                <span className="text-3xl" aria-hidden>
+                  {g.emoji}
+                </span>
+                <span className="font-display font-bold leading-tight">{g.name}</span>
+                <span className="text-xs text-muted">{g.ready ? `${g.minPlayers}–${g.maxPlayers} players · ${g.minutes} min` : "Coming soon"}</span>
+                {g.voiceRecommended && (
+                  <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-semibold leading-snug text-ink/90">
+                    🗣️ Best in person or on voice call
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <section ref={details} key={selected} className="anim-rise panel flex scroll-mt-24 flex-col gap-3 p-4" style={{ borderColor: info.accent }}>

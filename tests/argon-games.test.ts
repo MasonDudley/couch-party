@@ -296,7 +296,7 @@ describe("Argon Think Alike and Two Truths regressions", () => {
     act(r, "p0", { type: "resume" }); write(r, "p1");
     r.tick(60_000 + WRITE_GRACE_MS, ["p2"]); expect(s.phase).toBe("guess");
     r.tick(20_000); expect(s.phase).toBe("reveal");
-    expect((r.view("display").game!.view as TwoTruthsView).meta.hostCue).toMatch(/next player/);
+    expect((r.view("display").game!.view as TwoTruthsView).meta.hostCue).toMatch(/final scores/);
   });
   it("10.2 removes earlier turns without changing the current author", () => {
     const r = room("twotruths", 4), s = r.state<TruthState>();

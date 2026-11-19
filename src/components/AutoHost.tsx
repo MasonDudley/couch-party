@@ -10,11 +10,12 @@ import { forgetTv } from "@/lib/client/device";
 import { displays, houseKey, lastDisplay } from "@/lib/client/storage";
 
 const RETRY_MS = 5000;
+const MAX_SERVER_RETRIES = 6;
 
 type ResumeResult =
   | { status: "resume"; code: string }
   | { status: "none" }
-  | { status: "retry"; message: string };
+  | { status: "retry"; kind: "server" | "network"; message: string };
 
 async function resumable(): Promise<ResumeResult> {
   const code = lastDisplay.get();
@@ -23,10 +24,19 @@ async function resumable(): Promise<ResumeResult> {
   try {
     const res = await fetch(`/api/rooms/${code}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
     if (res.ok) return { status: "resume", code };
-    if (res.status === 404 || res.status === 401 || res.status === 403) return { status: "none" };
-    return { status: "retry", message: "Can't reach the server." };
+    if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) {
+      return { status: "none" };
+    }
+    if (res.status >= 500) {
+      return { status: "retry", kind: "server", message: "Server error while resuming your room." };
+    }
+    return {
+      status: "retry",
+      kind: "network",
+      message: res.status === 429 ? "Server is busy." : "Can't reach the server.",
+    };
   } catch {
-    return { status: "retry", message: "Can't reach the server." };
+    return { status: "retry", kind: "network", message: "Can't reach the server." };
   }
 }
 
@@ -37,17 +47,24 @@ export function AutoHost() {
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
+    let serverRetries = 0;
     const start = async () => {
-      const existing = await resumable();
-      if (cancelled) return;
-      if (existing.status === "resume") {
-        router.replace(`/tv/${existing.code}`);
-        return;
-      }
-      if (existing.status === "retry") {
-        setProblem(existing.message);
-        timer = setTimeout(start, RETRY_MS);
-        return;
+      if (serverRetries <= MAX_SERVER_RETRIES) {
+        const existing = await resumable();
+        if (cancelled) return;
+        if (existing.status === "resume") {
+          router.replace(`/tv/${existing.code}`);
+          return;
+        }
+        if (existing.status === "retry") {
+          if (existing.kind !== "server" || serverRetries < MAX_SERVER_RETRIES) {
+            if (existing.kind === "server") serverRetries += 1;
+            setProblem(existing.message);
+            timer = setTimeout(start, RETRY_MS);
+            return;
+          }
+          serverRetries += 1;
+        }
       }
       try {
         const res = await fetch("/api/rooms", {

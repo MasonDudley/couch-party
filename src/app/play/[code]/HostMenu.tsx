@@ -100,6 +100,10 @@ export function HostMenu({
   const GameSection = view.game ? SCREENS[view.game.id]?.HostMenuSection : undefined;
   const lostHost = Boolean(view.me && !view.me.isHost);
   const currentHostName = view.players.find((p) => p.isHost)?.name ?? "Another player";
+  if (lostHost && (dialog !== null || confirmLeave)) {
+    if (dialog !== null) setDialog(null);
+    if (confirmLeave) setConfirmLeave(false);
+  }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
