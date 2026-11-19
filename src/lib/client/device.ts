@@ -30,6 +30,11 @@ function rememberedTv() {
   }
 }
 
+/** True only when the browser's user agent identifies a TV or console, ignoring rememberedTv(). */
+export function isTvUserAgent(): boolean {
+  return typeof navigator !== "undefined" && TV_UA.test(navigator.userAgent);
+}
+
 /**
  * What the home page should do on this device: TVs (and anything that has
  * hosted before) show the QR lobby, phones and tablets join, and anything else
@@ -37,8 +42,8 @@ function rememberedTv() {
  */
 export function deviceKind(): "tv" | "phone" | "unsure" {
   if (rememberedTv()) return "tv";
+  if (isTvUserAgent()) return "tv";
   const ua = navigator.userAgent;
-  if (TV_UA.test(ua)) return "tv";
   // iPadOS reports itself as a Mac; a Mac with a touchscreen is an iPad.
   const iPad = /macintosh/i.test(ua) && navigator.maxTouchPoints > 1;
   return PHONE_UA.test(ua) || TABLET_UA.test(ua) || iPad ? "phone" : "unsure";

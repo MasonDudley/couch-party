@@ -15,6 +15,7 @@ let mockDisplayToken: string | null = "display-token-1";
 const rememberTvSpy = vi.fn();
 const forgetTvSpy = vi.fn();
 let mockDeviceKind: "tv" | "phone" | "unsure" = "unsure";
+let mockIsTvUserAgent = false;
 const unlockAudioSpy = vi.fn(async () => true);
 let mockAudioReady = true;
 const audioStateListeners = new Set<() => void>();
@@ -66,6 +67,7 @@ vi.mock("@/lib/client/storage", () => ({
 
 vi.mock("@/lib/client/device", () => ({
   deviceKind: () => mockDeviceKind,
+  isTvUserAgent: () => mockIsTvUserAgent,
   rememberTv: () => rememberTvSpy(),
   forgetTv: () => forgetTvSpy(),
 }));
@@ -114,6 +116,7 @@ beforeEach(() => {
   mockSeat = { token: "t0", playerId: "p0" };
   mockDisplayToken = "display-token-1";
   mockDeviceKind = "unsure";
+  mockIsTvUserAgent = false;
   mockAudioReady = true;
   audioStateListeners.clear();
   mockSend.mockReset().mockResolvedValue(true);
@@ -363,9 +366,11 @@ describe("Phase 1A Item 4: G4 TV autoplay, statechange, forgetTv escape hatch, a
   });
 
   it("TV header and AutoHost expose 'Join a game instead' calling forgetTv(), and spectator /tv/[code] never calls rememberTv()", async () => {
-    // 1. TV Display lobby has 'Join a game instead' calling forgetTv() and navigating to /join.
+    // 1. TV Display lobby on a non-TV UA (even after rememberTv makes deviceKind() === 'tv') keeps 'Join a game instead'.
     const r = makeRoom(1);
     mockHub = { ...r.view("display"), code: "ROOM" };
+    mockDeviceKind = "tv";
+    mockIsTvUserAgent = false;
     await act(async () => root.render(createElement(TvPage)));
     expect(rememberTvSpy).toHaveBeenCalledTimes(1);
 
@@ -377,11 +382,23 @@ describe("Phase 1A Item 4: G4 TV autoplay, statechange, forgetTv escape hatch, a
     expect(forgetTvSpy).toHaveBeenCalledTimes(1);
     expect(routerPush).toHaveBeenCalledWith("/join");
 
-    // 2. Visiting /tv/[code] without a display token (spectator visit) never calls rememberTv() or auto-redirects.
+    // 1b. TV Display header hides 'Join a game instead' on real TV user agents so a stray remote click can't leave mid-game.
+    mockIsTvUserAgent = true;
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await act(async () => root.render(createElement(TvPage)));
+    const tvHeaderEscapeBtn = [...container.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Join a game instead"),
+    );
+    expect(tvHeaderEscapeBtn).toBeUndefined();
+
+    // 2. Visiting /tv/[code] without a display token (unsure spectator visit) never calls rememberTv() or auto-redirects.
     vi.useFakeTimers();
     rememberTvSpy.mockClear();
     forgetTvSpy.mockClear();
     routerReplace.mockClear();
+    mockDeviceKind = "unsure";
+    mockIsTvUserAgent = false;
     mockDisplayToken = null;
     await act(async () => root.unmount());
     root = createRoot(container);
@@ -393,8 +410,33 @@ describe("Phase 1A Item 4: G4 TV autoplay, statechange, forgetTv escape hatch, a
     expect(routerReplace).not.toHaveBeenCalled();
     expect(container.textContent).toContain("This screen isn't hosting room ROOM.");
 
+    // 2b. Visiting /tv/[code] without a display token on a TV device shows Restart (with escape hatch) and hands off to /tv after 2500ms.
+    rememberTvSpy.mockClear();
+    routerReplace.mockClear();
+    mockDeviceKind = "tv";
+    mockIsTvUserAgent = true;
+    mockDisplayToken = null;
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await act(async () => root.render(createElement(TvPage)));
+    expect(container.textContent).toContain("This screen isn't hosting room ROOM.");
+    expect(
+      [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Join a game instead")),
+    ).toBeTruthy();
+    await act(async () => {
+      vi.advanceTimersByTime(2499);
+    });
+    expect(routerReplace).not.toHaveBeenCalled();
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(rememberTvSpy).not.toHaveBeenCalled();
+    expect(routerReplace).toHaveBeenCalledWith("/tv");
+
     // 3. AutoHost also offers 'Join a game instead' calling forgetTv().
     vi.useRealTimers();
+    mockDeviceKind = "unsure";
+    mockIsTvUserAgent = false;
     const pendingFetch = vi.fn(() => new Promise<Response>(() => {}));
     vi.stubGlobal("fetch", pendingFetch);
     await act(async () => root.unmount());
@@ -407,6 +449,35 @@ describe("Phase 1A Item 4: G4 TV autoplay, statechange, forgetTv escape hatch, a
     await act(async () => autoEscapeBtn.click());
     expect(forgetTvSpy).toHaveBeenCalledTimes(1);
     expect(routerPush).toHaveBeenCalledWith("/join");
+  });
+
+  it("isTvUserAgent() distinguishes TV user agents from desktops even after rememberTv()", async () => {
+    const device = await vi.importActual<typeof import("@/lib/client/device")>("@/lib/client/device");
+    const originalUa = navigator.userAgent;
+    try {
+      device.forgetTv();
+      Object.defineProperty(navigator, "userAgent", {
+        value: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36",
+        configurable: true,
+      });
+      expect(device.isTvUserAgent()).toBe(false);
+      expect(device.deviceKind()).toBe("unsure");
+
+      device.rememberTv();
+      expect(device.deviceKind()).toBe("tv");
+      expect(device.isTvUserAgent()).toBe(false);
+
+      device.forgetTv();
+      Object.defineProperty(navigator, "userAgent", {
+        value: "Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.5) AppleWebKit/537.36",
+        configurable: true,
+      });
+      expect(device.isTvUserAgent()).toBe(true);
+      expect(device.deviceKind()).toBe("tv");
+    } finally {
+      device.forgetTv();
+      Object.defineProperty(navigator, "userAgent", { value: originalUa, configurable: true });
+    }
   });
 
   it("useTvAudio clears blocked immediately on async resume / statechange without waiting 3s", async () => {

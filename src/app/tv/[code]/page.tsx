@@ -10,7 +10,7 @@ import { SCREENS } from "@/games/screens";
 import type { HubView } from "@/lib/hub/view";
 import { useCountdown, useRoom } from "@/lib/client/useRoom";
 import { displays, lastDisplay, seats, useStored } from "@/lib/client/storage";
-import { forgetTv, rememberTv } from "@/lib/client/device";
+import { deviceKind, forgetTv, isTvUserAgent, rememberTv } from "@/lib/client/device";
 import { ROOM_SCREEN_READY, ROOM_SCREEN_VIEW } from "@/lib/client/roomScreen";
 import { audioReady, onAudioStateChange, setSound, sfx, unlockAudio } from "@/lib/client/sound";
 import { duck, resumeMusic, setMusicScene, setMood, setPaused, setUrgent } from "@/lib/client/music";
@@ -26,7 +26,9 @@ export default function TvPage() {
 
   if (mirror === undefined || token === undefined || seat === undefined) return <main className="stage min-h-dvh" />;
   if (mirror) return <Mirror code={code} token={seat?.token ?? null} />;
-  if (token === null) return <NotHosting code={code} />;
+  if (token === null) {
+    return deviceKind() === "tv" ? <Restart message={`This screen isn't hosting room ${code}.`} /> : <NotHosting code={code} />;
+  }
   return <Display code={code} token={token} />;
 }
 
@@ -332,7 +334,7 @@ function Header({ view, joinUrl, audioBlocked, token }: { view: HubView; joinUrl
           </span>
         )}
         {host && view.game && !host.connected && <span className="text-lg text-muted">👑 {host.name} is reconnecting…</span>}
-        <JoinInsteadButton />
+        {!isTvUserAgent() && <JoinInsteadButton />}
         <NewRoomButton code={view.code} token={token} />
         <SoundStatus sound={view.sound} blocked={audioBlocked} />
         <span className="rounded-xl bg-white px-4 py-2 font-display text-3xl font-extrabold tracking-[0.2em] text-bg">
