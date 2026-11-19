@@ -3,7 +3,6 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HubView } from "@/lib/hub/view";
-import { ROOM_SCREEN_READY, ROOM_SCREEN_VIEW } from "@/lib/client/roomScreen";
 import type { GolfState, GolfView } from "@/games/sports/golf";
 import type { PoolState, PoolView } from "@/games/sports/pool";
 import { makeRoom, type TestRoom } from "./helpers";
@@ -141,7 +140,7 @@ afterEach(async () => {
 });
 
 describe("Phase 4 Item 1: G9 part 2 desktop lg: split-screen layout at /play/[code]", () => {
-  it("renders a scaled isolated iframe pane beside the controller on desktop in noTv rooms, syncs via postMessage, and never leaks TV DOM or sports audio", async () => {
+  it("renders a scaled CSS-contained shared screen pane beside the controller on desktop in noTv rooms without an iframe, keeps single <main>, and never triggers sports audio", async () => {
     const r = makeRoom(3, (h) => {
       h.selectedGame = "minigolf";
       h.noTv = true;
@@ -160,44 +159,31 @@ describe("Phase 4 Item 1: G9 part 2 desktop lg: split-screen layout at /play/[co
 
     const main = container.querySelector("main")!;
     expect(main.className).toContain("lg:grid");
+    expect(container.querySelectorAll("main")).toHaveLength(1);
     expect(container.querySelector('[data-pane="controller"]')).not.toBeNull();
 
     const aside = container.querySelector('aside[aria-label="Shared room screen"]');
     expect(aside).not.toBeNull();
 
-    const iframe = aside!.querySelector("iframe")!;
-    expect(iframe).not.toBeNull();
-    expect(iframe.getAttribute("src")).toBe("/tv/ROOM?screen");
-    expect(iframe.style.width).toBe("1024px");
-    expect(iframe.style.height).toBe("640px");
-    expect(iframe.style.transform).toMatch(/^scale\(/);
+    // Renders directly inside a scaled 1024x640 CSS-contained stage — NO duplicate iframe app load.
+    expect(aside!.querySelector("iframe")).toBeNull();
+    const scaled = aside!.querySelector("[data-room-screen-scale]") as HTMLElement | null;
+    expect(scaled).not.toBeNull();
+    expect(scaled!.style.width).toBe("1024px");
+    expect(scaled!.style.height).toBe("640px");
+    expect(scaled!.style.transform).toMatch(/^scale\(/);
 
-    // Must NEVER render TV <Screen /> directly into /play/[code] (no fixed urgent-edge / TV stage bleed).
+    const stage = scaled!.querySelector("[data-room-screen-stage]") as HTMLElement | null;
+    expect(stage).not.toBeNull();
+    expect(stage!.className).toContain("embedded-tv");
+    expect(stage!.textContent).toContain("Mini Golf");
+    expect(stage!.textContent).toContain("ROOM");
+
+    // Must keep TV stage isolated from the phone controller (no .stage-blobs / no fixed urgent-edge bleed).
     expect(container.querySelector(".stage-blobs")).toBeNull();
     expect(container.querySelector(".urgent-edge")).toBeNull();
-    expect(container.querySelector(".sports-tv")).toBeNull();
-    // And with phone audio off by default for non-creator device, split-screen iframe does not trigger sports SFX.
+    // And with phone audio off by default for non-creator device, split-screen mirror passes audio={false} and does not trigger sports SFX.
     expect(getSfxSpy("putt")).not.toHaveBeenCalled();
-
-    // Bridge responds to ROOM_SCREEN_READY with ROOM_SCREEN_VIEW.
-    const postSpy = vi.fn();
-    Object.defineProperty(iframe, "contentWindow", {
-      value: { postMessage: postSpy },
-      configurable: true,
-    });
-    await act(async () => {
-      window.dispatchEvent(
-        new MessageEvent("message", {
-          origin: window.location.origin,
-          source: iframe.contentWindow as unknown as Window,
-          data: { type: ROOM_SCREEN_READY },
-        }),
-      );
-    });
-    expect(postSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ type: ROOM_SCREEN_VIEW, view: mockHub }),
-      window.location.origin,
-    );
 
     // User can hide split-screen and bring it back from TopBar.
     const hideBtn = aside!.querySelector('button[aria-label="Hide split screen"]') as HTMLButtonElement;
@@ -209,10 +195,11 @@ describe("Phase 4 Item 1: G9 part 2 desktop lg: split-screen layout at /play/[co
     expect(showBtn).not.toBeNull();
     expect(showBtn.getAttribute("aria-pressed")).toBe("false");
     await act(async () => showBtn.click());
-    expect(container.querySelector('aside[aria-label="Shared room screen"] iframe')).not.toBeNull();
+    expect(container.querySelector('aside[aria-label="Shared room screen"] [data-room-screen-stage]')).not.toBeNull();
+    expect(container.querySelector("iframe")).toBeNull();
   });
 
-  it("does not mount the split-screen iframe below 64rem (even when 1024px would match at larger root font sizes), and lets desktop TV-room players opt in", async () => {
+  it("does not mount the split-screen pane below 64rem (even when 1024px would match at larger root font sizes), and lets desktop TV-room players opt in", async () => {
     const media = stubMatchMedia(false, true);
     const noTvRoom = makeRoom(3, (h) => {
       h.selectedGame = "trivia";
@@ -226,11 +213,13 @@ describe("Phase 4 Item 1: G9 part 2 desktop lg: split-screen layout at /play/[co
     expect(media.spy).not.toHaveBeenCalledWith("(min-width: 1024px)");
     expect(container.querySelector('aside[aria-label="Shared room screen"]')).toBeNull();
     expect(container.querySelector("iframe")).toBeNull();
+    expect(container.querySelector("[data-room-screen-stage]")).toBeNull();
     expect(container.querySelector("main")!.className).toContain("max-w-lg");
 
     // Resizing up to desktop opens split-screen automatically for noTv rooms.
     await act(async () => media.setDesktop(true));
-    expect(container.querySelector('aside[aria-label="Shared room screen"] iframe')).not.toBeNull();
+    expect(container.querySelector('aside[aria-label="Shared room screen"] [data-room-screen-stage]')).not.toBeNull();
+    expect(container.querySelector("iframe")).toBeNull();
 
     // Switching to a TV room (noTv: false) defaults split-screen to closed, with opt-in toggle in TopBar.
     const tvRoom = makeRoom(3, (h) => {
@@ -244,7 +233,8 @@ describe("Phase 4 Item 1: G9 part 2 desktop lg: split-screen layout at /play/[co
 
     const showBtn = container.querySelector('button[aria-label="Show split screen"]') as HTMLButtonElement;
     await act(async () => showBtn.click());
-    expect(container.querySelector('aside[aria-label="Shared room screen"] iframe')).not.toBeNull();
+    expect(container.querySelector('aside[aria-label="Shared room screen"] [data-room-screen-stage]')).not.toBeNull();
+    expect(container.querySelector("iframe")).toBeNull();
   });
 });
 

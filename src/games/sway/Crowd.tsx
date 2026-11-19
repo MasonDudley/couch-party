@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { LIMITS } from "./engine";
+import { LIMITS } from "./constants";
 import type { Card, Format, Heat, SwayAction as Action } from "./types";
 import type { PublicCard, RoomView } from "./adapter";
 import { CardFace } from "@/components/ui";

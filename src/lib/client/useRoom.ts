@@ -5,16 +5,20 @@
 // every phase deadline so timers advance even if nobody taps anything.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { HubView as RoomView } from "@/lib/hub/view";
 
-let sharedClient: SupabaseClient | null | undefined;
-function getRealtime(): SupabaseClient | null {
-  if (sharedClient !== undefined) return sharedClient;
+let sharedClientPromise: Promise<SupabaseClient | null> | null = null;
+function getRealtime(): Promise<SupabaseClient | null> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  sharedClient = url && key ? createClient(url, key, { realtime: { params: { eventsPerSecond: 10 } } }) : null;
-  return sharedClient;
+  if (!url || !key) return Promise.resolve(null);
+  if (!sharedClientPromise) {
+    sharedClientPromise = import("@supabase/supabase-js")
+      .then(({ createClient }) => createClient(url, key, { realtime: { params: { eventsPerSecond: 10 } } }))
+      .catch(() => null);
+  }
+  return sharedClientPromise;
 }
 
 /** AbortController + setTimeout helper so Chrome < 103 / Safari < 16 / Smart TVs work without AbortSignal.timeout(). */
@@ -138,7 +142,6 @@ export function useRoom(code: string, token: string | null, options?: { spectate
     (spectate && Boolean(view?.movedTo));
 
   // Poll + wake/online listeners.
-  const realtime = getRealtime();
   useEffect(() => {
     if (!canFetch || stopped) return;
     void Promise.resolve().then(refresh);
@@ -165,8 +168,11 @@ export function useRoom(code: string, token: string | null, options?: { spectate
   // have (our own action's reply), and spread the rest out a little so a dozen
   // screens don't all hit the server in the same instant.
   useEffect(() => {
-    if (!canFetch || !realtime || stopped) return;
+    if (!canFetch || stopped) return;
+    let active = true;
     let pending: ReturnType<typeof setTimeout> | undefined;
+    let client: SupabaseClient | null = null;
+    let channel: ReturnType<SupabaseClient["channel"]> | null = null;
     const schedule = () => {
       if (pending !== undefined) return;
       pending = setTimeout(() => {
@@ -176,20 +182,27 @@ export function useRoom(code: string, token: string | null, options?: { spectate
         });
       }, 50 + Math.random() * 200);
     };
-    const channel = realtime
-      .channel(`room-${code}`)
-      .on("broadcast", { event: "changed" }, (msg) => {
-        const announced = Number((msg.payload as { version?: unknown } | undefined)?.version);
-        if (announced && announced <= version.current) return;
-        if (announced > targetVersion.current) targetVersion.current = announced;
-        schedule();
-      })
-      .subscribe((status) => setLive(status === "SUBSCRIBED"));
+    void getRealtime().then((realtime) => {
+      if (!active || !realtime) return;
+      client = realtime;
+      channel = realtime
+        .channel(`room-${code}`)
+        .on("broadcast", { event: "changed" }, (msg) => {
+          const announced = Number((msg.payload as { version?: unknown } | undefined)?.version);
+          if (announced && announced <= version.current) return;
+          if (announced > targetVersion.current) targetVersion.current = announced;
+          schedule();
+        })
+        .subscribe((status) => {
+          if (active) setLive(status === "SUBSCRIBED");
+        });
+    });
     return () => {
+      active = false;
       clearTimeout(pending);
-      void realtime.removeChannel(channel);
+      if (client && channel) void client.removeChannel(channel);
     };
-  }, [code, canFetch, refresh, realtime, stopped]);
+  }, [code, canFetch, refresh, stopped]);
 
   // Refetch right after the current phase deadline. Only the true displayToken
   // owner goes first (stagger 0); phones and spectator second screens follow at

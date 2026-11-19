@@ -1,68 +1,15 @@
 "use client";
 
-// Client-side registry: each game's TV screen, phone screen, and host setup.
+// Client-side registry: each game's TV screen, phone screen, and host setup,
+// loaded on demand so rooms only download the games they actually pick/play.
 
+import dynamic from "next/dynamic";
 import type { ComponentType } from "react";
 import type { GameId } from "@/lib/hub/types";
 import type { HubView } from "@/lib/hub/view";
-import { DECK_NAMES } from "@/content";
-import { SwayTv } from "./sway/Tv";
-import {
-  SwayHostMenuSection,
-  SwayPhone,
-  swayNeedsAttention,
-} from "./sway/Phone";
-import { SwaySettings } from "./sway/Settings";
+import { DECK_NAMES } from "@/content/meta";
 import type { Settings as SwaySettingsT } from "./sway/types";
-import {
-  ThinkPhone,
-  ThinkSettings,
-  ThinkTv,
-  thinkSummary,
-} from "./thinkalike/screens";
-import {
-  TwoTruthsPhone,
-  TwoTruthsSettings,
-  TwoTruthsTv,
-  twoTruthsSummary,
-} from "./twotruths/screens";
-
-import {
-  RoundTv,
-  RoundPhone,
-  RoundSettings,
-  roundSummary,
-} from "./rounds/screens";
-import {
-  MafiaTv,
-  MafiaPhone,
-  MafiaSettings,
-  mafiaSummary,
-} from "./mafia/screens";
-import {
-  DoodleTv,
-  DoodlePhone,
-  DoodleSettings,
-  doodleSummary,
-} from "./doodle/screens";
-
-import {
-  ArcadeTv,
-  ArcadePhone,
-  ArcadeSettings,
-  arcadeSummary,
-} from "./arcade/screens";
-
-import {
-  GolfTv,
-  GolfPhone,
-  GolfSetup,
-  PoolTv,
-  PoolPhone,
-  PoolSetup,
-  golfSummary,
-  poolSummary,
-} from "./sports/screens";
+import type { SwayView } from "./sway/view";
 
 export type SendFn = (a: unknown) => Promise<boolean>;
 
@@ -102,6 +49,117 @@ export interface GameScreens {
   needsAttention?: (game: never) => boolean;
 }
 
+function ScreenLoading() {
+  return (
+    <div role="status" className="flex flex-1 items-center justify-center p-8 text-muted">
+      <span className="waiting-dots">Loading game</span>
+    </div>
+  );
+}
+
+const loading = () => <ScreenLoading />;
+const noFallback = () => null;
+
+const GolfTv = dynamic(() => import("./sports/screens").then((m) => m.GolfTv), { loading });
+const GolfPhone = dynamic(() => import("./sports/screens").then((m) => m.GolfPhone), { loading });
+const GolfSetup = dynamic(() => import("./sports/screens").then((m) => m.GolfSetup), { loading: noFallback });
+const PoolTv = dynamic(() => import("./sports/screens").then((m) => m.PoolTv), { loading });
+const PoolPhone = dynamic(() => import("./sports/screens").then((m) => m.PoolPhone), { loading });
+const PoolSetup = dynamic(() => import("./sports/screens").then((m) => m.PoolSetup), { loading: noFallback });
+
+const ArcadeTv = dynamic(() => import("./arcade/screens").then((m) => m.ArcadeTv), { loading });
+const ArcadePhone = dynamic(() => import("./arcade/screens").then((m) => m.ArcadePhone), { loading });
+const ArcadeSettings = dynamic(() => import("./arcade/screens").then((m) => m.ArcadeSettings), { loading: noFallback });
+
+const RoundTv = dynamic(() => import("./rounds/screens").then((m) => m.RoundTv), { loading });
+const RoundPhone = dynamic(() => import("./rounds/screens").then((m) => m.RoundPhone), { loading });
+const RoundSettings = dynamic(() => import("./rounds/screens").then((m) => m.RoundSettings), { loading: noFallback });
+
+const MafiaTv = dynamic(() => import("./mafia/screens").then((m) => m.MafiaTv), { loading });
+const MafiaPhone = dynamic(() => import("./mafia/screens").then((m) => m.MafiaPhone), { loading });
+const MafiaSettings = dynamic(() => import("./mafia/screens").then((m) => m.MafiaSettings), { loading: noFallback });
+
+const DoodleTv = dynamic(() => import("./doodle/screens").then((m) => m.DoodleTv), { loading });
+const DoodlePhone = dynamic(() => import("./doodle/screens").then((m) => m.DoodlePhone), { loading });
+const DoodleSettings = dynamic(() => import("./doodle/screens").then((m) => m.DoodleSettings), { loading: noFallback });
+
+const SwayTv = dynamic(() => import("./sway/Tv").then((m) => m.SwayTv), { loading });
+const SwayPhone = dynamic(() => import("./sway/Phone").then((m) => m.SwayPhone), { loading });
+const SwaySettings = dynamic(() => import("./sway/Settings").then((m) => m.SwaySettings), { loading: noFallback });
+const SwayHostMenuSection = dynamic(() => import("./sway/Phone").then((m) => m.SwayHostMenuSection), {
+  loading: noFallback,
+});
+
+const ThinkTv = dynamic(() => import("./thinkalike/screens").then((m) => m.ThinkTv), { loading });
+const ThinkPhone = dynamic(() => import("./thinkalike/screens").then((m) => m.ThinkPhone), { loading });
+const ThinkSettings = dynamic(() => import("./thinkalike/screens").then((m) => m.ThinkSettings), {
+  loading: noFallback,
+});
+
+const TwoTruthsTv = dynamic(() => import("./twotruths/screens").then((m) => m.TwoTruthsTv), { loading });
+const TwoTruthsPhone = dynamic(() => import("./twotruths/screens").then((m) => m.TwoTruthsPhone), { loading });
+const TwoTruthsSettings = dynamic(() => import("./twotruths/screens").then((m) => m.TwoTruthsSettings), {
+  loading: noFallback,
+});
+
+// Pure lobby summary / attention helpers live inline so importing SCREENS never
+// pulls any game's screen or physics bundle into the initial entry chunk.
+const golfSummary = (s: { holes: number; seconds: number }) => [
+  `${s.holes} holes`,
+  `${s.seconds / 60} min per hole`,
+  "Fewest strokes wins",
+];
+const poolSummary = (s: { racks: number; seconds: number }) => [
+  s.racks === 3 ? "Best of three" : "One rack",
+  `${s.seconds}s shot clock`,
+  "Solo, head-to-head or teams",
+];
+const arcadeSummary = (s: { rounds: number; seconds: number; autoNext: boolean }) => [
+  `${s.rounds} rounds`,
+  `${s.seconds}s per round`,
+  s.autoNext ? "Automatic next round" : "Host controls reveals",
+];
+const roundSummary = (s: { rounds: number; seconds: number }) => [
+  `${s.rounds} rounds`,
+  `${s.seconds}s to answer`,
+];
+const mafiaSummary = (s: { discussionSeconds: number; revealRoles: boolean }) => [
+  "Secret roles",
+  `${s.discussionSeconds}s discussions`,
+  s.revealRoles ? "Roles revealed on elimination" : "Roles stay secret",
+];
+const doodleSummary = (s: { steps: number; drawSeconds: number }) => [
+  s.steps ? `Up to ${s.steps} passes` : "A pass per player",
+  `${s.drawSeconds}s to draw`,
+  "Just for laughs",
+];
+const thinkSummary = (s: { rounds: number; target: number; seconds: number; sheep: boolean }) => [
+  `${s.rounds} questions`,
+  s.target ? `First to ${s.target}` : "Every question",
+  `${s.seconds}s to answer`,
+  s.sheep ? "🐑 Black sheep on" : "No black sheep",
+];
+const twoTruthsSummary = (s: { writeSeconds: number; voteSeconds: number }) => [
+  `${s.writeSeconds / 60} min to write`,
+  `${s.voteSeconds}s to guess`,
+];
+const swayNeedsAttention = (game: SwayView) =>
+  Boolean(game.host && (game.host.reports > 0 || game.host.skipRequests > 0));
+
+const arcadeScreens = {
+  Tv: ArcadeTv,
+  Phone: ArcadePhone,
+  Settings: ArcadeSettings,
+  summary: arcadeSummary,
+} as GameScreens;
+
+const roundScreens = {
+  Tv: RoundTv,
+  Phone: RoundPhone,
+  Settings: RoundSettings,
+  summary: roundSummary,
+} as GameScreens;
+
 export const SCREENS: Partial<Record<GameId, GameScreens>> = {
   minigolf: {
     Tv: GolfTv,
@@ -127,34 +185,11 @@ export const SCREENS: Partial<Record<GameId, GameScreens>> = {
       "oneletter",
       "taptarget",
       "riskit",
-    ].map((id) => [
-      id,
-      {
-        Tv: ArcadeTv,
-        Phone: ArcadePhone,
-        Settings: ArcadeSettings,
-        summary: arcadeSummary,
-      } as GameScreens,
-    ]),
+    ].map((id) => [id, arcadeScreens]),
   ),
-  bluff: {
-    Tv: RoundTv,
-    Phone: RoundPhone,
-    Settings: RoundSettings,
-    summary: roundSummary,
-  } as GameScreens,
-  trivia: {
-    Tv: RoundTv,
-    Phone: RoundPhone,
-    Settings: RoundSettings,
-    summary: roundSummary,
-  } as GameScreens,
-  closecall: {
-    Tv: RoundTv,
-    Phone: RoundPhone,
-    Settings: RoundSettings,
-    summary: roundSummary,
-  } as GameScreens,
+  bluff: roundScreens,
+  trivia: roundScreens,
+  closecall: roundScreens,
   mafia: {
     Tv: MafiaTv,
     Phone: MafiaPhone,

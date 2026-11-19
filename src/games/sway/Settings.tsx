@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { DECKS } from "@/content";
+import { DECKS } from "@/content/meta";
 import type { HubView } from "@/lib/hub/view";
 import { Choice } from "@/components/game";
 import type { Settings, SettingsPatch } from "./types";

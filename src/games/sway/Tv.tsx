@@ -15,7 +15,7 @@ import {
   sideLabels,
   useFlip,
 } from "@/components/ui";
-import { KEEP_MS, TIMER_PRESETS } from "./engine";
+import { KEEP_MS, TIMER_PRESETS } from "./constants";
 import { cardTitle, swayHighlights, toRoomView, type RoomView } from "./adapter";
 import type { SwayView } from "./view";
 

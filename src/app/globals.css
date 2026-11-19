@@ -478,3 +478,28 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outlin
 
 .action-toast {top:calc(10px + env(safe-area-inset-top));animation:toast-drop .2s ease-out;}
 @keyframes toast-drop {from {opacity:0;transform:translateY(-8px);} to {opacity:1;transform:none;}}
+
+/* Embedded 1024x640 mirrored TV stage inside RoomScreen / SplitRoomScreen.
+   Establishes a containing block so fixed overlays (confetti, card-intro,
+   urgent-edge) and TV vw/vh rules stay strictly contained without an iframe. */
+.embedded-tv {
+  contain: layout paint style;
+  transform: translateZ(0);
+}
+.embedded-tv .confetti,
+.embedded-tv .card-intro,
+.embedded-tv .urgent-edge { position: absolute; }
+.embedded-tv .game-kicker { font-size: 0.95rem; }
+.embedded-tv .game-title { font-size: 2.9rem; }
+.embedded-tv .tv-option { padding: 1rem; }
+.embedded-tv .tv-option .option-text { font-size: 1.3rem; }
+.embedded-tv .tv-options-big .option-text { font-size: 2.05rem; }
+.embedded-tv .sports-tv .game-title { font-size: 41px; }
+.embedded-tv .sports-board { max-height: 340px; }
+.embedded-tv .tv-letter-board { width: min(100%, 371px); }
+.embedded-tv .tv-big-tile { width: 179px; height: 179px; font-size: 128px; }
+.embedded-tv .tv-word-tile { width: 64px; height: 64px; font-size: 38px; }
+.embedded-tv .tv-code-slot { width: 83px; height: 102px; font-size: 58px; }
+.embedded-tv .tv-tray-tile { width: 54px; height: 54px; font-size: 32px; }
+.embedded-tv .tv-answer-board { width: min(100%, 166px); }
+.embedded-tv .tv-hero-word { font-size: 7rem; }

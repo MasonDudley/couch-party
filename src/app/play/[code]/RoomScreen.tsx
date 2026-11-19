@@ -1,55 +1,19 @@
 "use client";
 
 // Compact 1-line live room status bar with an opt-in, unrotated, scrollable
-// room-screen modal, plus a desktop lg: split-screen pane. Both keep the TV
-// view inside an isolated <iframe> (/tv/[code]?screen) so TV vw/vh/dvh/fixed
-// CSS cannot bleed into /play/[code] and useSportsAudio() cannot execute
-// against the phone's unlocked AudioContext.
+// room-screen modal, plus a desktop lg: split-screen pane. Both render the
+// shared MirrorTvScreen directly inside a CSS-contained 1024×640 stage with
+// audio={false}, avoiding a duplicate iframe Next.js app load while keeping TV
+// overlays and audio strictly isolated from the phone controller.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { HubView } from "@/lib/hub/view";
-import { ROOM_SCREEN_READY, ROOM_SCREEN_VIEW } from "@/lib/client/roomScreen";
+import { MirrorTvScreen } from "@/components/TvScreen";
 import { shareOrCopy } from "@/lib/client/share";
 import { spectatorUrl } from "@/lib/client/spectator";
 
 const W = 1024;
 const H = 640;
-
-function useRoomScreenBridge(
-  view: HubView,
-  serverNow: () => number,
-  active: boolean,
-) {
-  const iframe = useRef<HTMLIFrameElement>(null);
-  const latest = useRef({ view, serverNow });
-
-  const post = useCallback(() => {
-    const { view: v, serverNow: now } = latest.current;
-    iframe.current?.contentWindow?.postMessage(
-      { type: ROOM_SCREEN_VIEW, view: v, offset: now() - Date.now() },
-      window.location.origin,
-    );
-  }, []);
-
-  // A newly mounted frame says it's ready; answer with the current snapshot.
-  useEffect(() => {
-    if (!active) return;
-    const onMessage = (e: MessageEvent) => {
-      if (e.origin !== window.location.origin || e.source !== iframe.current?.contentWindow) return;
-      if ((e.data as { type?: string })?.type === ROOM_SCREEN_READY) post();
-    };
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
-  }, [active, post]);
-
-  // …and every fresh snapshot while the frame is mounted.
-  useEffect(() => {
-    latest.current = { view, serverNow };
-    if (active) post();
-  }, [view, serverNow, post, active]);
-
-  return iframe;
-}
 
 function useShareBigScreen(code: string, spectatorToken: string | null | undefined) {
   const [bigScreenCopied, setBigScreenCopied] = useState(false);
@@ -111,7 +75,7 @@ function getRoomScreenStatus(
           : null;
   const timerLabel = isPaused ? "⏸️ Paused" : shownSeconds !== null ? `⏱️ ${shownSeconds}s` : null;
   const urgent = !isPaused && shownSeconds !== null && shownSeconds <= 5;
-  return { primaryStatus, timerLabel, urgent };
+  return { primaryStatus, timerLabel, urgent, isPaused, shownSeconds };
 }
 
 export function RoomScreen({
@@ -128,7 +92,6 @@ export function RoomScreen({
   paused?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const iframe = useRoomScreenBridge(view, serverNow, open);
   const { bigScreenCopied, bigScreenError, shareBigScreen } = useShareBigScreen(code, view.spectatorToken);
 
   useEffect(() => {
@@ -145,7 +108,12 @@ export function RoomScreen({
     };
   }, [open]);
 
-  const { primaryStatus, timerLabel, urgent } = getRoomScreenStatus(view, serverNow, seconds, paused);
+  const { primaryStatus, timerLabel, urgent, isPaused, shownSeconds } = getRoomScreenStatus(
+    view,
+    serverNow,
+    seconds,
+    paused,
+  );
 
   return (
     <>
@@ -210,13 +178,18 @@ export function RoomScreen({
             </p>
           )}
           <div className="safe-bottom min-h-0 flex-1 overflow-auto overscroll-contain pt-3 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]">
-            <iframe
-              ref={iframe}
-              src={`/tv/${code}?screen`}
-              title="Room screen"
-              className="mx-auto block shrink-0 rounded-2xl border border-line bg-bg shadow-2xl"
+            <div
+              className="mx-auto shrink-0 overflow-hidden rounded-2xl border border-line bg-bg shadow-2xl"
               style={{ width: W, height: H }}
-            />
+            >
+              <MirrorTvScreen
+                view={view}
+                seconds={shownSeconds ?? 0}
+                paused={isPaused}
+                timed={shownSeconds !== null}
+                embedded
+              />
+            </div>
           </div>
         </div>
       )}
@@ -226,8 +199,8 @@ export function RoomScreen({
 
 /**
  * Desktop lg: split-screen shared display pane for single-monitor laptop players.
- * Keeps the TV layout inside a scaled 1024×640 iframe so vw/vh/fixed CSS and
- * TV audio stay completely isolated from the phone controller pane.
+ * Renders the shared MirrorTvScreen directly inside a scaled 1024×640 CSS-contained
+ * stage with audio={false}, avoiding a duplicate iframe app load.
  */
 export function SplitRoomScreen({
   code,
@@ -244,7 +217,6 @@ export function SplitRoomScreen({
   paused?: boolean;
   onHide: () => void;
 }) {
-  const iframe = useRoomScreenBridge(view, serverNow, true);
   const stageRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.65);
   const { bigScreenCopied, bigScreenError, shareBigScreen } = useShareBigScreen(code, view.spectatorToken);
@@ -271,7 +243,12 @@ export function SplitRoomScreen({
     return () => ro.disconnect();
   }, []);
 
-  const { primaryStatus, timerLabel, urgent } = getRoomScreenStatus(view, serverNow, seconds, paused);
+  const { primaryStatus, timerLabel, urgent, isPaused, shownSeconds } = getRoomScreenStatus(
+    view,
+    serverNow,
+    seconds,
+    paused,
+  );
 
   return (
     <aside
@@ -324,18 +301,24 @@ export function SplitRoomScreen({
           className="relative shrink-0 overflow-hidden rounded-2xl border border-line bg-bg shadow-2xl"
           style={{ width: Math.round(W * scale), height: Math.round(H * scale) }}
         >
-          <iframe
-            ref={iframe}
-            src={`/tv/${code}?screen`}
-            title="Shared room screen"
-            className="block border-0 bg-bg"
+          <div
+            data-room-screen-scale
+            className="bg-bg"
             style={{
               width: W,
               height: H,
               transform: `scale(${scale})`,
               transformOrigin: "top left",
             }}
-          />
+          >
+            <MirrorTvScreen
+              view={view}
+              seconds={shownSeconds ?? 0}
+              paused={isPaused}
+              timed={shownSeconds !== null}
+              embedded
+            />
+          </div>
         </div>
       </div>
     </aside>

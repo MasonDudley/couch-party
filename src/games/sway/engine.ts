@@ -4,31 +4,10 @@ import { BUILTIN_CARDS } from "@/content";
 import { clampText, GameError, noTimer, num, obj, pick, shuffle, startTimer, str, timerAction, timerExpired } from "@/lib/hub/kit";
 import type { GameCtx } from "@/lib/hub/module";
 import type { Actor } from "@/lib/hub/types";
+import { DEFAULT_SETTINGS, KEEP_MS, LIMITS, SPLIT_MS, TIMER_PRESETS } from "./constants";
 import type { Card, Heat, KeepState, Phase, RoundResult, Settings, Side, Stats, Submission, SwayAction, SwayState } from "./types";
 
-export const SPLIT_MS = 7_000;
-export const KEEP_MS = 20_000;
-
-export const TIMER_PRESETS = {
-  quick: { opening: 10, discussion: 60, final: 10 },
-  standard: { opening: 15, discussion: 90, final: 15 },
-  long: { opening: 20, discussion: 150, final: 20 },
-} as const;
-
-export const LIMITS = { statement: 140, side: 60, context: 160, topic: 60 };
-
-export const DEFAULT_SETTINGS: Settings = {
-  mode: "classic",
-  decks: ["hottakes"],
-  maxHeat: 2,
-  rounds: 5,
-  timerPreset: "standard",
-  crowd: { cardsPerPlayer: 2, format: "any", pool: "mixed", topic: "" },
-  useHouseDeck: false,
-  keepThreshold: "sixty",
-  authorReveal: "end",
-  skipThreshold: 0,
-};
+export { DEFAULT_SETTINGS, KEEP_MS, LIMITS, SPLIT_MS, TIMER_PRESETS };
 
 // ---------------------------------------------------------------------------
 // Helpers

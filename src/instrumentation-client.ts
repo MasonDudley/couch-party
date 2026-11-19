@@ -13,4 +13,3 @@ import "core-js/actual/promise/all-settled";
 import "core-js/actual/promise/any";
 import "core-js/actual/global-this";
 import "core-js/actual/queue-microtask";
-import "core-js/actual/structured-clone";

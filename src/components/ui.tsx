@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import QRCode from "qrcode";
-import { DECKS } from "@/content";
+import { DECKS } from "@/content/meta";
 import type { PublicCard } from "@/games/sway/view";
 import type { Side } from "@/games/sway/types";
 
@@ -301,7 +300,17 @@ export function Avatar({
 export function QR({ value, size = 280 }: { value: string; size?: number }) {
   const [svg, setSvg] = useState<string>("");
   useEffect(() => {
-    QRCode.toString(value, { type: "svg", margin: 1, color: { dark: "#0e0b1f", light: "#ffffff" } }).then(setSvg);
+    let alive = true;
+    void import("qrcode")
+      .then(({ default: QRCode }) =>
+        QRCode.toString(value, { type: "svg", margin: 1, color: { dark: "#0e0b1f", light: "#ffffff" } }),
+      )
+      .then((out) => {
+        if (alive) setSvg(out);
+      });
+    return () => {
+      alive = false;
+    };
   }, [value]);
   return (
     <div

@@ -3,7 +3,6 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HubView } from "@/lib/hub/view";
-import { ROOM_SCREEN_READY, ROOM_SCREEN_VIEW } from "@/lib/client/roomScreen";
 import type { SwayState } from "@/games/sway/types";
 import type { SwayView } from "@/games/sway/view";
 import type { MafiaView, State as MafiaState } from "@/games/mafia/module";
@@ -540,7 +539,7 @@ describe("Phase 2B Item 2: MafiaPhone reveals, dead/spectator views, and MafiaTv
 });
 
 describe("Phase 2B Item 3: G8 RoomScreen simplify", () => {
-  it("replaces the always-on 0.33x inline iframe with a 1-line status bar and an unrotated, scrollable opt-in modal keeping iframe isolation", async () => {
+  it("replaces the always-on 0.33x inline iframe with a 1-line status bar and an unrotated, scrollable opt-in modal rendering MirrorTvScreen directly without an iframe", async () => {
     const r = makeRoom(5, (h) => {
       h.selectedGame = "thinkalike";
       h.noTv = true;
@@ -564,13 +563,14 @@ describe("Phase 2B Item 3: G8 RoomScreen simplify", () => {
       ),
     );
 
-    // Default closed state: 1-line live status bar, NO inline iframe at all.
+    // Default closed state: 1-line live status bar, NO inline iframe or TV stage at all.
     const bar = container.querySelector('section[aria-label="Room status"]');
     expect(bar).not.toBeNull();
     expect(bar!.textContent).toContain("3/5 locked in");
     expect(bar!.textContent).toContain("24s");
     expect(bar!.textContent).toContain("Room screen");
     expect(container.querySelector("iframe")).toBeNull();
+    expect(container.querySelector("[data-room-screen-stage]")).toBeNull();
 
     // Open opt-in modal.
     const openBtn = bar!.querySelector("button")!;
@@ -581,46 +581,33 @@ describe("Phase 2B Item 3: G8 RoomScreen simplify", () => {
     expect(dialog).not.toBeNull();
     expect(document.body.style.overflow).toBe("hidden");
 
-    const iframe = dialog!.querySelector("iframe")!;
-    expect(iframe).not.toBeNull();
-    expect(iframe.getAttribute("src")).toBe("/tv/ROOM?screen");
-    // Scrollable (no pointer-events-none) and unrotated (no rotate(90deg) or scale transform).
-    expect(iframe.className).not.toContain("pointer-events-none");
-    expect(iframe.style.transform).toBe("");
+    // Renders directly inside a CSS-contained 1024x640 stage without loading an iframe.
+    expect(dialog!.querySelector("iframe")).toBeNull();
+    const stage = dialog!.querySelector("[data-room-screen-stage]") as HTMLElement | null;
+    expect(stage).not.toBeNull();
+    expect(stage!.className).toContain("embedded-tv");
+    expect(stage!.className).not.toContain("pointer-events-none");
+    expect(stage!.textContent).toContain("ROOM");
+    expect(stage!.textContent).toContain("Think Alike");
+    // Scrollable and unrotated (no rotate(90deg) or scale transform on the modal stage).
+    const frame = stage!.parentElement as HTMLElement;
+    expect(frame.style.width).toBe("1024px");
+    expect(frame.style.height).toBe("640px");
+    expect(frame.style.transform).toBe("");
     expect(dialog!.innerHTML).not.toContain("rotate(90deg)");
     expect(dialog!.querySelector(".overflow-auto")).not.toBeNull();
 
-    // Responds to ROOM_SCREEN_READY postMessage with ROOM_SCREEN_VIEW.
-    const postSpy = vi.fn();
-    Object.defineProperty(iframe, "contentWindow", {
-      value: { postMessage: postSpy },
-      configurable: true,
-    });
-    await act(async () => {
-      window.dispatchEvent(
-        new MessageEvent("message", {
-          origin: window.location.origin,
-          source: iframe.contentWindow as unknown as Window,
-          data: { type: ROOM_SCREEN_READY },
-        }),
-      );
-    });
-    expect(postSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ type: ROOM_SCREEN_VIEW, view: hub }),
-      window.location.origin,
-    );
-
-    // Close via Escape unmounts iframe and restores body scroll.
+    // Close via Escape unmounts stage and restores body scroll.
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     });
     expect(container.querySelector('[role="dialog"]')).toBeNull();
-    expect(container.querySelector("iframe")).toBeNull();
+    expect(container.querySelector("[data-room-screen-stage]")).toBeNull();
     expect(document.body.style.overflow).toBe("");
   });
 
   it("renders the toggleable status bar + opt-in modal in both TV (noTv: false) and phones-only (noTv: true) rooms, and preserves HostLobby bottom clearance", async () => {
-    // 1. TV room (noTv: false) while a game is running (minigolf) — status bar works, no inline iframe, no direct GolfTv audio mount.
+    // 1. TV room (noTv: false) while a game is running (minigolf) — status bar works, no inline iframe, no direct GolfTv mount while closed.
     const tvRoom = makeRoom(3, (h) => {
       h.selectedGame = "minigolf";
       h.noTv = false;
@@ -634,10 +621,12 @@ describe("Phase 2B Item 3: G8 RoomScreen simplify", () => {
     expect(bar).not.toBeNull();
     expect(bar!.textContent).toContain("18s");
     expect(container.querySelector("iframe")).toBeNull();
+    expect(container.querySelector("[data-room-screen-stage]")).toBeNull();
 
     // Toggle modal open & close in a TV room.
     await act(async () => bar!.querySelector("button")!.click());
-    expect(container.querySelector('[role="dialog"][aria-label="Room screen"] iframe')).not.toBeNull();
+    expect(container.querySelector('[role="dialog"][aria-label="Room screen"] iframe')).toBeNull();
+    expect(container.querySelector('[role="dialog"][aria-label="Room screen"] [data-room-screen-stage]')).not.toBeNull();
     const closeBtn = [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Close"))!;
     await act(async () => closeBtn.click());
     expect(container.querySelector('[role="dialog"]')).toBeNull();

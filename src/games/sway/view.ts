@@ -3,7 +3,7 @@
 
 import type { GameCtx, GameMeta } from "@/lib/hub/module";
 import type { Mood } from "@/lib/client/music";
-import { DECKS } from "@/content";
+import { DECKS } from "@/content/meta";
 import { skipThreshold } from "./engine";
 import type { Card, Phase, RoundResult, Settings, Side, Submission, SwayState } from "./types";
 

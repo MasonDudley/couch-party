@@ -4,7 +4,7 @@
 // /api/rooms/[code]/house (host seat), which share the same request shapes.
 
 import { useEffect, useState } from "react";
-import { DECKS } from "@/content";
+import { DECKS } from "@/content/meta";
 import type { Card, Heat } from "@/games/sway/types";
 import { CardFace } from "@/components/ui";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
