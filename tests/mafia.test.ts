@@ -134,6 +134,7 @@ describe("Mafia", () => {
     const deadMafiaView = r.view(m2).game!.view as MafiaView;
     const specView = r.view("spec").game!.view as MafiaView;
     expect(deadMafiaView.me!.alive).toBe(false);
+    expect(deadMafiaView.me!.teammates).toEqual([]);
     expect(deadMafiaView.me!.teamPicks).toEqual({});
     expect(specView.me!.spectator).toBe(true);
     expect(specView.me!.role).toBeNull();
@@ -163,5 +164,18 @@ describe("Mafia", () => {
       { day: 2, target: "p1", mafia: true },
     ]);
     expect((r.view("p2").game!.view as MafiaView).me!.intelHistory).toEqual([]);
+  });
+  it("withholds detective intel and history when the detective is killed on the night they investigate", () => {
+    const r = room();
+    fixed(r);
+    advance(r); // night 1
+    act(r, "p1", { type: "nightAction", target: "p3" }); // mafia kills detective
+    act(r, "p3", { type: "nightAction", target: "p1" }); // detective investigates mafia
+    advance(r); // dawn
+    expect(st(r).eliminated).toBe("p3");
+    const deadDet = (r.view("p3").game!.view as MafiaView).me!;
+    expect(deadDet.alive).toBe(false);
+    expect(deadDet.intel).toBeNull();
+    expect(deadDet.intelHistory).toEqual([]);
   });
 });

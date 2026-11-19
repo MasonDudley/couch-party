@@ -211,16 +211,19 @@ function view(s: State, viewerId: string | null) {
           target: s.actions[viewerId] ?? null,
           vote: s.votes[viewerId] ?? null,
           teammates:
-            role === "mafia"
+            alive && role === "mafia"
               ? Object.keys(s.roles).filter(
                   (id) => s.roles[id] === "mafia" && id !== viewerId,
                 )
               : [],
           intel:
-            role === "detective" && s.phase !== "night"
+            alive && role === "detective" && s.phase !== "night"
               ? (s.intel[viewerId] ?? null)
               : null,
-          intelHistory: role === "detective" ? (s.intelLog?.[viewerId] ?? []) : [],
+          intelHistory:
+            alive && role === "detective"
+              ? (s.intelLog?.[viewerId] ?? [])
+              : [],
           /** Living Mafia see where their teammates are aiming, so they can agree. */
           teamPicks:
             alive && role === "mafia" && s.phase === "night"
