@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { AVATARS, Avatar, COLORS, Logo } from "@/components/ui";
 import { clientId, profile, seats } from "@/lib/client/storage";
@@ -73,7 +74,7 @@ export function JoinForm({ code, notice, onRemoved }: { code: string; notice?: s
 
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 font-semibold">Pick an icon</legend>
-        <div className="grid grid-cols-8 gap-2">
+        <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">
           {AVATARS.map((a) => (
             <button
               type="button"
@@ -81,7 +82,7 @@ export function JoinForm({ code, notice, onRemoved }: { code: string; notice?: s
               aria-label={`Icon ${a}`}
               aria-pressed={a === avatar}
               onClick={() => setAvatar(a)}
-              className={`flex aspect-square items-center justify-center rounded-xl text-2xl ${a === avatar ? "bg-white/20 ring-2 ring-accent" : "bg-white/5"}`}
+              className={`flex h-12 min-h-11 min-w-11 items-center justify-center rounded-xl text-2xl sm:h-auto sm:aspect-square ${a === avatar ? "bg-white/20 ring-2 ring-accent" : "bg-white/5"}`}
             >
               {a}
             </button>
@@ -107,9 +108,12 @@ export function JoinForm({ code, notice, onRemoved }: { code: string; notice?: s
       </fieldset>
 
       {error && (
-        <p role="alert" className="text-center text-accent">
-          {error}
-        </p>
+        <div role="alert" className="flex flex-col items-center gap-2 text-center">
+          <p className="text-accent">{error}</p>
+          <Link href="/join" className="btn btn-ghost min-h-11 text-sm">
+            Enter a different code
+          </Link>
+        </div>
       )}
       <button className="btn btn-primary text-xl" disabled={busy || !name.trim()}>
         {busy ? "Joining…" : "Join the room"}

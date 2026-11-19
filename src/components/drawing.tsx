@@ -235,7 +235,7 @@ export function DrawingPad({
       aria-modal="true"
       aria-label="Whiteboard"
     >
-      <div className="flex items-center gap-2 px-3 pt-2 pb-1">
+      <div className="flex items-center gap-2 pt-[calc(0.5rem+env(safe-area-inset-top))] pb-1 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]">
         <p className="min-w-0 flex-1 text-base leading-tight font-bold break-words">
           <span className="text-muted">Draw: </span>
           {prompt}
@@ -315,7 +315,7 @@ export function DrawingPad({
           </svg>
         )}
       </div>
-      <div className="flex flex-col gap-2 px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
+      <div className="flex flex-col gap-2 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]">
         <div
           className="flex flex-wrap items-center justify-center gap-2"
           aria-label="Drawing tools"

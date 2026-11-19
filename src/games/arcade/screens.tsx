@@ -857,8 +857,9 @@ export function ArcadePhone({
     body = (
       <>
         <AnswerBox
-          key={me.words.length}
+          key={draft}
           submitted={null}
+          clearOnSubmit
           draftKey={`${draft}.answer`}
           label={`An answer beginning with ${g.letter}`}
           placeholder={`${g.category}…`}
@@ -924,8 +925,9 @@ export function ArcadePhone({
           </li>
         </ol>
         <AnswerBox
-          key={me.chain.length}
+          key={draft}
           submitted={null}
+          clearOnSubmit
           draftKey={`${draft}.word`}
           label="Your next word"
           placeholder={`Change one letter in ${me.chain[me.chain.length - 1]}`}

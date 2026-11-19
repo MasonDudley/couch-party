@@ -485,7 +485,7 @@ function HostLobby({ view, send }: { view: HubView; send: Send }) {
       {screens?.Settings && <screens.Settings hub={view} settings={view.settings} sendHub={send} />}
 
       <div className="h-24 lg:h-2" aria-hidden />
-      <div className="safe-bottom fixed inset-x-0 bottom-0 z-30 mx-auto max-w-lg border-t border-line bg-bg/95 px-4 pt-3 backdrop-blur lg:sticky lg:inset-x-auto lg:-mx-4 lg:-mb-8 lg:max-w-none">
+      <div className="safe-bottom fixed inset-x-0 bottom-0 z-30 mx-auto max-w-lg border-t border-line bg-bg/95 pt-3 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] backdrop-blur lg:sticky lg:inset-x-auto lg:-mx-4 lg:-mb-8 lg:max-w-none lg:px-4">
       <button className="btn btn-primary w-full min-h-16 text-xl shadow-2xl" disabled={!enough} onClick={() => send({ type: "startGame" })}>
         {enough ? `Start ${info.name}` : `Need ${info.minPlayers - view.players.length} more player${info.minPlayers - view.players.length === 1 ? "" : "s"}`}
       </button>
@@ -607,7 +607,7 @@ function TopBar({
   const score = (meta?.displayScores ?? meta?.scores)?.[me.id];
   const unit = meta?.scoreUnit ?? "pts";
   return (
-    <header className="sticky top-0 z-40 flex items-center gap-2.5 border-b border-white/10 bg-bg/95 px-4 py-3 backdrop-blur">
+    <header className="sticky top-0 z-40 flex items-center gap-2.5 border-b border-white/10 bg-bg/95 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-3 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] backdrop-blur">
       <button className="shrink-0 rounded-full" aria-label="Change your name or icon" onClick={onProfile}>
         <Avatar player={me} size={40} />
       </button>
@@ -629,7 +629,11 @@ function TopBar({
           {me.trophies > 0 && ` · 🏆 ${me.trophies}`}
         </div>
       </div>
-      {view.game?.view.meta.badge && view.game.view.meta.mood !== "recap" && <span className="hidden text-sm text-muted min-[380px]:inline">{view.game.view.meta.badge.replace(/^\D+/, "")}</span>}
+      {view.game?.view.meta.badge && view.game.view.meta.mood !== "recap" && (
+        <span className="hidden max-w-28 shrink-0 truncate text-sm text-muted min-[380px]:inline">
+          {view.game.view.meta.badge}
+        </span>
+      )}
       <span className="rounded-lg bg-white/10 px-2 py-1 font-display font-bold tracking-widest">{view.code}</span>
       <button
         type="button"

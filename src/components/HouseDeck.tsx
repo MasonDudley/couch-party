@@ -22,10 +22,10 @@ export function HouseDeckList({ endpoint, token, compact = false }: { endpoint: 
     let live = true;
     fetch(endpoint, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" })
       .then(async (res) => {
-        const body = await res.json();
+        const body = await res.json().catch(() => null);
         if (!live) return;
-        if (!res.ok) setError(body.error);
-        else setCards(body.cards);
+        if (!res.ok) setError(body?.error ?? "Couldn't load the house deck.");
+        else setCards(body?.cards ?? []);
       })
       .catch(() => live && setError("Couldn't load the house deck."));
     return () => {
@@ -34,15 +34,24 @@ export function HouseDeckList({ endpoint, token, compact = false }: { endpoint: 
   }, [endpoint, token, reload]);
 
   async function call(method: string, body?: object, query = "") {
-    const res = await fetch(`${endpoint}${query}`, {
-      method,
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    const json = await res.json();
-    setError(res.ok ? null : json.error);
-    setReload((n) => n + 1);
-    return res.ok;
+    try {
+      const res = await fetch(`${endpoint}${query}`, {
+        method,
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(json?.error ?? "Couldn't update the house deck. Try again.");
+        return false;
+      }
+      setError(null);
+      setReload((n) => n + 1);
+      return true;
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+      return false;
+    }
   }
 
   return (

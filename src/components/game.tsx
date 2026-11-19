@@ -151,6 +151,7 @@ export function AnswerBox({
   seconds,
   paused,
   autoSubmit = false,
+  clearOnSubmit = false,
 }: {
   label: string;
   placeholder?: string;
@@ -165,6 +166,8 @@ export function AnswerBox({
   seconds?: number | null;
   paused?: boolean;
   autoSubmit?: boolean;
+  /** Keep the input mounted, cleared, and focused across repeated submissions. */
+  clearOnSubmit?: boolean;
 }) {
   const [text, setText] = useState(() => {
     if (submitted !== null) return submitted;
@@ -179,13 +182,19 @@ export function AnswerBox({
   const [editing, setEditing] = useState(submitted === null);
   const [busy, setBusy] = useState(false);
   const autoSent = useRef(false);
+  const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const submit = async (value: string) => {
     setBusy(true);
     const ok = await onSubmit(value);
     setBusy(false);
     if (ok) {
       if (navigator.vibrate) navigator.vibrate(20);
-      setEditing(false);
+      if (clearOnSubmit) {
+        setText("");
+        inputRef.current?.focus();
+      } else {
+        setEditing(false);
+      }
       if (draftKey)
         try {
           localStorage.removeItem(draftKey);
@@ -231,33 +240,55 @@ export function AnswerBox({
     if (!text.trim()) return;
     await submit(text.trim());
   };
-  const Field = multiline ? "textarea" : "input";
+  const onChange = (
+    e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
+  ) => {
+    setText(e.target.value);
+    if (draftKey)
+      try {
+        localStorage.setItem(draftKey, e.target.value);
+      } catch {}
+  };
   return (
     <form onSubmit={send} className="flex flex-col gap-3">
       <label className="flex flex-col gap-2">
         <span className="font-semibold">{label}</span>
-        <Field
-          className={`field ${multiline ? "min-h-28" : ""}`}
-          value={text}
-          maxLength={maxLength}
-          placeholder={placeholder}
-          inputMode={inputMode}
-          enterKeyHint="send"
-          autoComplete="off"
-          onChange={(
-            e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
-          ) => {
-            setText(e.target.value);
-            if (draftKey)
-              try {
-                localStorage.setItem(draftKey, e.target.value);
-              } catch {}
-          }}
-        />
+        {multiline ? (
+          <textarea
+            ref={(el) => {
+              inputRef.current = el;
+            }}
+            className="field min-h-28"
+            value={text}
+            maxLength={maxLength}
+            placeholder={placeholder}
+            inputMode={inputMode}
+            enterKeyHint="send"
+            autoComplete="off"
+            onChange={onChange}
+          />
+        ) : (
+          <input
+            ref={(el) => {
+              inputRef.current = el;
+            }}
+            className="field"
+            value={text}
+            maxLength={maxLength}
+            placeholder={placeholder}
+            inputMode={inputMode}
+            enterKeyHint="send"
+            autoComplete="off"
+            onChange={onChange}
+          />
+        )}
       </label>
       <button
         className="btn btn-primary min-h-14 text-lg"
         disabled={busy || !text.trim()}
+        onMouseDown={(e) => {
+          if (clearOnSubmit) e.preventDefault();
+        }}
       >
         {busy ? "Sending…" : "Lock it in"}
       </button>

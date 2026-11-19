@@ -100,6 +100,13 @@ export function normalizeCode(code: string) {
   return code.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4);
 }
 
+/** Lightweight existence check used by /join before sending a player to /play/[code]. */
+export async function roomExists(code: string): Promise<boolean> {
+  if (code.length !== 4) return false;
+  const room = await getStore().getRoom(code);
+  return Boolean(room && room.state.hubVersion === 2);
+}
+
 // ---------------------------------------------------------------------------
 // Realtime ping: tells subscribed clients to refetch. Carries no game data.
 

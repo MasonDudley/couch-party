@@ -67,7 +67,7 @@ export function ProfileSheet({
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center" role="dialog" aria-modal="true" aria-label="Your name and icon">
       <button className="anim-fade absolute inset-0 bg-black/60" aria-label="Close" onClick={onClose} />
-      <div className="anim-sheet relative flex max-h-[88dvh] w-full max-w-lg flex-col gap-5 overflow-y-auto rounded-t-3xl border-t border-line bg-bg-2 px-5 pt-4 pb-8 shadow-2xl">
+      <div className="anim-sheet relative flex max-h-[88dvh] w-full max-w-lg flex-col gap-5 overflow-y-auto rounded-t-3xl border-t border-line bg-bg-2 pt-4 pb-[calc(2rem+env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] shadow-2xl">
         <form onSubmit={save} className="flex flex-col gap-5">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-2xl font-extrabold">You</h2>
@@ -91,7 +91,7 @@ export function ProfileSheet({
           </label>
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-2 font-semibold">Icon</legend>
-            <div className="grid grid-cols-8 gap-2">
+            <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">
               {AVATARS.map((a) => (
                 <button
                   type="button"
@@ -99,7 +99,7 @@ export function ProfileSheet({
                   aria-label={`Icon ${a}`}
                   aria-pressed={a === avatar}
                   onClick={() => setAvatar(a)}
-                  className={`flex aspect-square items-center justify-center rounded-xl text-2xl ${a === avatar ? "bg-white/20 ring-2 ring-accent" : "bg-white/5"}`}
+                  className={`flex h-12 min-h-11 min-w-11 items-center justify-center rounded-xl text-2xl sm:h-auto sm:aspect-square ${a === avatar ? "bg-white/20 ring-2 ring-accent" : "bg-white/5"}`}
                 >
                   {a}
                 </button>

@@ -94,13 +94,13 @@ export function HostMenu({
     <div className="fixed inset-0 z-50 flex items-end justify-center" role="dialog" aria-modal="true" aria-label="Host menu">
       <button className="anim-fade absolute inset-0 bg-black/60" aria-label="Close host menu" onClick={onClose} />
       <div className="anim-sheet relative flex max-h-[88dvh] w-full max-w-lg flex-col rounded-t-3xl border-t border-line bg-bg-2 shadow-2xl">
-        <div className="flex items-center justify-between px-5 pt-4 pb-3">
+        <div className="flex items-center justify-between pt-4 pb-3 pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))]">
           <h2 className="font-display text-2xl font-extrabold">⚙️ Host menu</h2>
           <button className="btn btn-ghost min-h-11 px-4 py-1" onClick={onClose}>
             Done
           </button>
         </div>
-        <div className="flex flex-col gap-6 overflow-y-auto px-5 pb-8">
+        <div className="flex flex-col gap-6 overflow-y-auto pt-0 pb-[calc(2rem+env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))]">
           {view.game && GameSection && <GameSection hub={view} game={view.game.view as never} sendGame={sendGame} onClose={onClose} />}
 
           <Section title="👥 Players">

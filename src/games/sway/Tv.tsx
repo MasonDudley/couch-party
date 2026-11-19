@@ -228,7 +228,7 @@ function Result({ view }: { view: RoomView }) {
   }, []);
 
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-[1fr_380px] gap-10">
+    <div className="grid min-h-0 flex-1 grid-cols-[1fr_380px] grid-rows-[minmax(0,1fr)] gap-10 overflow-hidden">
       {moved > 0 && after && <Confetti />}
       <div className="flex min-h-0 flex-col justify-center gap-6">
         <h1 className="anim-stamp font-display text-[min(4.5vw,7vh)] leading-none font-extrabold">{headline}</h1>
@@ -304,7 +304,7 @@ function Scoreboard({
   const before = (p: RoomView["players"][number]) => p.score - (gains[p.id] ?? 0);
   const sorted = [...players].sort((a, b) => (revealed ? b.score - a.score : before(b) - before(a)));
   return (
-    <aside className="panel flex min-h-0 flex-col gap-3 overflow-hidden p-6">
+    <aside className="panel flex min-h-0 flex-col gap-3 overflow-y-auto p-6 [scrollbar-width:none]">
       <h2 className="font-display text-3xl font-extrabold">Scores</h2>
       <div ref={ref} className="flex flex-col gap-3">
         {sorted.map((p, i) => (

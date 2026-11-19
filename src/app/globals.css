@@ -395,8 +395,8 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outlin
 .code-digit {width:58px;min-width:40px;height:76px;background:var(--panel);border:2px solid var(--line);border-radius:10px;font-family:var(--font-display),sans-serif;font-size:36px;font-weight:800;}
 .sort-list {display:flex;flex-direction:column;gap:8px;}
 .sort-row {display:flex;align-items:center;gap:10px;min-height:68px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);}
-.sort-row div button {width:36px;height:30px;font-size:22px;}
-.sort-handle {width:28px;align-self:stretch;touch-action:none;font-size:28px;color:var(--muted);}
+.sort-row div button {min-width:44px;min-height:44px;width:44px;height:44px;display:inline-flex;align-items:center;justify-content:center;font-size:22px;}
+.sort-handle {min-width:44px;min-height:44px;width:44px;display:inline-flex;align-items:center;justify-content:center;align-self:stretch;touch-action:none;font-size:28px;color:var(--muted);}
 .pattern-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
 .pattern-pad {display:flex;aspect-ratio:1.15;flex-direction:column;align-items:center;justify-content:center;gap:6px;border:3px solid var(--pad-color);border-radius:12px;background:var(--panel);color:var(--pad-color);}
 .pattern-pad strong {font-family:var(--font-display),sans-serif;font-size:42px;}

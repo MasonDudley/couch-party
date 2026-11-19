@@ -5,12 +5,15 @@ import { useState } from "react";
 import { Logo } from "@/components/ui";
 import { rememberTv } from "@/lib/client/device";
 import { initNoTvRoomAudio } from "@/lib/client/phoneAudio";
+import { extractRoomCode } from "@/lib/client/roomCode";
 import { unlockAudio } from "@/lib/client/sound";
 import { houseKey } from "@/lib/client/storage";
 
 export default function Join() {
   const router = useRouter();
   const [code, setCode] = useState("");
+  const [joining, setJoining] = useState(false);
+  const [joinProblem, setJoinProblem] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -35,10 +38,28 @@ export default function Join() {
     }
   }
 
-  function join(e: React.FormEvent) {
+  async function join(e: React.FormEvent) {
     e.preventDefault();
-    const clean = code.toUpperCase().replace(/[^A-Z]/g, "");
-    if (clean.length === 4) router.push(`/play/${clean}`);
+    const clean = extractRoomCode(code);
+    if (clean.length !== 4 || joining) return;
+    setJoining(true);
+    setJoinProblem(null);
+    try {
+      const res = await fetch(`/api/rooms/${clean}`, { method: "HEAD", cache: "no-store" });
+      if (res.ok) {
+        router.push(`/play/${clean}`);
+        return;
+      }
+      if (res.status === 404) {
+        setJoinProblem(`Room ${clean} wasn't found. Double-check the code or ask the host.`);
+      } else {
+        setJoinProblem("Couldn't check that room. Try again.");
+      }
+    } catch {
+      setJoinProblem("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setJoining(false);
+    }
   }
 
   return (
@@ -49,22 +70,40 @@ export default function Join() {
         </div>
         <p className="mt-3 text-lg text-muted">Party games for the whole group. Play on a TV, or just on your phones.</p>
 
-        <form onSubmit={join} className="anim-rise panel mt-10 flex flex-col gap-4 p-6 text-left" style={{ animationDelay: "300ms" }}>
+        <form onSubmit={(e) => void join(e)} className="anim-rise panel mt-10 flex flex-col gap-4 p-6 text-left" style={{ animationDelay: "300ms" }}>
           <label htmlFor="code" className="font-display text-2xl font-bold">
             Join a game
           </label>
-          <p className="-mt-2 text-muted">Enter the four-letter code from the TV or a friend&apos;s phone.</p>
+          <p className="-mt-2 text-muted">Enter the four-letter code from the TV or paste an invite link.</p>
           <input
             id="code"
             className="field text-center font-display text-4xl font-bold uppercase tracking-[0.4em]"
             value={code}
-            onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4))}
+            onChange={(e) => {
+              setCode(extractRoomCode(e.target.value));
+              setJoinProblem(null);
+            }}
+            onPaste={(e) => {
+              const pasted = e.clipboardData?.getData("text");
+              if (!pasted) return;
+              const extracted = extractRoomCode(pasted);
+              if (extracted || /https?:\/\//i.test(pasted) || /\.[a-z]{2,}\//i.test(pasted)) {
+                e.preventDefault();
+                setCode(extracted);
+                setJoinProblem(null);
+              }
+            }}
             placeholder="ABCD"
             autoComplete="off"
             autoCapitalize="characters"
           />
-          <button className="btn btn-primary text-xl" disabled={code.length !== 4}>
-            Join
+          {joinProblem && (
+            <p role="alert" className="text-sm font-semibold text-accent">
+              {joinProblem}
+            </p>
+          )}
+          <button className="btn btn-primary text-xl" disabled={code.length !== 4 || joining}>
+            {joining ? "Checking…" : "Join"}
           </button>
         </form>
 

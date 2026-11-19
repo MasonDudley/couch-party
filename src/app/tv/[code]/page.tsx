@@ -517,7 +517,7 @@ function Lobby({ view, joinUrl }: { view: HubView; joinUrl: string }) {
   const summary = SCREENS[view.selectedGame]?.summary?.(view.settings as never) ?? [];
   const host = view.players.find((p) => p.isHost);
   return (
-    <div className="tv-lobby grid min-h-0 flex-1 grid-cols-[auto_1fr] items-center gap-16">
+    <div className="tv-lobby grid min-h-0 flex-1 grid-cols-[auto_1fr] grid-rows-[minmax(0,1fr)] items-center gap-16">
       <div className="flex flex-col items-center gap-5 text-center">
         <div className="rounded-3xl p-2 shadow-[0_0_80px_-10px_var(--accent)]">
           <QR value={joinUrl} size={340} />
@@ -532,7 +532,7 @@ function Lobby({ view, joinUrl }: { view: HubView; joinUrl: string }) {
           {view.code}
         </span>
       </div>
-      <div className="flex min-h-0 flex-col gap-6">
+      <div className="flex max-h-full min-h-0 flex-col gap-6 overflow-y-auto pr-1">
         <div key={view.selectedGame} className="anim-pop panel flex items-center gap-6 p-6" style={{ borderColor: info.accent }}>
           <div className="text-7xl" aria-hidden>
             {info.emoji}
@@ -569,7 +569,7 @@ function Lobby({ view, joinUrl }: { view: HubView; joinUrl: string }) {
         {view.players.length === 0 ? (
           <p className="text-2xl text-muted">The first person to join becomes the host and picks the game from their phone.</p>
         ) : (
-          <div className="grid grid-cols-2 gap-3 2xl:grid-cols-3">
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-3">
             {view.players.map((p, i) => (
               <div key={p.id} className="anim-pop panel flex items-center gap-3 p-3">
                 <Avatar player={p} size={52} dim={!p.connected} className="anim-bob" style={{ animationDelay: `${(i % 5) * -0.6}s` }} />
@@ -598,38 +598,57 @@ function NewRoomButton({ code, token }: { code: string; token: string }) {
   const router = useRouter();
   const [armed, setArmed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (!armed) return;
     const t = setTimeout(() => setArmed(false), 5000);
     return () => clearTimeout(t);
   }, [armed]);
+  useEffect(() => {
+    if (!error) return;
+    const t = setTimeout(() => setError(null), 6000);
+    return () => clearTimeout(t);
+  }, [error]);
   const press = async () => {
     if (!armed) {
+      setError(null);
       setArmed(true);
       return;
     }
     setBusy(true);
+    setError(null);
     try {
       const res = await fetch(`/api/rooms/${code}/fresh`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
-      const body = await res.json();
-      if (res.ok && body.code) {
+      const body = await res.json().catch(() => null);
+      if (res.ok && body?.code) {
         displays.set(body.code, token);
         lastDisplay.set(body.code);
         router.replace(`/tv/${body.code}`);
+        return;
       }
+      setError(body?.error ?? "Couldn't start a new room. Try again.");
+    } catch {
+      setError("Couldn't reach the server. Try again.");
     } finally {
       setBusy(false);
       setArmed(false);
     }
   };
   return (
-    <button
-      className={`btn min-h-0 px-3 py-2 text-sm ${armed ? "btn-primary anim-pop" : "btn-ghost text-muted"}`}
-      onClick={press}
-      disabled={busy}
-    >
-      {busy ? "Starting…" : armed ? "Press again for a new room" : "🔄 New room"}
-    </button>
+    <div className="flex items-center gap-2">
+      <button
+        className={`btn min-h-0 px-3 py-2 text-sm ${armed ? "btn-primary anim-pop" : "btn-ghost text-muted"}`}
+        onClick={() => void press()}
+        disabled={busy}
+      >
+        {busy ? "Starting…" : armed ? "Press again for a new room" : "🔄 New room"}
+      </button>
+      {error && (
+        <span role="alert" className="max-w-64 text-sm font-semibold text-accent">
+          {error}
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -749,16 +768,17 @@ function Check() {
 function PlayerStrip({ view }: { view: HubView }) {
   const meta = view.game!.view.meta;
   const done = new Set(meta.doneIds ?? []);
+  const compact = view.players.length > 8;
   return (
-    <footer className="flex items-center justify-center gap-3 border-t border-white/10 bg-black/20 px-4 py-4">
+    <footer className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 overflow-x-auto border-t border-white/10 bg-black/20 px-4 py-3">
       {view.players.map((p) => {
         const isDone = done.has(p.id);
         return (
-          <div key={p.id} className="flex min-w-0 w-20 flex-col items-center gap-1" title={p.name}>
+          <div key={p.id} className="flex w-20 min-w-0 shrink-0 flex-col items-center gap-1" title={p.name}>
             <Avatar
               key={isDone ? "done" : "waiting"}
               player={p}
-              size={52}
+              size={compact ? 44 : 52}
               dim={!p.connected}
               badge={isDone ? <Check /> : null}
               className={isDone ? "anim-bump" : ""}

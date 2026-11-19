@@ -158,7 +158,7 @@ export function PhoneSoundSheet({
       aria-label="Sound on this device"
     >
       <button className="anim-fade absolute inset-0 bg-black/60" aria-label="Close sound settings" onClick={onClose} />
-      <div className="anim-sheet relative flex max-h-[88dvh] w-full max-w-lg flex-col gap-5 overflow-y-auto rounded-t-3xl border-t border-line bg-bg-2 px-5 pt-4 pb-8 shadow-2xl">
+      <div className="anim-sheet relative flex max-h-[88dvh] w-full max-w-lg flex-col gap-5 overflow-y-auto rounded-t-3xl border-t border-line bg-bg-2 pt-4 pb-[calc(2rem+env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] shadow-2xl">
         <div className="flex items-center justify-between">
           <h2 className="font-display text-2xl font-extrabold">{audioModeIcon(mode)} Sound on this device</h2>
           <button type="button" className="btn btn-ghost min-h-11 px-4 py-1" onClick={onClose}>

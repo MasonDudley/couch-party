@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { QR } from "@/components/ui";
+import { shareOrCopy } from "@/lib/client/share";
 import { spectatorPath, spectatorUrl } from "@/lib/client/spectator";
 
 /** Shareable invite link, code, QR code, and optional read-only second-screen spectator link. */
@@ -16,6 +17,7 @@ export function Invite({
 }) {
   const [copied, setCopied] = useState(false);
   const [bigScreenCopied, setBigScreenCopied] = useState(false);
+  const [shareError, setShareError] = useState<string | null>(null);
   const [showQr, setShowQr] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bigScreenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -33,34 +35,40 @@ export function Invite({
   }, []);
 
   const share = async () => {
-    try {
-      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
-        await navigator.share({ title: "Join my Couch Party", text: `Join my game with code ${code}`, url });
-        return;
-      }
-      await navigator.clipboard.writeText(url);
+    setShareError(null);
+    const result = await shareOrCopy({
+      title: "Join my Couch Party",
+      text: `Join my game with code ${code}`,
+      url,
+    });
+    if (result === "copied") {
       setCopied(true);
       if (timerRef.current) clearTimeout(timerRef.current);
       timerRef.current = setTimeout(() => setCopied(false), 2000);
-    } catch {}
+    } else if (result === "failed") {
+      setShareError(
+        url
+          ? `Couldn't copy automatically. Share this link: ${url}`
+          : `Couldn't copy automatically. Share room code ${code}.`,
+      );
+    }
   };
 
   const shareBigScreen = async () => {
     if (!bigScreenUrl) return;
-    try {
-      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
-        await navigator.share({
-          title: "Couch Party big screen",
-          text: `Open the big screen for room ${code} (view-only)`,
-          url: bigScreenUrl,
-        });
-        return;
-      }
-      await navigator.clipboard.writeText(bigScreenUrl);
+    setShareError(null);
+    const result = await shareOrCopy({
+      title: "Couch Party big screen",
+      text: `Open the big screen for room ${code} (view-only)`,
+      url: bigScreenUrl,
+    });
+    if (result === "copied") {
       setBigScreenCopied(true);
       if (bigScreenTimerRef.current) clearTimeout(bigScreenTimerRef.current);
       bigScreenTimerRef.current = setTimeout(() => setBigScreenCopied(false), 2000);
-    } catch {}
+    } else if (result === "failed") {
+      setShareError(`Couldn't copy automatically. Share this link: ${bigScreenUrl}`);
+    }
   };
 
   const bigScreenRow = bigScreenPath ? (
@@ -105,6 +113,11 @@ export function Invite({
           </button>
         </div>
         {bigScreenRow}
+        {shareError && (
+          <p role="alert" className="break-all text-xs font-semibold text-accent">
+            {shareError}
+          </p>
+        )}
         {showQr && (
           <div className="flex flex-col items-center gap-2 pt-1 text-center">
             <div className="rounded-2xl bg-white p-2">
@@ -134,6 +147,11 @@ export function Invite({
         {copied ? "✓ Link copied" : "📤 Share invite link"}
       </button>
       {bigScreenRow}
+      {shareError && (
+        <p role="alert" className="w-full break-all text-xs font-semibold text-accent">
+          {shareError}
+        </p>
+      )}
     </section>
   );
 }

@@ -55,11 +55,12 @@ export function TvRecap({
   disqualifiedIds?: string[];
 }) {
   const ranked = rank(hub, scores);
-  const top = ranked[0];
+  const eligible = ranked.filter((p) => !disqualifiedIds.includes(p.id));
+  const top = eligible[0];
   const winners = winnerIds
-    ? ranked.filter((p) => winnerIds.includes(p.id))
+    ? eligible.filter((p) => winnerIds.includes(p.id))
     : top && top.score > 0
-      ? ranked.filter((p) => p.score === top.score)
+      ? eligible.filter((p) => p.score === top.score)
       : [];
   const title =
     titleOverride ??
@@ -68,7 +69,6 @@ export function TvRecap({
       : winners.length > 1
         ? `It's a ${winners.length}-way tie!`
         : "That's a wrap!");
-  const eligible = ranked.filter((p) => !disqualifiedIds.includes(p.id));
   const podium = eligible.slice(0, 3);
   const order = [podium[1], podium[0], podium[2]].filter(Boolean);
   const heights: Record<number, string> = { 0: "h-[26vh]", 1: "h-[19vh]", 2: "h-[13vh]" };
@@ -199,6 +199,9 @@ export function PhoneRecap({
   const me = hub.me!;
   const ranked = rank(hub, scores);
   const eligible = ranked.filter((p) => !disqualifiedIds.includes(p.id));
+  const activeWinnerIds = winnerIds
+    ? eligible.filter((p) => winnerIds.includes(p.id)).map((p) => p.id)
+    : undefined;
   const score = scores[me.id] ?? 0;
   const meDisqualified = disqualifiedIds.includes(me.id);
   const rawRankNo = 1 + ranked.filter((p) => p.score > score).length;
@@ -209,8 +212,8 @@ export function PhoneRecap({
     !meDisqualified && eligible.filter((p) => p.score === score).length > 1;
   const won = meDisqualified
     ? false
-    : winnerIds
-      ? winnerIds.includes(me.id)
+    : activeWinnerIds
+      ? activeWinnerIds.includes(me.id)
       : rankNo === 1 && score > 0;
   const highlightCards =
     highlights.length > 0 ? (
@@ -235,7 +238,7 @@ export function PhoneRecap({
         ))}
       </div>
     ) : null;
-  if (!winnerIds?.length && ranked.every((p) => p.score <= 0))
+  if (!activeWinnerIds?.length && ranked.every((p) => p.score <= 0))
     return (
       <Status
         emoji="🎬"

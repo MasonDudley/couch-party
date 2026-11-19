@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { HubView } from "@/lib/hub/view";
 import { ROOM_SCREEN_READY, ROOM_SCREEN_VIEW } from "@/lib/client/roomScreen";
+import { shareOrCopy } from "@/lib/client/share";
 import { spectatorUrl } from "@/lib/client/spectator";
 
 const W = 1024;
@@ -52,6 +53,7 @@ function useRoomScreenBridge(
 
 function useShareBigScreen(code: string, spectatorToken: string | null | undefined) {
   const [bigScreenCopied, setBigScreenCopied] = useState(false);
+  const [bigScreenError, setBigScreenError] = useState<string | null>(null);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -62,24 +64,23 @@ function useShareBigScreen(code: string, spectatorToken: string | null | undefin
 
   const shareBigScreen = async () => {
     if (!spectatorToken || typeof window === "undefined") return;
+    setBigScreenError(null);
     const url = spectatorUrl(window.location.origin, code, spectatorToken);
-    try {
-      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
-        await navigator.share({
-          title: "Couch Party big screen",
-          text: `Open the big screen for room ${code} (view-only)`,
-          url,
-        });
-        return;
-      }
-      await navigator.clipboard.writeText(url);
+    const result = await shareOrCopy({
+      title: "Couch Party big screen",
+      text: `Open the big screen for room ${code} (view-only)`,
+      url,
+    });
+    if (result === "copied") {
       setBigScreenCopied(true);
       if (copyTimer.current) clearTimeout(copyTimer.current);
       copyTimer.current = setTimeout(() => setBigScreenCopied(false), 2000);
-    } catch {}
+    } else if (result === "failed") {
+      setBigScreenError(`Couldn't copy automatically. Share this link: ${url}`);
+    }
   };
 
-  return { bigScreenCopied, shareBigScreen };
+  return { bigScreenCopied, bigScreenError, shareBigScreen };
 }
 
 function getRoomScreenStatus(
@@ -128,7 +129,7 @@ export function RoomScreen({
 }) {
   const [open, setOpen] = useState(false);
   const iframe = useRoomScreenBridge(view, serverNow, open);
-  const { bigScreenCopied, shareBigScreen } = useShareBigScreen(code, view.spectatorToken);
+  const { bigScreenCopied, bigScreenError, shareBigScreen } = useShareBigScreen(code, view.spectatorToken);
 
   useEffect(() => {
     if (!open) return;
@@ -176,7 +177,7 @@ export function RoomScreen({
           aria-modal="true"
           aria-label="Room screen"
         >
-          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line bg-bg px-4 py-3">
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line bg-bg pt-[calc(0.75rem+env(safe-area-inset-top))] pb-3 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]">
             <div className="min-w-0">
               <div className="truncate font-display text-base font-extrabold">📺 Room screen</div>
               <div className="truncate text-xs text-muted">
@@ -203,7 +204,12 @@ export function RoomScreen({
               </button>
             </div>
           </div>
-          <div className="safe-bottom min-h-0 flex-1 overflow-auto overscroll-contain p-3">
+          {bigScreenError && (
+            <p role="alert" className="border-b border-line bg-bg px-4 py-2 text-xs font-semibold break-all text-accent">
+              {bigScreenError}
+            </p>
+          )}
+          <div className="safe-bottom min-h-0 flex-1 overflow-auto overscroll-contain pt-3 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]">
             <iframe
               ref={iframe}
               src={`/tv/${code}?screen`}
@@ -241,7 +247,7 @@ export function SplitRoomScreen({
   const iframe = useRoomScreenBridge(view, serverNow, true);
   const stageRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.65);
-  const { bigScreenCopied, shareBigScreen } = useShareBigScreen(code, view.spectatorToken);
+  const { bigScreenCopied, bigScreenError, shareBigScreen } = useShareBigScreen(code, view.spectatorToken);
 
   useEffect(() => {
     const el = stageRef.current;
@@ -305,6 +311,11 @@ export function SplitRoomScreen({
           </button>
         </div>
       </div>
+      {bigScreenError && (
+        <p role="alert" className="border-b border-white/10 bg-bg/95 px-5 py-2 text-xs font-semibold break-all text-accent">
+          {bigScreenError}
+        </p>
+      )}
       <div
         ref={stageRef}
         className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-4 xl:p-6"

@@ -568,6 +568,9 @@ function Board({
                   fontSize="13"
                   fontWeight="800"
                   fill="#fff"
+                  stroke="#11131a"
+                  strokeWidth="3"
+                  paintOrder="stroke"
                   transform={phone ? (golf ? "rotate(90)" : "rotate(-90)") : undefined}
                 >
                   {b.label}
@@ -692,6 +695,20 @@ function Controls({
     </div>
   );
 }
+function formatGolfWinners(names: string[]): string {
+  if (names.length === 0) return "Course complete";
+  if (names.length === 1) return `${names[0]} wins!`;
+  if (names.length === 2) return `${names[0]} & ${names[1]} win!`;
+  return `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]} win!`;
+}
+function poolTeamLabel(hub: HubView, g: PoolView, index: number): string {
+  const team = g.teams[index] ?? [];
+  if (team.length === 1) {
+    const solo = hub.players.find((p) => p.id === team[0])?.name;
+    if (solo) return solo;
+  }
+  return `Team ${index + 1}`;
+}
 function GolfScores({ hub, g }: { hub: HubView; g: GolfView }) {
   return (
     <div className="sports-scores">
@@ -706,8 +723,17 @@ function GolfScores({ hub, g }: { hub: HubView; g: GolfView }) {
           const person = hub.players.find((x) => x.id === id);
           return (
             <div key={id} className="sports-score-row">
-              <span>
-                {person?.avatar} {person?.name}
+              <span className="flex items-center gap-1.5">
+                {person?.color && (
+                  <span
+                    aria-hidden
+                    className="inline-block h-3 w-3 shrink-0 rounded-full border border-white/40"
+                    style={{ background: person.color }}
+                  />
+                )}
+                <span className="truncate">
+                  {person?.avatar} {person?.name}
+                </span>
               </span>
               <strong>
                 {p.total + (g.phase === "play" ? p.strokes : 0)}{" "}
@@ -736,15 +762,18 @@ function PoolTeams({ hub, g }: { hub: HubView; g: PoolView }) {
         .map((team, i) => (
           <div key={i} style={{ borderColor: i === 0 ? "#f6c46b" : "#63c7ef" }}>
             <p className="font-bold">
-              {!g.practice ? `Team ${i + 1}` : "Practice"} ·{" "}
+              {!g.practice ? poolTeamLabel(hub, g, i) : "Practice"} ·{" "}
               {g.groups[i] ?? (!g.practice ? "Open table" : "All balls")} ·{" "}
               {g.wins[i]} rack{g.wins[i] === 1 ? "" : "s"}
             </p>
-            <p className="text-sm text-muted">
-              {team
-                .map((id) => hub.players.find((p) => p.id === id)?.name)
-                .join(" · ")}
-            </p>
+            {(g.practice || team.length > 1) && (
+              <p className="text-sm text-muted">
+                {team
+                  .map((id) => hub.players.find((p) => p.id === id)?.name)
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            )}
             <div className="pool-ball-strip">
               {g.balls
                 .filter(
@@ -1081,14 +1110,18 @@ export function GolfTv({
     return (
       <Ready seconds={seconds} name={`Hole ${g.hole} · ${g.course.name}`} />
     );
-  const balls = Object.entries(g.players).flatMap(([id, p], i) =>
-    animated([{ id: 0, ...p.ball, sunk: p.holed }], p.shot, time).map((b) => ({
+  const balls = Object.entries(g.players).flatMap(([id, p], i) => {
+    const person = hub.players.find((x) => x.id === id);
+    return animated([{ id: 0, ...p.ball, sunk: p.holed }], p.shot, time).map((b) => ({
       ...b,
       id: i,
-      color: hub.players.find((x) => x.id === id)?.color,
-      label: String(i + 1),
-    })),
-  );
+      color: person?.color,
+      label: person?.name ? person.name.slice(0, 10) : String(i + 1),
+    }));
+  });
+  const winnerNames = g.winners
+    .map((id) => hub.players.find((p) => p.id === id)?.name)
+    .filter((name): name is string => Boolean(name));
   return (
     <div className="sports-tv">
       <section>
@@ -1098,11 +1131,7 @@ export function GolfTv({
             : `Hole ${g.hole} · Par ${g.course.par} · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} left`}
         </p>
         <h1 className="game-title">
-          {g.phase === "recap"
-            ? g.winners.length
-              ? `${g.winners.map((id) => hub.players.find((p) => p.id === id)?.name).join(" & ")} wins!`
-              : "Course complete"
-            : g.course.name}
+          {g.phase === "recap" ? formatGolfWinners(winnerNames) : g.course.name}
         </h1>
         <Board course={g.course} balls={balls} time={time-g.courseEpoch} />
         <p className="text-muted">
@@ -1265,10 +1294,10 @@ export function PoolPhone({
           title={
             g.winner === null
               ? g.rackWinner !== null
-                ? `Team ${g.rackWinner + 1} wins this rack`
+                ? `${poolTeamLabel(hub, g, g.rackWinner)} wins this rack`
                 : "Session complete"
               : !g.practice
-                ? `Team ${g.winner + 1} wins!`
+                ? `${poolTeamLabel(hub, g, g.winner)} wins!`
                 : "Practice rack cleared!"
           }
           body={
@@ -1342,11 +1371,11 @@ export function PoolTv({
           {g.phase === "recap"
             ? g.winner !== null
               ? !g.practice
-                ? `Team ${g.winner + 1} wins!`
+                ? `${poolTeamLabel(hub, g, g.winner)} wins!`
                 : "Rack cleared!"
               : "Thanks for playing"
             : g.phase === "rack"
-              ? `Team ${Number(g.rackWinner) + 1} wins the rack`
+              ? `${poolTeamLabel(hub, g, Number(g.rackWinner))} wins the rack`
               : `${name}’s shot`}
         </h1>
         <Board pool balls={animated(g.balls, g.shot, time)} time={time} />
