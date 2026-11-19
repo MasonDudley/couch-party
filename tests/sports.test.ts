@@ -362,6 +362,47 @@ describe("Pool rules and multiplayer turns", () => {
     expect(s.wins).toEqual([0, 0]);
     expect(r.hub.players[0].trophies).toBe(0);
   });
+  it("enrolls late joiners into the smaller team on startRack in 3-rack matches without affecting solo practice", () => {
+    const r = room("pool", 2, { racks: 3 }),
+      s = pool(r);
+    expect(s.teams).toEqual([["p0"], ["p1"]]);
+    // Two late joiners arrive during rack 1.
+    r.hub.players.push(
+      { ...r.hub.players[1], id: "p2", name: "Player 3" },
+      { ...r.hub.players[1], id: "p3", name: "Player 4" },
+    );
+    expect((r.view("p2").game!.view as PoolView).me).toBe(-1);
+    expect((r.view("p3").game!.view as PoolView).me).toBe(-1);
+
+    // Finish rack 1 -> host starts rack 2 -> late joiners balance across both teams.
+    s.phase = "rolling";
+    s.pending = { foul: null, keep: false, winner: 0 };
+    s.timer = startTimerForTest(r);
+    r.tick(1);
+    expect(s.phase).toBe("rack");
+    act(r, "p0", { type: "advance" });
+    expect(s.rack).toBe(2);
+    expect(s.teams).toEqual([
+      ["p0", "p2"],
+      ["p1", "p3"],
+    ]);
+    expect((r.view("p2").game!.view as PoolView).me).toBe(0);
+    expect((r.view("p3").game!.view as PoolView).me).toBe(1);
+
+    // Solo practice must not enroll late joiners into a second team.
+    const solo = room("pool", 1, { racks: 3 }),
+      ss = pool(solo);
+    solo.hub.players.push({ ...solo.hub.players[0], id: "late", name: "Late" });
+    ss.phase = "rolling";
+    ss.pending = { foul: null, keep: false, winner: 0 };
+    ss.timer = startTimerForTest(solo);
+    solo.tick(1);
+    expect(ss.phase).toBe("rack");
+    act(solo, "p0", { type: "advance" });
+    expect(ss.practice).toBe(true);
+    expect(ss.teams).toEqual([["p0"], []]);
+    expect((solo.view("late").game!.view as PoolView).me).toBe(-1);
+  });
 });
 function startTimerForTest(r: TestRoom) {
   return { endsAt: r.clock.now + 1, pausedMs: null, total: 1 };

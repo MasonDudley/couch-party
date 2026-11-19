@@ -183,7 +183,7 @@ function Board({
 }: {
   pool?: boolean;
   course?: Course;
-  balls: (Ball & { color?: string; label?: string })[];
+  balls: (Ball & { color?: string; label?: string; ghost?: boolean; opacity?: number })[];
   time: number;
   phone?: boolean;
   aim?: number;
@@ -204,7 +204,7 @@ function Board({
   const w = pool ? 1000 : (course?.w ?? 900),
     h = pool ? 500 : (course?.h ?? 500),
     ballR = pool ? 14 : 12,
-    ball = balls.find((b) => b.id === 0 && !b.sunk);
+    ball = balls.find((b) => b.id === 0 && !b.sunk && !b.ghost);
   const toCourse = (e: React.PointerEvent) => {
     const matrix = surface.current?.getScreenCTM();
     if (!matrix) return null;
@@ -522,7 +522,10 @@ function Board({
             <g
               key={b.id}
               transform={`translate(${b.x},${b.y})`}
-              filter={`url(#${id}shadow)`}
+              filter={b.ghost ? undefined : `url(#${id}shadow)`}
+              opacity={b.opacity ?? (b.ghost ? 0.45 : undefined)}
+              data-ghost={b.ghost ? "true" : undefined}
+              data-ball-id={b.id}
             >
               <circle
                 r={ballR}
@@ -772,11 +775,34 @@ function PoolTeams({ hub, g }: { hub: HubView; g: PoolView }) {
     </div>
   );
 }
+function golfOpponentBalls(
+  hub: HubView,
+  g: GolfView,
+  time: number,
+  excludeId: string | undefined,
+  opacity: number,
+) {
+  return Object.entries(g.players)
+    .filter(([pid]) => pid !== excludeId)
+    .flatMap(([pid, op], idx) => {
+      const person = hub.players.find((x) => x.id === pid);
+      return animated([{ id: idx + 1, ...op.ball, sunk: op.holed }], op.shot, time).map((b) => ({
+        ...b,
+        id: idx + 1,
+        color: person?.color,
+        label: person?.name ? person.name.slice(0, 10) : undefined,
+        ghost: true,
+        opacity,
+      }));
+    });
+}
 function GolfAim({
+  hub,
   g,
   time,
   send,
 }: {
+  hub: HubView;
   g: GolfView;
   time: number;
   send: SendFn;
@@ -795,7 +821,11 @@ function GolfAim({
     !p.done &&
     time >= p.until &&
     !busy;
-  const ball = animated([{ id: 0, ...p.ball, sunk: p.holed }], p.shot, time);
+  const watchingOthers = p.done && time >= p.until;
+  const myBall = animated([{ id: 0, ...p.ball, sunk: p.holed }], p.shot, time);
+  const others = golfOpponentBalls(hub, g, time, hub.me?.id, watchingOthers ? 0.72 : 0.42);
+  // Render ghosted opponent balls first so the player's own crisp ball stays on top.
+  const balls = [...others, ...myBall];
   const putt = async (a: number, power: number) => {
     setBusy(true);
     try {
@@ -857,7 +887,7 @@ function GolfAim({
     <>
       <Board
         course={g.course}
-        balls={ball}
+        balls={balls}
         time={time - g.courseEpoch}
         phone
         golf
@@ -871,14 +901,14 @@ function GolfAim({
           Water! Back to your last spot · +1 penalty
         </p>
       )}
-      {p.done && time >= p.until ? (
+      {watchingOthers ? (
         <Status
           emoji={p.holed ? "⛳" : "🏁"}
           title={p.holed ? `In ${p.strokes}!` : "Hole complete"}
           body={
             p.holed && p.strokes < g.course.par
               ? "Under par!"
-              : `This hole: ${p.strokes} strokes. Watch ${tv()} while the others finish.`
+              : `This hole: ${p.strokes} strokes. Watch ${tv(hub.noTv)} while the others finish.`
           }
         />
       ) : (
@@ -981,16 +1011,26 @@ export function GolfPhone({
       ) : g.me && g.canPlay ? (
         <GolfAim
           key={`${g.hole}.${hub.me?.id}.${g.me.strokes}`}
+          hub={hub}
           g={g}
           time={time}
           send={send}
         />
       ) : (
-        <Status
-          emoji="👋"
-          title="You're in for the next hole"
-          body={`Watch ${tv()} for now.`}
-        />
+        <>
+          <Board
+            course={g.course}
+            balls={golfOpponentBalls(hub, g, time, hub.me?.id, 0.72)}
+            time={time - g.courseEpoch}
+            phone
+            golf
+          />
+          <Status
+            emoji="👋"
+            title="You're in for the next hole"
+            body={`Watch ${tv(hub.noTv)} for now.`}
+          />
+        </>
       )}
       {hub.me?.isHost && g.phase !== "recap" && (
         <HostBar
@@ -1073,14 +1113,30 @@ export function GolfTv({
     </div>
   );
 }
+function PoolSpectatorBanner({ nextRack }: { nextRack: boolean }) {
+  return (
+    <div
+      role="status"
+      className="flex items-center justify-center gap-2 rounded-2xl border border-line bg-panel px-4 py-2.5 text-center text-sm font-semibold text-muted"
+    >
+      <span aria-hidden>👀</span>
+      <span>
+        <strong className="text-ink">Spectating this rack</strong>
+        {nextRack ? " · You'll join a team on the next rack." : " · You'll be in the next game."}
+      </span>
+    </div>
+  );
+}
 function PoolAim({
   g,
   time,
   send,
+  noTv,
 }: {
   g: PoolView;
   time: number;
   send: SendFn;
+  noTv: boolean;
 }) {
   const cue = g.balls.find((b) => b.id === 0)!,
     target =
@@ -1132,7 +1188,7 @@ function PoolAim({
         <p className="text-center text-muted">
           {g.phase === "rolling"
             ? "Balls are rolling…"
-            : `Watch the current shooter on ${tv()}.`}
+            : `Watch the current shooter on ${tv(noTv)}.`}
         </p>
       )}
     </>
@@ -1153,12 +1209,20 @@ export function PoolPhone({
 }) {
   const time = useClock(g.now, g.meta.pausedMs !== null, poolUntil(g)),
     send = (a: unknown) => sendGame({ ...(a as object), phaseId: g.phaseId }),
-    name = hub.players.find((p) => p.id === g.shooter)?.name ?? "Next player";
+    name = hub.players.find((p) => p.id === g.shooter)?.name ?? "Next player",
+    spectating = g.me === -1,
+    nextRack = !g.practice && g.settings.racks > 1 && g.winner === null;
   useSportsAudio([g.shot], time, true, audio);
   if (g.phase === "ready")
-    return <Ready seconds={seconds} name={`${name} breaks`} />;
+    return (
+      <>
+        {spectating && <PoolSpectatorBanner nextRack={nextRack} />}
+        <Ready seconds={seconds} name={`${name} breaks`} />
+      </>
+    );
   return (
     <>
+      {spectating && g.phase !== "recap" && <PoolSpectatorBanner nextRack={nextRack} />}
       <div className="flex justify-between gap-2">
         <h1 className="text-xl font-bold">
           {g.canShoot
@@ -1196,6 +1260,7 @@ export function PoolPhone({
           g={g}
           time={time}
           send={send}
+          noTv={hub.noTv}
         />
       )}
       <PoolTeams hub={hub} g={g} />

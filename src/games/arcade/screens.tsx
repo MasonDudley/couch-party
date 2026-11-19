@@ -824,7 +824,7 @@ export function ArcadePhone({
       <Status
         emoji="👋"
         title="You're in for the next round"
-        body={`Watch ${tv()} for now.`}
+        body={`Watch ${tv(hub.noTv)} for now.`}
       />
     );
   else if (g.phase === "study")
@@ -846,7 +846,7 @@ export function ArcadePhone({
       <Status
         emoji={me.solved ? "🏅" : "🔒"}
         title={me.solved ? "Challenge solved!" : "Your round is locked"}
-        body={`Watch ${tv()} while everyone else finishes.`}
+        body={`Watch ${tv(hub.noTv)} while everyone else finishes.`}
       />
     );
   else if (g.id === "wordrush")

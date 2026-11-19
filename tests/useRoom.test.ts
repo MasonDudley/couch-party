@@ -127,4 +127,23 @@ describe("Argon client room regressions", () => {
       Object.defineProperty(AbortSignal, "timeout", { value: origTimeout, configurable: true, writable: true });
     }
   });
+  it("Phase 4 Miss #10: wires body.joinOrigin from GET /api/rooms/[code] and never fetches /api/host-origin", async () => {
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      urls.push(url);
+      return response({ view: snapshot("LAN1"), joinOrigin: "http://192.168.1.42:3000" });
+    }));
+    await render("LAN1");
+    expect(urls).not.toContain("/api/host-origin");
+    expect(latest.joinOrigin).toBe("http://192.168.1.42:3000");
+
+    // When a response omits joinOrigin on a fresh room, falls back cleanly without hitting /api/host-origin.
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      urls.push(url);
+      return viewResponse(snapshot("LAN2"));
+    }));
+    await render("LAN2");
+    expect(urls).not.toContain("/api/host-origin");
+    expect(latest.joinOrigin).toBeTruthy();
+  });
 });

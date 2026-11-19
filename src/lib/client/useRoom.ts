@@ -111,7 +111,13 @@ export function useRoom(code: string, token: string | null, options?: { spectate
       } else {
         setError(null);
         setOffline(false);
-        accept((body as { view: RoomView }).view, sentAt);
+        const data = body as { view: RoomView; joinOrigin?: unknown };
+        if (typeof data.joinOrigin === "string" && data.joinOrigin) {
+          setJoinOrigin(data.joinOrigin);
+        } else if (typeof window !== "undefined") {
+          setJoinOrigin((prev) => prev ?? window.location.origin);
+        }
+        accept(data.view, sentAt);
       }
     } catch {
       if (session.current === sessionKey) setOffline(true);
@@ -124,18 +130,6 @@ export function useRoom(code: string, token: string | null, options?: { spectate
       }
     }
   }, [code, token, spectate, canFetch, sessionKey, accept]);
-
-  // Resolve a phone-reachable origin when the host opened localhost.
-  useEffect(() => {
-    const host = window.location.hostname;
-    if (host !== "localhost" && host !== "127.0.0.1") {
-      return;
-    }
-    fetch("/api/host-origin")
-      .then((r) => r.json())
-      .then((d: { origin?: string | null }) => setJoinOrigin(d.origin || window.location.origin))
-      .catch(() => setJoinOrigin(window.location.origin));
-  }, []);
 
   const stopped =
     error?.status === 401 ||

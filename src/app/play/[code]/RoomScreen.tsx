@@ -1,9 +1,10 @@
 "use client";
 
 // Compact 1-line live room status bar with an opt-in, unrotated, scrollable
-// room-screen modal. Keeps the TV view inside an isolated <iframe> so TV
-// vw/vh/dvh/fixed CSS cannot bleed into /play/[code] and useSportsAudio()
-// cannot execute against the phone's unlocked AudioContext.
+// room-screen modal, plus a desktop lg: split-screen pane. Both keep the TV
+// view inside an isolated <iframe> (/tv/[code]?screen) so TV vw/vh/dvh/fixed
+// CSS cannot bleed into /play/[code] and useSportsAudio() cannot execute
+// against the phone's unlocked AudioContext.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { HubView } from "@/lib/hub/view";
@@ -13,22 +14,43 @@ import { spectatorUrl } from "@/lib/client/spectator";
 const W = 1024;
 const H = 640;
 
-export function RoomScreen({
-  code,
-  view,
-  serverNow,
-  seconds,
-  paused,
-}: {
-  code: string;
-  view: HubView;
-  serverNow: () => number;
-  seconds?: number | null;
-  paused?: boolean;
-}) {
+function useRoomScreenBridge(
+  view: HubView,
+  serverNow: () => number,
+  active: boolean,
+) {
   const iframe = useRef<HTMLIFrameElement>(null);
   const latest = useRef({ view, serverNow });
-  const [open, setOpen] = useState(false);
+
+  const post = useCallback(() => {
+    const { view: v, serverNow: now } = latest.current;
+    iframe.current?.contentWindow?.postMessage(
+      { type: ROOM_SCREEN_VIEW, view: v, offset: now() - Date.now() },
+      window.location.origin,
+    );
+  }, []);
+
+  // A newly mounted frame says it's ready; answer with the current snapshot.
+  useEffect(() => {
+    if (!active) return;
+    const onMessage = (e: MessageEvent) => {
+      if (e.origin !== window.location.origin || e.source !== iframe.current?.contentWindow) return;
+      if ((e.data as { type?: string })?.type === ROOM_SCREEN_READY) post();
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [active, post]);
+
+  // …and every fresh snapshot while the frame is mounted.
+  useEffect(() => {
+    latest.current = { view, serverNow };
+    if (active) post();
+  }, [view, serverNow, post, active]);
+
+  return iframe;
+}
+
+function useShareBigScreen(code: string, spectatorToken: string | null | undefined) {
   const [bigScreenCopied, setBigScreenCopied] = useState(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -39,8 +61,8 @@ export function RoomScreen({
   }, []);
 
   const shareBigScreen = async () => {
-    if (!view.spectatorToken || typeof window === "undefined") return;
-    const url = spectatorUrl(window.location.origin, code, view.spectatorToken);
+    if (!spectatorToken || typeof window === "undefined") return;
+    const url = spectatorUrl(window.location.origin, code, spectatorToken);
     try {
       if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
         await navigator.share({
@@ -57,49 +79,21 @@ export function RoomScreen({
     } catch {}
   };
 
-  const post = useCallback(() => {
-    const { view: v, serverNow: now } = latest.current;
-    iframe.current?.contentWindow?.postMessage(
-      { type: ROOM_SCREEN_VIEW, view: v, offset: now() - Date.now() },
-      window.location.origin,
-    );
-  }, []);
+  return { bigScreenCopied, shareBigScreen };
+}
 
-  // A newly mounted frame says it's ready; answer with the current snapshot.
-  useEffect(() => {
-    const onMessage = (e: MessageEvent) => {
-      if (e.origin !== window.location.origin || e.source !== iframe.current?.contentWindow) return;
-      if ((e.data as { type?: string })?.type === ROOM_SCREEN_READY) post();
-    };
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
-  }, [post]);
-
-  // …and every fresh snapshot while the modal is open.
-  useEffect(() => {
-    latest.current = { view, serverNow };
-    if (open) post();
-  }, [view, serverNow, post, open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [open]);
-
+function getRoomScreenStatus(
+  view: HubView,
+  serverNow: () => number,
+  seconds?: number | null,
+  paused?: boolean,
+) {
   const meta = view.game?.view.meta;
   const playerIds = new Set(view.players.map((p) => p.id));
   const doneCount = meta?.doneIds ? meta.doneIds.filter((id) => playerIds.has(id)).length : null;
-  const primaryStatus =
-    doneCount !== null
+  const primaryStatus = !view.game
+    ? `Lobby · ${view.players.length} ${view.players.length === 1 ? "player" : "players"}`
+    : doneCount !== null
       ? `${doneCount}/${view.players.length} locked in`
       : meta?.mood === "recap"
         ? "Final scores"
@@ -116,6 +110,41 @@ export function RoomScreen({
           : null;
   const timerLabel = isPaused ? "⏸️ Paused" : shownSeconds !== null ? `⏱️ ${shownSeconds}s` : null;
   const urgent = !isPaused && shownSeconds !== null && shownSeconds <= 5;
+  return { primaryStatus, timerLabel, urgent };
+}
+
+export function RoomScreen({
+  code,
+  view,
+  serverNow,
+  seconds,
+  paused,
+}: {
+  code: string;
+  view: HubView;
+  serverNow: () => number;
+  seconds?: number | null;
+  paused?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const iframe = useRoomScreenBridge(view, serverNow, open);
+  const { bigScreenCopied, shareBigScreen } = useShareBigScreen(code, view.spectatorToken);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [open]);
+
+  const { primaryStatus, timerLabel, urgent } = getRoomScreenStatus(view, serverNow, seconds, paused);
 
   return (
     <>
@@ -186,5 +215,118 @@ export function RoomScreen({
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * Desktop lg: split-screen shared display pane for single-monitor laptop players.
+ * Keeps the TV layout inside a scaled 1024×640 iframe so vw/vh/fixed CSS and
+ * TV audio stay completely isolated from the phone controller pane.
+ */
+export function SplitRoomScreen({
+  code,
+  view,
+  serverNow,
+  seconds,
+  paused,
+  onHide,
+}: {
+  code: string;
+  view: HubView;
+  serverNow: () => number;
+  seconds?: number | null;
+  paused?: boolean;
+  onHide: () => void;
+}) {
+  const iframe = useRoomScreenBridge(view, serverNow, true);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(0.65);
+  const { bigScreenCopied, shareBigScreen } = useShareBigScreen(code, view.spectatorToken);
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const measure = () => {
+      const styles = window.getComputedStyle(el);
+      const padX = (parseFloat(styles.paddingLeft) || 0) + (parseFloat(styles.paddingRight) || 0);
+      const padY = (parseFloat(styles.paddingTop) || 0) + (parseFloat(styles.paddingBottom) || 0);
+      const availW = el.clientWidth - padX;
+      const availH = el.clientHeight - padY;
+      if (availW <= 0 || availH <= 0) return;
+      setScale(Math.max(0.25, Math.min(availW / W, availH / H)));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measure);
+      return () => window.removeEventListener("resize", measure);
+    }
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const { primaryStatus, timerLabel, urgent } = getRoomScreenStatus(view, serverNow, seconds, paused);
+
+  return (
+    <aside
+      aria-label="Shared room screen"
+      className="hidden lg:sticky lg:top-0 lg:flex lg:h-dvh lg:min-w-0 lg:flex-col lg:bg-bg-2/40"
+    >
+      <div className="flex h-[65px] shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-bg/95 px-5 backdrop-blur">
+        <div className="min-w-0">
+          <div className="truncate font-display text-base font-extrabold">📺 Shared screen</div>
+          <div className="flex items-center gap-2 truncate text-xs text-muted">
+            <span className="truncate">{primaryStatus}</span>
+            {timerLabel && (
+              <>
+                <span aria-hidden>·</span>
+                <span className={`shrink-0 tabular-nums ${urgent ? "font-bold text-accent" : ""}`}>{timerLabel}</span>
+              </>
+            )}
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {view.spectatorToken && (
+            <button
+              type="button"
+              className="btn btn-ghost min-h-9 shrink-0 px-3 py-1 text-xs"
+              onClick={() => void shareBigScreen()}
+            >
+              {bigScreenCopied ? "✓ Link copied" : "📺 Open on another device"}
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-ghost min-h-9 shrink-0 px-3 py-1 text-xs"
+            aria-label="Hide split screen"
+            onClick={onHide}
+          >
+            ✕ Hide
+          </button>
+        </div>
+      </div>
+      <div
+        ref={stageRef}
+        className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-4 xl:p-6"
+      >
+        <div
+          className="relative shrink-0 overflow-hidden rounded-2xl border border-line bg-bg shadow-2xl"
+          style={{ width: Math.round(W * scale), height: Math.round(H * scale) }}
+        >
+          <iframe
+            ref={iframe}
+            src={`/tv/${code}?screen`}
+            title="Shared room screen"
+            className="block border-0 bg-bg"
+            style={{
+              width: W,
+              height: H,
+              transform: `scale(${scale})`,
+              transformOrigin: "top left",
+            }}
+          />
+        </div>
+      </div>
+    </aside>
   );
 }

@@ -266,7 +266,7 @@ export function ThinkPhone({
           <Status
             emoji="🍿"
             title="You'll jump in next round"
-            body={`Watch ${tv()} for now.`}
+            body={`Watch ${tv(hub.noTv)} for now.`}
           />
         )}
         {isHost && (

@@ -99,7 +99,7 @@ function PlayerScreen({ view, send, seconds }: { view: RoomView; send: Send; sec
   if (!round) return null;
   if (me.spectator && view.phase !== "result") {
     return (
-      <Status emoji="🍿" title="You'll jump in on the next card" body={`Watch ${tv()} for now. Feel free to join the debate out loud!`} />
+      <Status emoji="🍿" title="You'll jump in on the next card" body={`Watch ${tv(view.noTv)} for now. Feel free to join the debate out loud!`} />
     );
   }
 
@@ -137,7 +137,7 @@ function PlayerScreen({ view, send, seconds }: { view: RoomView; send: Send; sec
     }
     case "split":
       return (
-        <Status emoji="👀" title={`Look at ${tv()}!`} body="Here's how the room split.">
+        <Status emoji="👀" title={`Look at ${tv(view.noTv)}!`} body="Here's how the room split.">
           {round.split && <SplitBar a={round.split.a} b={round.split.b} labels={labels} />}
           <QuietControls view={view} send={send} />
         </Status>
@@ -273,7 +273,7 @@ function ResultScreen({ view }: { view: RoomView }) {
     return () => clearTimeout(t);
   }, [view.noTv, hasAward]);
 
-  if (!revealed) return <Status emoji="🥁" title="The results are in" body={`Look at ${tv()}!`} waiting />;
+  if (!revealed) return <Status emoji="🥁" title="The results are in" body={`Look at ${tv(view.noTv)}!`} waiting />;
 
   let title = "No points this round";
   let body = "Nobody joined your side this time.";

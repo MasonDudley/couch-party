@@ -74,6 +74,15 @@ function shooter(s: PoolState, ctx: GameCtx) {
   s.shooter = team[s.cursors[s.team] % team.length] ?? "";
 }
 function startRack(s: PoolState, ctx: GameCtx) {
+  if (s.rack >= 1 && !s.practice) {
+    const seated = new Set([...s.teams[0], ...s.teams[1]]);
+    for (const p of ctx.players) {
+      if (seated.has(p.id)) continue;
+      const target = s.teams[0].length <= s.teams[1].length ? 0 : 1;
+      s.teams[target].push(p.id);
+      seated.add(p.id);
+    }
+  }
   s.rack++;
   s.team = (s.rack - 1) % 2;
   if (!s.teams[s.team].length) s.team = 0;

@@ -5,7 +5,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { GAMES, GAME_INFO } from "@/games/catalog";
 import { SCREENS } from "@/games/screens";
 import type { GameId } from "@/lib/hub/types";
@@ -16,15 +16,37 @@ import { seats, useStored, type Seat } from "@/lib/client/storage";
 import { audioModeIcon, audioModeLabel, roomAudioMode, usePhoneAudioState, type DeviceAudioMode } from "@/lib/client/phoneAudio";
 import { useSoundCues } from "@/lib/client/useSoundCues";
 import { AnimatedNumber, Avatar } from "@/components/ui";
-import { setNoTv, Status, tv } from "@/components/game";
+import { Status, tv } from "@/components/game";
 import { JoinForm } from "./JoinForm";
-import { RoomScreen } from "./RoomScreen";
+import { RoomScreen, SplitRoomScreen } from "./RoomScreen";
 import { HostMenu, hostNeedsAttention } from "./HostMenu";
 import { ProfileSheet } from "./ProfileSheet";
 import { Invite } from "./InviteCard";
 import { PhoneSoundSheet } from "./PhoneSound";
 
 type Send = (a: unknown) => Promise<boolean>;
+
+const DESKTOP_SPLIT_QUERY = "(min-width: 1024px)";
+
+function subscribeDesktop(onChange: () => void) {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => {};
+  const mql = window.matchMedia(DESKTOP_SPLIT_QUERY);
+  if (typeof mql.addEventListener === "function") {
+    mql.addEventListener("change", onChange);
+    return () => mql.removeEventListener("change", onChange);
+  }
+  mql.addListener(onChange);
+  return () => mql.removeListener(onChange);
+}
+
+function getDesktopSnapshot() {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  return window.matchMedia(DESKTOP_SPLIT_QUERY).matches;
+}
+
+function useIsDesktop() {
+  return useSyncExternalStore(subscribeDesktop, getDesktopSnapshot, () => false);
+}
 
 export default function PlayPage() {
   const params = useParams<{ code: string }>();
@@ -88,6 +110,8 @@ function Controller({
   const closeProfile = useCallback(() => setProfileOpen(false), []);
   const [soundOpen, setSoundOpen] = useState(false);
   const closeSound = useCallback(() => setSoundOpen(false), []);
+  const isDesktop = useIsDesktop();
+  const [splitOverride, setSplitOverride] = useState<{ code: string; open: boolean } | null>(null);
   const [lastFinished, setLastFinished] = useState<{ code: string; gameId: GameId } | null>(null);
   const finishedGame = view?.game?.finished ? view.game.id : null;
   if (finishedGame && (lastFinished?.code !== code || lastFinished.gameId !== finishedGame)) {
@@ -185,7 +209,6 @@ function Controller({
 
   if (view.movedTo) return <MovedScreen from={code} to={view.movedTo} />;
 
-  setNoTv(view.noTv);
   const screens = view.game ? SCREENS[view.game.id] : null;
   const meta = view.game?.view.meta;
   const hostName = view.players.find((p) => p.isHost)?.name ?? "the host";
@@ -194,78 +217,99 @@ function Controller({
   const feedbackGameId = view.game?.id ?? (lastFinished?.code === code ? lastFinished.gameId : null);
   const nextHostName =
     (view.players.find((p) => !p.isHost && p.connected) ?? view.players.find((p) => !p.isHost))?.name ?? null;
+  const splitOpen = isDesktop && (splitOverride?.code === code ? splitOverride.open : view.noTv);
+  const toggleSplit = () => setSplitOverride({ code, open: !splitOpen });
 
   return (
-    <Shell>
-      <TopBar
-        view={view}
-        audioMode={phoneAudio.mode}
-        audioBlocked={phoneAudio.blocked}
-        onSound={() => setSoundOpen(true)}
-        onMenu={() => setMenuOpen(true)}
-        onProfile={() => setProfileOpen(true)}
-      />
-      {offline && (
-        <div role="status" className="mx-4 rounded-xl bg-accent px-4 py-2 text-center font-bold text-black">
-          Reconnecting… your seat is saved.
-        </div>
-      )}
-      {hostTrack.promoted && view.me.isHost && (
-        <div
-          role="status"
-          className="anim-rise mx-4 mt-3 flex items-center justify-between gap-3 rounded-2xl border border-accent/50 bg-accent/15 px-4 py-3 text-sm font-semibold text-ink"
-        >
-          <span>
-            👑 You&apos;re now the host.{view.game ? " You control the game pace and ⚙️ menu." : " Pick a game to start."}
-          </span>
-          <button
-            type="button"
-            className="btn btn-ghost min-h-9 shrink-0 px-3 py-1 text-xs"
-            aria-label="Dismiss host promotion notice"
-            onClick={() => setHostTrack((prev) => (prev.promoted ? { ...prev, promoted: false } : prev))}
-          >
-            Got it
-          </button>
-        </div>
-      )}
-      <div className="flex flex-1 flex-col gap-6 px-4 pt-4 pb-8">
-        {view.game && (
-          <RoomScreen
-            code={code}
-            view={view}
-            serverNow={serverNow}
-            seconds={countdown?.seconds ?? null}
-            paused={countdown?.paused ?? false}
-          />
-        )}
-        {!view.game && <Invite code={code} compact={!view.noTv} spectatorToken={view.spectatorToken} />}
-        {hostCue && (
-          <div
-            role="status"
-            className="anim-rise flex items-center justify-center gap-2 rounded-2xl border border-line bg-panel px-4 py-2.5 text-center text-sm font-semibold shadow-sm"
-          >
-            <span aria-hidden>👑</span>
-            <span className="waiting-dots">
-              Waiting for {hostName} to {hostCue}
-            </span>
+    <Shell wide={splitOpen}>
+      <div
+        data-pane="controller"
+        className={splitOpen ? "flex min-h-dvh min-w-0 flex-col lg:border-r lg:border-white/10" : "flex min-h-dvh flex-1 flex-col"}
+      >
+        <TopBar
+          view={view}
+          audioMode={phoneAudio.mode}
+          audioBlocked={phoneAudio.blocked}
+          splitOpen={splitOpen}
+          onToggleSplit={toggleSplit}
+          onSound={() => setSoundOpen(true)}
+          onMenu={() => setMenuOpen(true)}
+          onProfile={() => setProfileOpen(true)}
+        />
+        {offline && (
+          <div role="status" className="mx-4 rounded-xl bg-accent px-4 py-2 text-center font-bold text-black">
+            Reconnecting… your seat is saved.
           </div>
         )}
-        <div key={stageKey} className="anim-phase flex flex-col gap-6">
-          {view.game && screens ? (
-            <screens.Phone
-              hub={view}
-              game={view.game.view as never}
-              sendGame={sendGame}
-              seconds={countdown?.seconds ?? null}
-              token={seat.token}
-              audio={phoneAudio.sportsAudio}
-            />
-          ) : (
-            <Lobby view={view} send={send} />
+        {hostTrack.promoted && view.me.isHost && (
+          <div
+            role="status"
+            className="anim-rise mx-4 mt-3 flex items-center justify-between gap-3 rounded-2xl border border-accent/50 bg-accent/15 px-4 py-3 text-sm font-semibold text-ink"
+          >
+            <span>
+              👑 You&apos;re now the host.{view.game ? " You control the game pace and ⚙️ menu." : " Pick a game to start."}
+            </span>
+            <button
+              type="button"
+              className="btn btn-ghost min-h-9 shrink-0 px-3 py-1 text-xs"
+              aria-label="Dismiss host promotion notice"
+              onClick={() => setHostTrack((prev) => (prev.promoted ? { ...prev, promoted: false } : prev))}
+            >
+              Got it
+            </button>
+          </div>
+        )}
+        <div className="flex flex-1 flex-col gap-6 px-4 pt-4 pb-8">
+          {view.game && (
+            <div className={splitOpen ? "lg:hidden" : undefined}>
+              <RoomScreen
+                code={code}
+                view={view}
+                serverNow={serverNow}
+                seconds={countdown?.seconds ?? null}
+                paused={countdown?.paused ?? false}
+              />
+            </div>
           )}
+          {!view.game && <Invite code={code} compact={!view.noTv} spectatorToken={view.spectatorToken} />}
+          {hostCue && (
+            <div
+              role="status"
+              className="anim-rise flex items-center justify-center gap-2 rounded-2xl border border-line bg-panel px-4 py-2.5 text-center text-sm font-semibold shadow-sm"
+            >
+              <span aria-hidden>👑</span>
+              <span className="waiting-dots">
+                Waiting for {hostName} to {hostCue}
+              </span>
+            </div>
+          )}
+          <div key={stageKey} className="anim-phase flex flex-col gap-6">
+            {view.game && screens ? (
+              <screens.Phone
+                hub={view}
+                game={view.game.view as never}
+                sendGame={sendGame}
+                seconds={countdown?.seconds ?? null}
+                token={seat.token}
+                audio={phoneAudio.sportsAudio}
+              />
+            ) : (
+              <Lobby view={view} send={send} />
+            )}
+          </div>
+          {view.game?.finished && view.me.isHost && <AfterGame view={view} send={send} />}
         </div>
-        {view.game?.finished && view.me.isHost && <AfterGame view={view} send={send} />}
       </div>
+      {splitOpen && (
+        <SplitRoomScreen
+          code={code}
+          view={view}
+          serverNow={serverNow}
+          seconds={countdown?.seconds ?? null}
+          paused={countdown?.paused ?? false}
+          onHide={() => setSplitOverride({ code, open: false })}
+        />
+      )}
       {soundOpen && (
         <PhoneSoundSheet code={code} noTv={view.noTv} blocked={phoneAudio.blocked} onClose={closeSound} />
       )}
@@ -319,7 +363,7 @@ function Lobby({ view, send }: { view: HubView; send: Send }) {
   if (!me.isHost) {
     const host = view.players.find((p) => p.isHost);
     return (
-      <Status emoji={me.avatar} title="You're in!" body={`${host?.name ?? "The host"} is picking a game. Watch ${tv()}.`} waiting>
+      <Status emoji={me.avatar} title="You're in!" body={`${host?.name ?? "The host"} is picking a game. Watch ${tv(view.noTv)}.`} waiting>
         <div className="panel flex items-center gap-4 p-4 text-left" style={{ borderColor: info.accent }}>
           <span className="text-4xl">{info.emoji}</span>
           <div>
@@ -440,8 +484,8 @@ function HostLobby({ view, send }: { view: HubView; send: Send }) {
 
       {screens?.Settings && <screens.Settings hub={view} settings={view.settings} sendHub={send} />}
 
-      <div className="h-24" aria-hidden />
-      <div className="safe-bottom fixed inset-x-0 bottom-0 z-30 mx-auto max-w-lg border-t border-line bg-bg/95 px-4 pt-3 backdrop-blur">
+      <div className="h-24 lg:h-2" aria-hidden />
+      <div className="safe-bottom fixed inset-x-0 bottom-0 z-30 mx-auto max-w-lg border-t border-line bg-bg/95 px-4 pt-3 backdrop-blur lg:sticky lg:inset-x-auto lg:-mx-4 lg:-mb-8 lg:max-w-none">
       <button className="btn btn-primary w-full min-h-16 text-xl shadow-2xl" disabled={!enough} onClick={() => send({ type: "startGame" })}>
         {enough ? `Start ${info.name}` : `Need ${info.minPlayers - view.players.length} more player${info.minPlayers - view.players.length === 1 ? "" : "s"}`}
       </button>
@@ -525,14 +569,26 @@ function RemovedScreen({ code }: { code: string }) {
   );
 }
 
-function Shell({ children }: { children: React.ReactNode }) {
-  return <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col bg-bg">{children}</main>;
+function Shell({ children, wide = false }: { children: React.ReactNode; wide?: boolean }) {
+  return (
+    <main
+      className={
+        wide
+          ? "mx-auto flex min-h-dvh w-full max-w-[1600px] flex-col bg-bg lg:grid lg:grid-cols-[minmax(380px,460px)_minmax(0,1fr)]"
+          : "mx-auto flex min-h-dvh w-full max-w-lg flex-col bg-bg"
+      }
+    >
+      {children}
+    </main>
+  );
 }
 
 function TopBar({
   view,
   audioMode,
   audioBlocked,
+  splitOpen,
+  onToggleSplit,
   onSound,
   onMenu,
   onProfile,
@@ -540,6 +596,8 @@ function TopBar({
   view: HubView;
   audioMode: DeviceAudioMode;
   audioBlocked: boolean;
+  splitOpen: boolean;
+  onToggleSplit: () => void;
   onSound: () => void;
   onMenu: () => void;
   onProfile: () => void;
@@ -573,6 +631,16 @@ function TopBar({
       </div>
       {view.game?.view.meta.badge && view.game.view.meta.mood !== "recap" && <span className="hidden text-sm text-muted min-[380px]:inline">{view.game.view.meta.badge.replace(/^\D+/, "")}</span>}
       <span className="rounded-lg bg-white/10 px-2 py-1 font-display font-bold tracking-widest">{view.code}</span>
+      <button
+        type="button"
+        className="btn btn-ghost hidden min-h-11 px-2.5 py-1 lg:inline-flex"
+        aria-label={splitOpen ? "Hide split screen" : "Show split screen"}
+        aria-pressed={splitOpen}
+        title={splitOpen ? "Hide split screen" : "Show split screen"}
+        onClick={onToggleSplit}
+      >
+        🖥️
+      </button>
       {view.noTv && (
         <button
           type="button"

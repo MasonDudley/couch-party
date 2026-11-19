@@ -387,7 +387,7 @@ export function RoundPhone({
         <Status
           emoji="👋"
           title="You're in for the next round"
-          body={`Watch ${tv()} for now.`}
+          body={`Watch ${tv(hub.noTv)} for now.`}
         />
       ) : g.phase === "answer" ? (
         g.id === "trivia" ? (
@@ -410,7 +410,7 @@ export function RoundPhone({
             />
             <p className="text-center text-sm text-muted">
               {g.me?.choice !== null
-                ? `🔒 Locked in. Watch ${tv()} for the answer.`
+                ? `🔒 Locked in. Watch ${tv(hub.noTv)} for the answer.`
                 : g.meta.pausedMs !== null
                   ? "⏸️ The host paused the question."
                   : g.settings.speed

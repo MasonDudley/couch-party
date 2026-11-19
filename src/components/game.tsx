@@ -8,13 +8,11 @@ import type { HubView } from "@/lib/hub/view";
 
 /**
  * What phones call the shared display: "the TV", or "your room screen" in
- * phones-only rooms. Set once per render by the player page (one room per page).
+ * phones-only rooms. Pure helper backed by `hub.noTv` (no global mutable state).
  */
-let screenName = "the TV";
-export function setNoTv(noTv: boolean) {
-  screenName = noTv ? "your room screen" : "the TV";
+export function tv(noTv: boolean): string {
+  return noTv ? "your room screen" : "the TV";
 }
-export const tv = () => screenName;
 
 export function Status({
   emoji,
