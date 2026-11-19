@@ -11,6 +11,7 @@ import {
   soundSettings,
   unlockAudio,
 } from "@/lib/client/sound";
+import { DeviceSoundControls } from "@/app/play/[code]/PhoneSound";
 import {
   deviceAudioLevels,
   initNoTvRoomAudio,
@@ -300,6 +301,58 @@ describe("Phase 3B Outcome 2: iOS AudioContext interrupted recovery", () => {
     expect(fake.resumeSpy).toHaveBeenCalledTimes(2);
     expect(audioReady()).toBe(true);
   });
+
+  it("reschedules a recovery attempt blocked by backoff once the backoff window clears", async () => {
+    vi.useFakeTimers();
+    const fake = installFakeAudioContext({ initialState: "running", autoResolveResume: false });
+    expect(await unlockAudio()).toBe(true);
+
+    // Attempt 1 fails immediately at t=0.
+    fake.resumeSpy.mockRejectedValueOnce(new Error("NotAllowedError"));
+    fake.setState("interrupted", true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(fake.resumeSpy).toHaveBeenCalledTimes(1);
+    expect(audioReady()).toBe(false);
+
+    // At t=100ms (inside the 250ms backoff window), iOS transitions interrupted -> suspended
+    // and another visibilitychange arrives at t=120ms. Both are blocked by backoff, and a
+    // single retry is scheduled for t=250ms.
+    vi.advanceTimersByTime(100);
+    fake.setState("suspended", true);
+    vi.advanceTimersByTime(20);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(fake.resumeSpy).toHaveBeenCalledTimes(1);
+
+    fake.resumeSpy.mockImplementationOnce(() => {
+      fake.setState("running", true);
+      return Promise.resolve();
+    });
+
+    // Just before the backoff window clears (t=240ms), retry has not fired yet.
+    vi.advanceTimersByTime(120);
+    expect(fake.resumeSpy).toHaveBeenCalledTimes(1);
+
+    // At t=250ms, the scheduled retry fires automatically without another event.
+    vi.advanceTimersByTime(10);
+    await Promise.resolve();
+    expect(fake.resumeSpy).toHaveBeenCalledTimes(2);
+    expect(audioReady()).toBe(true);
+
+    // A scheduled retry does not fire if the page goes hidden before the backoff clears.
+    vi.advanceTimersByTime(5000);
+    fake.resumeSpy.mockRejectedValueOnce(new Error("NotAllowedError"));
+    fake.setState("interrupted", true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(fake.resumeSpy).toHaveBeenCalledTimes(3);
+
+    vi.advanceTimersByTime(100);
+    fake.setState("suspended", true);
+    setDocumentVisibility("hidden");
+    vi.advanceTimersByTime(200);
+    expect(fake.resumeSpy).toHaveBeenCalledTimes(3);
+  });
 });
 
 describe("Phase 3B Outcome 3: iOS Silent-switch playback session & silent media priming", () => {
@@ -436,6 +489,94 @@ describe("Phase 3B Outcome 3: iOS Silent-switch playback session & silent media 
     expect(createdAudios.length).toBe(1);
 
     await act(async () => root2.unmount());
+    container.remove();
+  });
+
+  it("restores navigator.audioSession.type to 'auto' when a TV-room phone switches back to Follow TV", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const fake = installFakeAudioContext({ initialState: "running" });
+
+    const audioSession = { type: "auto" };
+    Object.defineProperty(navigator, "audioSession", {
+      configurable: true,
+      value: audioSession,
+    });
+
+    const origCreate = document.createElement.bind(document);
+    vi.spyOn(document, "createElement").mockImplementation(((tag: string) => {
+      const el = origCreate(tag);
+      if (tag.toLowerCase() === "audio") {
+        (el as HTMLAudioElement).play = vi.fn(() => Promise.resolve());
+      }
+      return el;
+    }) as typeof document.createElement);
+
+    function Harness({ code, view }: { code: string; view: HubView }) {
+      const audio = usePhoneAudioState(code, view);
+      return createElement(DeviceSoundControls, {
+        code,
+        noTv: view.noTv,
+        blocked: audio.blocked,
+      });
+    }
+
+    const r = makeRoom(2, (h) => {
+      h.noTv = false;
+      h.sound = { muted: false, music: 0.45, sfx: 0.7 };
+    });
+    const tvView = { ...r.view("p1"), code: "ROOM" };
+
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(createElement(Harness, { code: "ROOM", view: tvView }));
+    });
+    expect(audioSession.type).toBe("auto");
+
+    const findChip = (label: string) =>
+      Array.from(container.querySelectorAll("button")).find((b) =>
+        b.textContent?.includes(label),
+      )!;
+
+    // Pick SFX only -> enters playback session.
+    await act(async () => {
+      findChip("SFX only").click();
+    });
+    expect(roomAudioMode.get("ROOM")).toBe("sfx");
+    expect(audioSession.type).toBe("playback");
+
+    // Switch back to Follow TV -> restores audioSession.type to "auto".
+    await act(async () => {
+      findChip("Follow TV").click();
+    });
+    expect(roomAudioMode.get("ROOM")).toBeNull();
+    expect(audioSession.type).toBe("auto");
+
+    // Subsequent taps and interrupted-to-visible recovery stay in "auto".
+    await act(async () => {
+      window.dispatchEvent(new Event("click"));
+      setDocumentVisibility("hidden");
+      fake.setState("interrupted", true);
+      setDocumentVisibility("visible");
+      document.dispatchEvent(new Event("visibilitychange"));
+      await Promise.resolve();
+    });
+    expect(audioSession.type).toBe("auto");
+
+    // Same when switching Music + SFX -> Follow TV.
+    await act(async () => {
+      findChip("Music + SFX").click();
+    });
+    expect(audioSession.type).toBe("playback");
+
+    await act(async () => {
+      findChip("Follow TV").click();
+    });
+    expect(audioSession.type).toBe("auto");
+
+    await act(async () => root.unmount());
     container.remove();
   });
 });

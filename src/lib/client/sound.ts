@@ -81,6 +81,7 @@ let recovering = false;
 let recoveryAttempts = 0;
 let lastRecoveryAt = 0;
 let recoveryTimer: ReturnType<typeof setTimeout> | null = null;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let recoveryGen = 0;
 let lifecycleBound = false;
 
@@ -91,13 +92,20 @@ function clearRecoveryTimer() {
   }
 }
 
-function configureAudioSession() {
+function clearRetryTimer() {
+  if (retryTimer !== null) {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+  }
+}
+
+function configureAudioSession(type: "playback" | "auto" = "playback") {
   if (typeof navigator === "undefined") return;
   const nav = navigator as Navigator & { audioSession?: { type?: string } };
   if (!nav.audioSession) return;
   try {
-    if (nav.audioSession.type !== "playback") {
-      nav.audioSession.type = "playback";
+    if (nav.audioSession.type !== type) {
+      nav.audioSession.type = type;
     }
   } catch {}
 }
@@ -147,9 +155,19 @@ function recoverAudio() {
   if (recoveryAttempts >= MAX_RECOVERY_ATTEMPTS) return;
   if (recoveryAttempts > 0) {
     const minWait = RECOVERY_BACKOFF_BASE_MS * 2 ** (recoveryAttempts - 1);
-    if (now - lastRecoveryAt < minWait) return;
+    const elapsed = now - lastRecoveryAt;
+    if (elapsed < minWait) {
+      if (retryTimer === null) {
+        retryTimer = setTimeout(() => {
+          retryTimer = null;
+          if (isPageVisible()) recoverAudio();
+        }, minWait - elapsed);
+      }
+      return;
+    }
   }
 
+  clearRetryTimer();
   recovering = true;
   recoveryAttempts++;
   lastRecoveryAt = now;
@@ -190,8 +208,13 @@ function handleStateChange() {
   if (!ctx) return;
   const state = ctx.state as string;
   if (state === "running") {
+    clearRetryTimer();
     wasInterrupted = false;
     applyLevels();
+    return;
+  }
+  if (state === "closed") {
+    clearRetryTimer();
     return;
   }
   if (state === "interrupted") {
@@ -233,10 +256,12 @@ export function unlockAudio(opts?: { playback?: boolean }): Promise<boolean> {
   }
   if (opts?.playback === true) {
     playbackMode = true;
-    configureAudioSession();
+    configureAudioSession("playback");
     primeSilentMedia();
-  } else if (opts?.playback === false) {
+  } else if (opts?.playback === false && playbackMode) {
     playbackMode = false;
+    silentPrimed = false;
+    configureAudioSession("auto");
   }
   if (!ctx) {
     ctx = new AudioContext();
@@ -257,12 +282,19 @@ export function unlockAudio(opts?: { playback?: boolean }): Promise<boolean> {
     applyLevels();
   }
   const state = ctx.state as string;
-  if (state === "running") return Promise.resolve(true);
-  if (state === "closed") return Promise.resolve(false);
+  if (state === "running") {
+    clearRetryTimer();
+    return Promise.resolve(true);
+  }
+  if (state === "closed") {
+    clearRetryTimer();
+    return Promise.resolve(false);
+  }
   return ctx
     .resume()
     .then(() => {
       if ((ctx?.state as string) === "running") {
+        clearRetryTimer();
         wasInterrupted = false;
         recoveryAttempts = 0;
         lastRecoveryAt = 0;
@@ -290,6 +322,7 @@ export function resetAudioForTests() {
     window.removeEventListener("pageshow", handleVisibilityChange);
   }
   clearRecoveryTimer();
+  clearRetryTimer();
   recoveryGen++;
   ctx = null;
   master = null;

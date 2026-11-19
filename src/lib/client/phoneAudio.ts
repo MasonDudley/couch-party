@@ -290,6 +290,11 @@ export function usePhoneAudioState(code: string, view: HubView | null) {
     musicRef.current = resolved.music;
   }, [resolved.music]);
 
+  const viewRef = useRef(view);
+  useEffect(() => {
+    viewRef.current = view;
+  }, [view]);
+
   // Apply effective local levels without writing to TV's global cp.sound key.
   useEffect(() => {
     if (!view || storedMode === undefined) return;
@@ -322,7 +327,16 @@ export function usePhoneAudioState(code: string, view: HubView | null) {
       void unlockAudio().then(sync);
     };
     const tryGestureUnlock = () => {
-      void unlockAudio(resolved.playback ? { playback: true } : { playback: false }).then(sync);
+      const currentView = viewRef.current;
+      if (!currentView) return;
+      const latest = resolvePhoneAudio({
+        noTv: currentView.noTv,
+        storedMode: roomAudioMode.get(code),
+        levels: deviceAudioLevels.get(),
+        roomSound: currentView.sound,
+      });
+      if (!latest.shouldUnlock) return;
+      void unlockAudio(latest.playback ? { playback: true } : { playback: false }).then(sync);
     };
     const unsubscribe = onAudioStateChange(sync);
     if (audioReady()) {
@@ -342,7 +356,7 @@ export function usePhoneAudioState(code: string, view: HubView | null) {
       window.removeEventListener("click", tryGestureUnlock);
       window.removeEventListener("keydown", tryGestureUnlock);
     };
-  }, [resolved.shouldUnlock, resolved.playback]);
+  }, [code, resolved.shouldUnlock, resolved.playback]);
 
   return {
     ...resolved,
