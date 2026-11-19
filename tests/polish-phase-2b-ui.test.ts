@@ -57,6 +57,7 @@ vi.mock("@/lib/client/storage", () => ({
 vi.mock("@/lib/client/sound", () => ({
   unlockAudio: vi.fn(async () => true),
   audioReady: () => true,
+  audioGraph: () => null,
   onAudioStateChange: () => () => {},
   setSound: vi.fn(),
   sfx: new Proxy({}, { get: () => vi.fn() }),

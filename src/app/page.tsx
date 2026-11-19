@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import { AutoHost } from "@/components/AutoHost";
 import { Logo } from "@/components/ui";
 import { deviceKind, rememberTv } from "@/lib/client/device";
+import { initNoTvRoomAudio } from "@/lib/client/phoneAudio";
 import { unlockAudio } from "@/lib/client/sound";
 import { houseKey } from "@/lib/client/storage";
 
@@ -36,6 +37,7 @@ export default function Home() {
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? "Couldn't start a room.");
+      initNoTvRoomAudio(body.code);
       router.push(`/play/${body.code}`);
     } catch (e) {
       setProblem(e instanceof Error ? e.message : "Couldn't reach the server.");

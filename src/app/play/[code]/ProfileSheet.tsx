@@ -8,6 +8,7 @@ import { AVATARS, Avatar, COLORS } from "@/components/ui";
 import { profile } from "@/lib/client/storage";
 import type { GameId } from "@/lib/hub/types";
 import { FeedbackPanel } from "./FeedbackPanel";
+import { DeviceSoundControls } from "./PhoneSound";
 
 type Me = { name: string; avatar: string; color: string; isHost?: boolean };
 
@@ -20,6 +21,8 @@ export function ProfileSheet({
   code,
   token,
   gameId,
+  noTv = false,
+  audioBlocked = false,
 }: {
   me: Me;
   send: (a: unknown) => Promise<boolean>;
@@ -29,6 +32,8 @@ export function ProfileSheet({
   code: string;
   token: string;
   gameId: GameId | null;
+  noTv?: boolean;
+  audioBlocked?: boolean;
 }) {
   const [name, setName] = useState(me.name);
   const [avatar, setAvatar] = useState(me.avatar);
@@ -121,6 +126,10 @@ export function ProfileSheet({
             {busy ? "Saving…" : "Save"}
           </button>
         </form>
+        <section className="flex flex-col gap-3 border-t border-line pt-4">
+          <h3 className="text-sm font-semibold uppercase tracking-wider text-muted">Sound on this device</h3>
+          <DeviceSoundControls code={code} noTv={noTv} blocked={audioBlocked} />
+        </section>
         {onLeave && (
           <div className="border-t border-line pt-4">
             {!confirmLeave ? (

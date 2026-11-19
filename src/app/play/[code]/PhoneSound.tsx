@@ -1,0 +1,150 @@
+"use client";
+
+// Per-device sound controls for phones: Off, SFX only (for FaceTime/Discord
+// voice calls), or Music + SFX, plus local volume sliders. Changes apply only
+// to this device and never mutate room-wide `view.sound`.
+
+import { useEffect } from "react";
+import { Choice } from "@/components/game";
+import { unlockAudio } from "@/lib/client/sound";
+import {
+  audioModeIcon,
+  deviceAudioLevels,
+  roomAudioMode,
+  useDeviceAudioLevels,
+  useRoomAudioMode,
+  type DeviceAudioMode,
+} from "@/lib/client/phoneAudio";
+
+export function DeviceSoundControls({
+  code,
+  noTv,
+  blocked = false,
+}: {
+  code: string;
+  noTv: boolean;
+  blocked?: boolean;
+}) {
+  const storedMode = useRoomAudioMode(code);
+  const levels = useDeviceAudioLevels();
+  const mode: DeviceAudioMode = storedMode ?? "off";
+
+  const chooseMode = (next: DeviceAudioMode) => {
+    roomAudioMode.set(code, next);
+    if (next !== "off") {
+      void unlockAudio();
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <Choice
+        label="This device"
+        value={mode}
+        onChange={chooseMode}
+        options={[
+          { value: "off", label: "🔇 Off" },
+          { value: "sfx", label: "🔔 SFX only" },
+          { value: "all", label: "🔊 Music + SFX" },
+        ]}
+      />
+      <p className="text-sm text-muted">
+        {mode === "off"
+          ? noTv
+            ? "Off by default on joining phones so devices in the same room don't echo. Pick SFX only for FaceTime or voice calls, or Music + SFX for a room speaker."
+            : "The TV plays room sound. Turn sound on here only if you want audio on this phone too."
+          : mode === "sfx"
+            ? "Sound effects on, looping music off — keeps FaceTime, Discord, and voice calls clear. Only affects this device."
+            : "Playing room music and sound effects on this device only. Changing this won't affect other players."}
+      </p>
+      {blocked && mode !== "off" && (
+        <button type="button" className="btn btn-primary" onClick={() => void unlockAudio()}>
+          🔊 Tap to start sound on this device
+        </button>
+      )}
+      {mode !== "off" && (
+        <div className="flex flex-col gap-3">
+          <label className="flex flex-col gap-1.5">
+            <span className="flex justify-between font-semibold">
+              🔔 Effects <span className="text-muted">{Math.round(levels.sfx * 100)}%</span>
+            </span>
+            <input
+              type="range"
+              aria-label="Device effects volume"
+              min={0}
+              max={1}
+              step={0.05}
+              value={levels.sfx}
+              className="h-8 accent-[var(--accent)]"
+              onChange={(e) => deviceAudioLevels.set({ sfx: Number(e.target.value) })}
+            />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="flex justify-between font-semibold">
+              🎵 Music{" "}
+              <span className="text-muted">
+                {mode === "sfx" ? "Off in SFX-only mode" : `${Math.round(levels.music * 100)}%`}
+              </span>
+            </span>
+            <input
+              type="range"
+              aria-label="Device music volume"
+              min={0}
+              max={1}
+              step={0.05}
+              value={levels.music}
+              disabled={mode === "sfx"}
+              className="h-8 accent-[var(--accent)] disabled:opacity-40"
+              onChange={(e) => deviceAudioLevels.set({ music: Number(e.target.value) })}
+            />
+          </label>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function PhoneSoundSheet({
+  code,
+  noTv,
+  blocked,
+  onClose,
+}: {
+  code: string;
+  noTv: boolean;
+  blocked: boolean;
+  onClose: () => void;
+}) {
+  const storedMode = useRoomAudioMode(code);
+  const mode: DeviceAudioMode = storedMode ?? "off";
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = "";
+    };
+  }, [onClose]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Sound on this device"
+    >
+      <button className="anim-fade absolute inset-0 bg-black/60" aria-label="Close sound settings" onClick={onClose} />
+      <div className="anim-sheet relative flex max-h-[88dvh] w-full max-w-lg flex-col gap-5 overflow-y-auto rounded-t-3xl border-t border-line bg-bg-2 px-5 pt-4 pb-8 shadow-2xl">
+        <div className="flex items-center justify-between">
+          <h2 className="font-display text-2xl font-extrabold">{audioModeIcon(mode)} Sound on this device</h2>
+          <button type="button" className="btn btn-ghost min-h-11 px-4 py-1" onClick={onClose}>
+            Done
+          </button>
+        </div>
+        <DeviceSoundControls code={code} noTv={noTv} blocked={blocked} />
+      </div>
+    </div>
+  );
+}

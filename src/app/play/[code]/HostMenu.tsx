@@ -6,6 +6,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { quickJoin } from "@/lib/client/quickJoin";
+import { audioModeIcon, roomAudioMode, useRoomAudioMode } from "@/lib/client/phoneAudio";
 import type { GameId } from "@/lib/hub/types";
 import type { HubView as RoomView } from "@/lib/hub/view";
 import { GAME_INFO } from "@/games/catalog";
@@ -15,6 +16,7 @@ import { Avatar } from "@/components/ui";
 import { Choice } from "@/components/game";
 import { FeedbackPanel } from "./FeedbackPanel";
 import { Invite } from "./InviteCard";
+import { DeviceSoundControls } from "./PhoneSound";
 
 type Send = (a: unknown) => Promise<boolean>;
 
@@ -31,6 +33,7 @@ export function HostMenu({
   sendGame,
   token,
   feedbackGameId = view.game?.id ?? null,
+  audioBlocked = false,
   onLeave,
   nextHostName,
   onClose,
@@ -40,6 +43,7 @@ export function HostMenu({
   sendGame: Send;
   token: string;
   feedbackGameId?: GameId | null;
+  audioBlocked?: boolean;
   onLeave?: () => Promise<boolean>;
   nextHostName?: string | null;
   onClose: () => void;
@@ -49,6 +53,7 @@ export function HostMenu({
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const router = useRouter();
+  const deviceAudioMode = useRoomAudioMode(view.code) ?? "off";
 
   // New code, same TV and settings. The host joins first so they stay host.
   const startFresh = async () => {
@@ -60,6 +65,10 @@ export function HostMenu({
       if (!res.ok) {
         alert(body.error ?? "Couldn't start a new room.");
         return;
+      }
+      if (view.noTv) {
+        const currentMode = roomAudioMode.get(view.code);
+        if (currentMode) roomAudioMode.set(body.code, currentMode);
       }
       await quickJoin(body.code);
       onClose();
@@ -112,8 +121,12 @@ export function HostMenu({
             <Invite code={view.code} compact spectatorToken={view.spectatorToken} />
           </Section>
 
-          {/* TV sound belongs to a shared TV display. */}
-          {!view.noTv && (
+          {/* TV rooms control the shared TV speaker; phones-only rooms control this device only. */}
+          {view.noTv ? (
+            <Section title={`${audioModeIcon(deviceAudioMode)} Sound on this device`}>
+              <DeviceSoundControls code={view.code} noTv blocked={audioBlocked} />
+            </Section>
+          ) : (
             <Section title={`${view.sound.muted ? "🔇" : "🔊"} TV sound`}>
               <SoundSliders initial={view.sound} send={send} />
             </Section>

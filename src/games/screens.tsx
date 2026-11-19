@@ -73,6 +73,7 @@ export interface GameScreens {
     game: never;
     seconds: number;
     paused: boolean;
+    audio?: boolean;
   }>;
   /** Each phone, including the host's round controls. */
   Phone: ComponentType<{
@@ -81,6 +82,7 @@ export interface GameScreens {
     sendGame: SendFn;
     seconds: number | null;
     token?: string;
+    audio?: boolean;
   }>;
   /** Host's setup in the lobby. */
   Settings?: ComponentType<{

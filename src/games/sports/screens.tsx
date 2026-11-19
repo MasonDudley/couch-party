@@ -65,10 +65,11 @@ const poolUntil = (g: PoolView) => (g.shot ? g.shot.at + g.shot.duration * 1000 
 /** The shot's outcome waits until the replay shows it. */
 const poolMessage = (g: PoolView, time: number) =>
   g.shot && time < g.shot.at + g.shot.duration * 1000 ? "Rolling…" : g.message;
-// Only the shared TV emits sports effects; pauses stop the event clock.
-function useSportsAudio(shots: (Shot | null)[], time: number, pool: boolean) {
+// Only screens that explicitly opt into audio emit sports effects; pauses stop the event clock.
+function useSportsAudio(shots: (Shot | null)[], time: number, pool: boolean, enabled: boolean) {
   const heard = useRef(new Set<string>());
   useEffect(() => {
+    if (!enabled) return;
     const play = (key: string, effect: () => void) => {
       if (heard.current.has(key)) return;
       heard.current.add(key);
@@ -84,7 +85,7 @@ function useSportsAudio(shots: (Shot | null)[], time: number, pool: boolean) {
       }
     }
     if (heard.current.size > 500) heard.current = new Set([...heard.current].slice(-200));
-  }, [shots, time, pool]);
+  }, [shots, time, pool, enabled]);
 }
 const animated = (balls: Ball[], shot: Shot | null, time: number) =>
   shot?.frames.length && time < shot.at + shot.duration * 1000
@@ -927,14 +928,17 @@ export function GolfPhone({
   game: g,
   sendGame,
   seconds,
+  audio = false,
 }: {
   hub: HubView;
   game: GolfView;
   sendGame: SendFn;
   seconds: number | null;
+  audio?: boolean;
 }) {
   const time = useClock(g.now, g.meta.pausedMs !== null, golfUntil(g)),
     send = (a: unknown) => sendGame({ ...(a as object), phaseId: g.phaseId });
+  useSportsAudio(Object.values(g.players).map((p) => p.shot), time, false, audio);
   if (g.phase === "ready")
     return (
       <Ready
@@ -1016,13 +1020,15 @@ export function GolfTv({
   hub,
   game: g,
   seconds,
+  audio = false,
 }: {
   hub: HubView;
   game: GolfView;
   seconds: number;
+  audio?: boolean;
 }) {
   const time = useClock(g.now, g.meta.pausedMs !== null, golfUntil(g));
-  useSportsAudio(Object.values(g.players).map(p => p.shot), time, false);
+  useSportsAudio(Object.values(g.players).map((p) => p.shot), time, false, audio);
   if (g.phase === "ready")
     return (
       <Ready seconds={seconds} name={`Hole ${g.hole} · ${g.course.name}`} />
@@ -1137,15 +1143,18 @@ export function PoolPhone({
   game: g,
   sendGame,
   seconds,
+  audio = false,
 }: {
   hub: HubView;
   game: PoolView;
   sendGame: SendFn;
   seconds: number | null;
+  audio?: boolean;
 }) {
   const time = useClock(g.now, g.meta.pausedMs !== null, poolUntil(g)),
     send = (a: unknown) => sendGame({ ...(a as object), phaseId: g.phaseId }),
     name = hub.players.find((p) => p.id === g.shooter)?.name ?? "Next player";
+  useSportsAudio([g.shot], time, true, audio);
   if (g.phase === "ready")
     return <Ready seconds={seconds} name={`${name} breaks`} />;
   return (
@@ -1218,14 +1227,16 @@ export function PoolTv({
   hub,
   game: g,
   seconds,
+  audio = false,
 }: {
   hub: HubView;
   game: PoolView;
   seconds: number;
+  audio?: boolean;
 }) {
   const time = useClock(g.now, g.meta.pausedMs !== null, poolUntil(g)),
     name = hub.players.find((p) => p.id === g.shooter)?.name ?? "Next player";
-  useSportsAudio([g.shot], time, true);
+  useSportsAudio([g.shot], time, true, audio);
   if (g.phase === "ready")
     return <Ready seconds={seconds} name={`${name} breaks`} />;
   return (

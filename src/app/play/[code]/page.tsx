@@ -13,7 +13,8 @@ import type { HubView } from "@/lib/hub/view";
 import { quickJoin } from "@/lib/client/quickJoin";
 import { useCountdown, useRoom } from "@/lib/client/useRoom";
 import { seats, useStored, type Seat } from "@/lib/client/storage";
-import { unlockAudio } from "@/lib/client/sound";
+import { audioModeIcon, audioModeLabel, usePhoneAudioState, type DeviceAudioMode } from "@/lib/client/phoneAudio";
+import { useSoundCues } from "@/lib/client/useSoundCues";
 import { AnimatedNumber, Avatar } from "@/components/ui";
 import { setNoTv, Status, tv } from "@/components/game";
 import { JoinForm } from "./JoinForm";
@@ -21,6 +22,7 @@ import { RoomScreen } from "./RoomScreen";
 import { HostMenu, hostNeedsAttention } from "./HostMenu";
 import { ProfileSheet } from "./ProfileSheet";
 import { Invite } from "./InviteCard";
+import { PhoneSoundSheet } from "./PhoneSound";
 
 type Send = (a: unknown) => Promise<boolean>;
 
@@ -73,12 +75,19 @@ function Controller({
   const room = useRoom(code, seat.token);
   const { view, error, actionError, clearActionError, offline, send, serverNow } = room;
   const countdown = useCountdown(view, serverNow);
+  const phoneAudio = usePhoneAudioState(code, view);
+  useSoundCues(view, countdown?.seconds ?? null, {
+    sfx: phoneAudio.cuesSfx,
+    music: phoneAudio.music,
+  });
   const leavingRef = useRef(false);
   const leftRef = useRef(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   const [profileOpen, setProfileOpen] = useState(false);
   const closeProfile = useCallback(() => setProfileOpen(false), []);
+  const [soundOpen, setSoundOpen] = useState(false);
+  const closeSound = useCallback(() => setSoundOpen(false), []);
   const [lastFinished, setLastFinished] = useState<{ code: string; gameId: GameId } | null>(null);
   const finishedGame = view?.game?.finished ? view.game.id : null;
   if (finishedGame && (lastFinished?.code !== code || lastFinished.gameId !== finishedGame)) {
@@ -188,7 +197,14 @@ function Controller({
 
   return (
     <Shell>
-      <TopBar view={view} onMenu={() => setMenuOpen(true)} onProfile={() => setProfileOpen(true)} />
+      <TopBar
+        view={view}
+        audioMode={phoneAudio.mode}
+        audioBlocked={phoneAudio.blocked}
+        onSound={() => setSoundOpen(true)}
+        onMenu={() => setMenuOpen(true)}
+        onProfile={() => setProfileOpen(true)}
+      />
       {offline && (
         <div role="status" className="mx-4 rounded-xl bg-accent px-4 py-2 text-center font-bold text-black">
           Reconnecting… your seat is saved.
@@ -212,7 +228,7 @@ function Controller({
           </button>
         </div>
       )}
-      <div className="flex flex-1 flex-col gap-6 px-4 pt-4 pb-8" onPointerDown={() => void unlockAudio()}>
+      <div className="flex flex-1 flex-col gap-6 px-4 pt-4 pb-8">
         {view.game && (
           <RoomScreen
             code={code}
@@ -236,13 +252,23 @@ function Controller({
         )}
         <div key={stageKey} className="anim-phase flex flex-col gap-6">
           {view.game && screens ? (
-            <screens.Phone hub={view} game={view.game.view as never} sendGame={sendGame} seconds={countdown?.seconds ?? null} token={seat.token} />
+            <screens.Phone
+              hub={view}
+              game={view.game.view as never}
+              sendGame={sendGame}
+              seconds={countdown?.seconds ?? null}
+              token={seat.token}
+              audio={phoneAudio.sportsAudio}
+            />
           ) : (
             <Lobby view={view} send={send} />
           )}
         </div>
         {view.game?.finished && view.me.isHost && <AfterGame view={view} send={send} />}
       </div>
+      {soundOpen && (
+        <PhoneSoundSheet code={code} noTv={view.noTv} blocked={phoneAudio.blocked} onClose={closeSound} />
+      )}
       {profileOpen && (
         <ProfileSheet
           me={view.me}
@@ -253,6 +279,8 @@ function Controller({
           code={code}
           token={seat.token}
           gameId={feedbackGameId}
+          noTv={view.noTv}
+          audioBlocked={phoneAudio.blocked}
         />
       )}
       {menuOpen && view.me.isHost && (
@@ -262,6 +290,7 @@ function Controller({
           sendGame={sendGame}
           token={seat.token}
           feedbackGameId={feedbackGameId}
+          audioBlocked={phoneAudio.blocked}
           onLeave={leaveRoom}
           nextHostName={nextHostName}
           onClose={closeMenu}
@@ -340,8 +369,8 @@ function HostLobby({ view, send }: { view: HubView; send: Send }) {
         <p className="text-muted">
           {view.noTv
             ? view.hasHouseDeck
-              ? "You're the host. Players, room options, and the house deck are in ⚙️."
-              : "You're the host. Players and room options are in ⚙️."
+              ? "You're the host. Players, device sound, and the house deck are in ⚙️."
+              : "You're the host. Players, device sound, and room options are in ⚙️."
             : "You're the host. Players, TV sound, and the house deck are in ⚙️."}
         </p>
       </div>
@@ -498,13 +527,27 @@ function Shell({ children }: { children: React.ReactNode }) {
   return <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col bg-bg">{children}</main>;
 }
 
-function TopBar({ view, onMenu, onProfile }: { view: HubView; onMenu: () => void; onProfile: () => void }) {
+function TopBar({
+  view,
+  audioMode,
+  audioBlocked,
+  onSound,
+  onMenu,
+  onProfile,
+}: {
+  view: HubView;
+  audioMode: DeviceAudioMode;
+  audioBlocked: boolean;
+  onSound: () => void;
+  onMenu: () => void;
+  onProfile: () => void;
+}) {
   const me = view.me!;
   const meta = view.game?.view.meta;
   const score = (meta?.displayScores ?? meta?.scores)?.[me.id];
   const unit = meta?.scoreUnit ?? "pts";
   return (
-    <header className="sticky top-0 z-40 flex items-center gap-3 border-b border-white/10 bg-bg/95 px-4 py-3 backdrop-blur">
+    <header className="sticky top-0 z-40 flex items-center gap-2.5 border-b border-white/10 bg-bg/95 px-4 py-3 backdrop-blur">
       <button className="shrink-0 rounded-full" aria-label="Change your name or icon" onClick={onProfile}>
         <Avatar player={me} size={40} />
       </button>
@@ -528,6 +571,20 @@ function TopBar({ view, onMenu, onProfile }: { view: HubView; onMenu: () => void
       </div>
       {view.game?.view.meta.badge && view.game.view.meta.mood !== "recap" && <span className="hidden text-sm text-muted min-[380px]:inline">{view.game.view.meta.badge.replace(/^\D+/, "")}</span>}
       <span className="rounded-lg bg-white/10 px-2 py-1 font-display font-bold tracking-widest">{view.code}</span>
+      {view.noTv && (
+        <button
+          type="button"
+          className="btn relative min-h-11 px-2.5 py-1"
+          aria-label={`Sound on this device: ${audioModeLabel(audioMode)}`}
+          title={`Sound on this device: ${audioModeLabel(audioMode)}`}
+          onClick={onSound}
+        >
+          {audioModeIcon(audioMode)}
+          {audioBlocked && audioMode !== "off" && (
+            <span className="anim-pop absolute -top-1 -right-1 h-3.5 w-3.5 rounded-full border-2 border-bg bg-accent" aria-label="tap to enable sound" />
+          )}
+        </button>
+      )}
       {me.isHost && (
         <button className="btn relative min-h-11 px-3 py-1" aria-label="Host menu" onClick={onMenu}>
           ⚙️

@@ -5,7 +5,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { APP_NAME, GAME_INFO } from "@/games/catalog";
 import { SCREENS } from "@/games/screens";
 import type { HubView } from "@/lib/hub/view";
@@ -14,9 +14,9 @@ import { displays, lastDisplay, seats, useStored } from "@/lib/client/storage";
 import { deviceKind, forgetTv, isTvUserAgent, rememberTv } from "@/lib/client/device";
 import { ROOM_SCREEN_READY, ROOM_SCREEN_VIEW } from "@/lib/client/roomScreen";
 import { moveSpectatorTokenToHashUrl, readSpectatorTokenFromLocation } from "@/lib/client/spectator";
-import { audioReady, onAudioStateChange, setSound, sfx, unlockAudio } from "@/lib/client/sound";
-import { duck, resumeMusic, setMusicScene, setMood, setPaused, setUrgent } from "@/lib/client/music";
-import { musicScene } from "@/lib/client/soundtracks";
+import { audioReady, onAudioStateChange, setSound, unlockAudio } from "@/lib/client/sound";
+import { resumeMusic, setMood } from "@/lib/client/music";
+import { useSoundCues } from "@/lib/client/useSoundCues";
 import { Avatar, Logo, QR } from "@/components/ui";
 
 function subscribeLocation(onChange: () => void) {
@@ -409,6 +409,7 @@ function Display({ code, token }: { code: string; token: string }) {
       seconds={countdown?.seconds ?? 0}
       paused={countdown?.paused ?? false}
       timed={countdown !== null}
+      audio
       header={
         <>
           <Header view={view} joinUrl={joinUrl} audioBlocked={audioBlocked} token={token} />
@@ -430,6 +431,7 @@ function Screen({
   seconds,
   paused,
   timed,
+  audio = false,
   header,
   lobby,
 }: {
@@ -437,6 +439,7 @@ function Screen({
   seconds: number;
   paused: boolean;
   timed: boolean;
+  audio?: boolean;
   header: React.ReactNode;
   lobby: React.ReactNode;
 }) {
@@ -452,7 +455,7 @@ function Screen({
       {header}
       <section key={stageKey} className="tv-body anim-phase flex min-h-0 flex-1 flex-col px-10 pb-6">
         {view.game && screens ? (
-          <screens.Tv hub={view} game={view.game.view as never} seconds={seconds} paused={paused} />
+          <screens.Tv hub={view} game={view.game.view as never} seconds={seconds} paused={paused} audio={audio} />
         ) : (
           lobby
         )}
@@ -733,59 +736,6 @@ function SoundStatus({ sound, blocked }: { sound: HubView["sound"]; blocked: boo
       🔊
     </span>
   );
-}
-
-/** Music by mood, a sound cue per stage change, pops as players finish, and countdown ticks. */
-function useSoundCues(view: HubView | null, seconds: number | null) {
-  const lastStage = useRef<string | null>(null);
-  const lastSecond = useRef<number | null>(null);
-  const lastPlayers = useRef(0);
-  const lastDone = useRef(0);
-  const lastSelected = useRef<string | null>(null);
-  const meta = view?.game?.view.meta;
-
-  const mood = view ? (view.game ? (meta?.mood ?? "lobby") : "lobby") : null;
-  const paused = meta?.pausedMs != null;
-  const intense = Boolean(meta?.intense);
-  const scene = musicScene(view?.game?.id);
-  const musicSeed = view ? `${view.code}:${view.gameNumber}:${view.game?.id ?? view.selectedGame}` : "";
-  useEffect(() => {
-    setMusicScene(scene, musicSeed);
-    if (mood) setMood(mood);
-  }, [mood, scene, musicSeed]);
-  useEffect(() => setPaused(paused), [paused]);
-  useEffect(() => {
-    setUrgent((intense || scene === "trivia" || scene === "closecall") && seconds !== null && seconds <= 15 && !paused);
-  }, [intense, seconds, paused, scene]);
-
-  useEffect(() => {
-    if (!view) return;
-    const stage = view.game ? `${view.game.id}:${view.gameNumber}:${meta?.stageKey}` : "lobby";
-    if (lastStage.current && lastStage.current !== stage) {
-      if (meta?.cue) {
-        sfx[meta.cue]();
-        duck(meta.cue === "fanfare" ? 1.5 : 1.1);
-      } else if (!view.game) sfx.menu();
-    }
-    if (!view.game && lastSelected.current && lastSelected.current !== view.selectedGame) sfx.menu();
-    lastSelected.current = view.selectedGame;
-    lastStage.current = stage;
-
-    if (view.players.length > lastPlayers.current && lastPlayers.current > 0) sfx.join();
-    lastPlayers.current = view.players.length;
-
-    const done = meta?.doneIds?.length ?? 0;
-    if (done > lastDone.current) sfx.pop();
-    lastDone.current = done;
-  }, [view, meta]);
-
-  useEffect(() => {
-    if (seconds === null || seconds === lastSecond.current) return;
-    lastSecond.current = seconds;
-    if (!meta?.timerTotal || meta.pausedMs != null) return;
-    if (seconds > 0 && seconds <= 5) sfx.urgent();
-    else if (meta.intense && seconds <= 10 && seconds > 5) sfx.tick();
-  }, [seconds, meta]);
 }
 
 function Check() {

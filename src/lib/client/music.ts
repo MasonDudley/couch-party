@@ -406,7 +406,7 @@ export function setMusicScene(next: MusicScene, seed: string) {
 
 function schedule() {
   const g = audioGraph();
-  if (!g || !song) return;
+  if (!g || !song || (g.ctx.state as string) !== "running") return;
   const stepDur = 60 / song.bpm / 4;
   // Skip ahead after a stall (tab hidden, debugger) instead of bursting notes.
   if (nextTime < g.ctx.currentTime - 0.2) nextTime = g.ctx.currentTime + 0.05;
@@ -445,7 +445,16 @@ export function setMood(next: Mood) {
   const version = ++transition;
   const g = audioGraph();
   mood = next;
-  if (!g) return;
+  if (!g) {
+    if (next === "off") {
+      song = null;
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    }
+    return;
+  }
   fadeTo(0, 0.45);
   setTimeout(() => {
     if (version !== transition || mood !== next) return; // newer scene or phase wins

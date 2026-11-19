@@ -44,11 +44,13 @@ export function soundSettings(): SoundSettings {
   return { ...settings };
 }
 
-export function setSound(next: Partial<SoundSettings>) {
+export function setSound(next: Partial<SoundSettings>, opts?: { persist?: boolean }) {
   settings = { ...settings, ...next };
-  try {
-    localStorage.setItem("cp.sound", JSON.stringify(settings));
-  } catch {}
+  if (opts?.persist !== false) {
+    try {
+      localStorage.setItem("cp.sound", JSON.stringify(settings));
+    } catch {}
+  }
   applyLevels();
 }
 
@@ -60,10 +62,116 @@ function applyLevels() {
   musicBus.gain.setTargetAtTime(settings.music * 0.6, t, 0.05);
 }
 
+// 46-byte valid 8kHz 8-bit mono silent PCM WAV used to nudge iOS Safari (< 17,
+// or where navigator.audioSession is absent) from Ambient to Playback so Web
+// Audio plays even when the hardware Silent switch is on.
+const SILENT_WAV_DATA_URI =
+  "data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQIAAACAgA==";
+
+let silentAudio: HTMLAudioElement | null = null;
+let silentPrimed = false;
+let wasInterrupted = false;
+let recovering = false;
+let lifecycleBound = false;
+
+function configureAudioSession() {
+  if (typeof navigator === "undefined") return;
+  const nav = navigator as Navigator & { audioSession?: { type?: string } };
+  if (!nav.audioSession) return;
+  try {
+    if (nav.audioSession.type !== "playback") {
+      nav.audioSession.type = "playback";
+    }
+  } catch {}
+}
+
+function primeSilentMedia() {
+  if (silentPrimed || typeof document === "undefined") return;
+  try {
+    if (!silentAudio) {
+      silentAudio = document.createElement("audio");
+      silentAudio.src = SILENT_WAV_DATA_URI;
+      silentAudio.preload = "auto";
+      silentAudio.setAttribute("playsinline", "");
+      silentAudio.muted = false;
+    }
+    const playResult = silentAudio.play?.();
+    if (playResult && typeof playResult.then === "function") {
+      void playResult
+        .then(() => {
+          silentPrimed = true;
+        })
+        .catch(() => {});
+    } else {
+      silentPrimed = true;
+    }
+  } catch {}
+}
+
 const stateListeners = new Set<() => void>();
 
 function notifyState() {
   for (const listener of stateListeners) listener();
+}
+
+function isPageVisible() {
+  return typeof document === "undefined" || document.visibilityState !== "hidden";
+}
+
+function recoverAudio() {
+  if (!ctx || recovering) return;
+  const state = ctx.state as string;
+  if (state === "running" || state === "closed") return;
+  recovering = true;
+  configureAudioSession();
+  primeSilentMedia();
+  void ctx
+    .resume()
+    .then(() => {
+      if ((ctx?.state as string) === "running") {
+        wasInterrupted = false;
+        applyLevels();
+      }
+      notifyState();
+    })
+    .catch(() => {})
+    .finally(() => {
+      recovering = false;
+    });
+}
+
+function handleStateChange() {
+  notifyState();
+  if (!ctx) return;
+  const state = ctx.state as string;
+  if (state === "running") {
+    wasInterrupted = false;
+    applyLevels();
+    return;
+  }
+  if (state === "interrupted") {
+    wasInterrupted = true;
+    silentPrimed = false;
+    if (isPageVisible()) recoverAudio();
+    return;
+  }
+  if (state === "suspended" && wasInterrupted && isPageVisible()) {
+    recoverAudio();
+  }
+}
+
+function handleVisibilityChange() {
+  if (!isPageVisible() || !ctx) return;
+  const state = ctx.state as string;
+  if (state === "running" || state === "closed") return;
+  recoverAudio();
+}
+
+function bindLifecycleListeners() {
+  if (lifecycleBound || typeof document === "undefined") return;
+  lifecycleBound = true;
+  document.addEventListener("visibilitychange", handleVisibilityChange);
+  window.addEventListener("pageshow", handleVisibilityChange);
 }
 
 /** Subscribe to AudioContext state transitions (e.g. suspended → running). */
@@ -78,9 +186,12 @@ export function unlockAudio(): Promise<boolean> {
   if (typeof window === "undefined" || typeof AudioContext === "undefined") {
     return Promise.resolve(false);
   }
+  configureAudioSession();
+  primeSilentMedia();
   if (!ctx) {
     ctx = new AudioContext();
-    ctx.addEventListener?.("statechange", notifyState);
+    ctx.addEventListener?.("statechange", handleStateChange);
+    bindLifecycleListeners();
     master = ctx.createGain();
     const limiter = ctx.createDynamicsCompressor();
     limiter.threshold.value = -10;
@@ -95,24 +206,49 @@ export function unlockAudio(): Promise<boolean> {
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     applyLevels();
   }
-  if (ctx.state === "running") return Promise.resolve(true);
-  if (ctx.state === "closed") return Promise.resolve(false);
+  const state = ctx.state as string;
+  if (state === "running") return Promise.resolve(true);
+  if (state === "closed") return Promise.resolve(false);
   return ctx
     .resume()
     .then(() => {
+      if ((ctx?.state as string) === "running") {
+        wasInterrupted = false;
+        applyLevels();
+      }
       notifyState();
-      return ctx?.state === "running";
+      return (ctx?.state as string) === "running";
     })
     .catch(() => false);
 }
 
 export function audioReady() {
-  return ctx?.state === "running";
+  return (ctx?.state as string) === "running";
 }
 
 /** Internal handles for the music sequencer. */
 export function audioGraph() {
   return ctx && musicBus && noise ? { ctx, musicBus, noise } : null;
+}
+
+/** Test-only helper to clear module audio state between unit tests. */
+export function resetAudioForTests() {
+  if (lifecycleBound && typeof document !== "undefined") {
+    document.removeEventListener("visibilitychange", handleVisibilityChange);
+    window.removeEventListener("pageshow", handleVisibilityChange);
+  }
+  ctx = null;
+  master = null;
+  sfxBus = null;
+  musicBus = null;
+  noise = null;
+  silentAudio = null;
+  silentPrimed = false;
+  wasInterrupted = false;
+  recovering = false;
+  lifecycleBound = false;
+  stateListeners.clear();
+  settings = { muted: false, music: 0.45, sfx: 0.7 };
 }
 
 function tone(
@@ -122,7 +258,7 @@ function tone(
   type: OscillatorType = "sine",
   gain = 0.3,
 ) {
-  if (!ctx || !sfxBus) return;
+  if (!ctx || !sfxBus || settings.muted || settings.sfx <= 0) return;
   const t = ctx.currentTime + start;
   const osc = ctx.createOscillator();
   const g = ctx.createGain();
@@ -137,7 +273,7 @@ function tone(
 }
 
 function whoosh(start = 0, dur = 0.5, from = 400, to = 4000, gain = 0.12) {
-  if (!ctx || !sfxBus || !noise) return;
+  if (!ctx || !sfxBus || !noise || settings.muted || settings.sfx <= 0) return;
   const t = ctx.currentTime + start;
   const src = ctx.createBufferSource();
   src.buffer = noise;
