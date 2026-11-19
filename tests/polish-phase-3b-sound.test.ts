@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   audioReady,
@@ -15,7 +17,10 @@ import {
   resetPhoneAudioForTests,
   resolvePhoneAudio,
   roomAudioMode,
+  usePhoneAudioState,
 } from "@/lib/client/phoneAudio";
+import type { HubView } from "@/lib/hub/view";
+import { makeRoom } from "./helpers";
 
 interface FakeAudioHarness {
   getState: () => string;
@@ -142,6 +147,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   resetAudioForTests();
   resetPhoneAudioForTests();
   vi.restoreAllMocks();
@@ -212,11 +218,93 @@ describe("Phase 3B Outcome 2: iOS AudioContext interrupted recovery", () => {
     expect(fake.resumeSpy).toHaveBeenCalledTimes(1);
     expect(audioReady()).toBe(true);
   });
+
+  it("handles a rejected resume() during recovery without sticking the recovering flag", async () => {
+    vi.useFakeTimers();
+    const fake = installFakeAudioContext({ initialState: "running", autoResolveResume: false });
+    expect(await unlockAudio()).toBe(true);
+
+    fake.resumeSpy.mockRejectedValueOnce(new Error("NotAllowedError"));
+    fake.setState("interrupted", true);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(fake.resumeSpy).toHaveBeenCalledTimes(1);
+    expect(audioReady()).toBe(false);
+
+    // After backoff passes, a subsequent visibilitychange retries and succeeds.
+    vi.advanceTimersByTime(300);
+    fake.resumeSpy.mockImplementationOnce(() => {
+      fake.setState("running", true);
+      return Promise.resolve();
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await Promise.resolve();
+
+    expect(fake.resumeSpy).toHaveBeenCalledTimes(2);
+    expect(audioReady()).toBe(true);
+  });
+
+  it("throttles and caps recoverAudio() retries when iOS flaps rapidly between running and interrupted", async () => {
+    vi.useFakeTimers();
+    const fake = installFakeAudioContext({ initialState: "running" });
+    expect(await unlockAudio()).toBe(true);
+
+    // Rapid synchronous flapping during a call must not fire a resume() per event.
+    for (let i = 0; i < 6; i++) {
+      fake.setState("interrupted", true);
+      await Promise.resolve();
+    }
+    expect(fake.resumeSpy).toHaveBeenCalledTimes(1);
+
+    // Even advancing past exponential backoff stops at the attempt cap (4 total).
+    const waits = [300, 600, 1100, 2100, 2100];
+    for (const ms of waits) {
+      vi.advanceTimersByTime(ms);
+      fake.setState("interrupted", true);
+      await Promise.resolve();
+    }
+    expect(fake.resumeSpy).toHaveBeenCalledTimes(4);
+
+    // After the quiet reset window (5s), recovery works again for a new interruption.
+    vi.advanceTimersByTime(5000);
+    fake.setState("interrupted", true);
+    await Promise.resolve();
+    expect(fake.resumeSpy).toHaveBeenCalledTimes(5);
+  });
+
+  it("clears the recovering flag on timeout if ctx.resume() never settles", async () => {
+    vi.useFakeTimers();
+    const fake = installFakeAudioContext({ initialState: "running", autoResolveResume: false });
+    expect(await unlockAudio()).toBe(true);
+
+    // First recovery hangs forever.
+    fake.resumeSpy.mockImplementationOnce(() => new Promise<void>(() => {}));
+    fake.setState("interrupted", true);
+    expect(fake.resumeSpy).toHaveBeenCalledTimes(1);
+
+    // Before the recovery timeout expires, visibilitychange is ignored.
+    vi.advanceTimersByTime(1000);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(fake.resumeSpy).toHaveBeenCalledTimes(1);
+
+    // Once the timeout clears `recovering`, the next visibilitychange recovers.
+    vi.advanceTimersByTime(2500);
+    fake.resumeSpy.mockImplementationOnce(() => {
+      fake.setState("running", true);
+      return Promise.resolve();
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await Promise.resolve();
+
+    expect(fake.resumeSpy).toHaveBeenCalledTimes(2);
+    expect(audioReady()).toBe(true);
+  });
 });
 
 describe("Phase 3B Outcome 3: iOS Silent-switch playback session & silent media priming", () => {
-  it("sets navigator.audioSession.type = 'playback' and primes a silent playsinline <audio> element on unlock", async () => {
-    installFakeAudioContext({ initialState: "running" });
+  it("sets navigator.audioSession.type = 'playback' and primes silent media only when playback: true, and re-applies on interrupted-to-visible recovery", async () => {
+    const fake = installFakeAudioContext({ initialState: "running" });
 
     const audioSession = { type: "auto" };
     Object.defineProperty(navigator, "audioSession", {
@@ -235,8 +323,13 @@ describe("Phase 3B Outcome 3: iOS Silent-switch playback session & silent media 
       return el;
     }) as typeof document.createElement);
 
+    // Default unlockAudio() without playback: true leaves audioSession untouched.
     await unlockAudio();
+    expect(audioSession.type).toBe("auto");
+    expect(createdAudios.length).toBe(0);
 
+    // Explicit playback: true switches audioSession to 'playback' and primes silent media.
+    await unlockAudio({ playback: true });
     expect(audioSession.type).toBe("playback");
     expect(createdAudios.length).toBe(1);
     expect(createdAudios[0].src).toMatch(/^data:audio\/wav;base64,/);
@@ -244,15 +337,106 @@ describe("Phase 3B Outcome 3: iOS Silent-switch playback session & silent media 
     expect(createdAudios[0].muted).toBe(false);
     expect(createdAudios[0].play).toHaveBeenCalledTimes(1);
 
-    // Re-applies audioSession.type on recovery if iOS reset it.
+    // Real interrupted-to-visible recovery path re-applies audioSession.type & re-primes audio.
     audioSession.type = "ambient";
     setDocumentVisibility("hidden");
+    fake.setState("interrupted", true);
+    expect(fake.resumeSpy).not.toHaveBeenCalled();
+    expect(audioSession.type).toBe("ambient");
+
     setDocumentVisibility("visible");
-    // Simulate interruption + return to visible.
-    resetAudioForTests();
-    installFakeAudioContext({ initialState: "running" });
-    await unlockAudio();
+    document.dispatchEvent(new Event("visibilitychange"));
+    await Promise.resolve();
+
+    expect(fake.resumeSpy).toHaveBeenCalledTimes(1);
+    expect(audioReady()).toBe(true);
     expect(audioSession.type).toBe("playback");
+    expect(createdAudios.length).toBe(1);
+    expect(createdAudios[0].play).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves navigator.audioSession.type alone on an unconfigured TV-room phone and on mount-time unlock", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const fake = installFakeAudioContext({ initialState: "suspended" });
+
+    const audioSession = { type: "auto" };
+    Object.defineProperty(navigator, "audioSession", {
+      configurable: true,
+      value: audioSession,
+    });
+
+    const createdAudios: HTMLAudioElement[] = [];
+    const origCreate = document.createElement.bind(document);
+    vi.spyOn(document, "createElement").mockImplementation(((tag: string) => {
+      const el = origCreate(tag);
+      if (tag.toLowerCase() === "audio") {
+        (el as HTMLAudioElement).play = vi.fn(() => Promise.resolve());
+        createdAudios.push(el as HTMLAudioElement);
+      }
+      return el;
+    }) as typeof document.createElement);
+
+    function Harness({ code, view }: { code: string; view: HubView }) {
+      usePhoneAudioState(code, view);
+      return null;
+    }
+
+    const r = makeRoom(2, (h) => {
+      h.noTv = false;
+      h.sound = { muted: false, music: 0.45, sfx: 0.7 };
+    });
+    const tvView = { ...r.view("p1"), code: "ROOM" };
+
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+
+    // Mount unconfigured TV-room phone -> mount-time unlock & taps leave audioSession untouched.
+    await act(async () => {
+      root.render(createElement(Harness, { code: "ROOM", view: tvView }));
+    });
+    expect(audioSession.type).toBe("auto");
+    expect(createdAudios.length).toBe(0);
+
+    await act(async () => {
+      window.dispatchEvent(new Event("touchend"));
+      window.dispatchEvent(new Event("click"));
+      window.dispatchEvent(new Event("keydown"));
+    });
+    expect(audioSession.type).toBe("auto");
+    expect(createdAudios.length).toBe(0);
+
+    // Even after an interrupted -> visible recovery, unconfigured TV phone leaves audioSession alone.
+    await act(async () => {
+      setDocumentVisibility("hidden");
+      fake.setState("interrupted", true);
+      setDocumentVisibility("visible");
+      document.dispatchEvent(new Event("visibilitychange"));
+      await Promise.resolve();
+    });
+    expect(audioSession.type).toBe("auto");
+    expect(createdAudios.length).toBe(0);
+
+    // Explicit opt-in mode ("sfx"): mount-time unlock still does not set audioSession until a gesture.
+    await act(async () => root.unmount());
+    resetAudioForTests();
+    installFakeAudioContext({ initialState: "suspended" });
+    roomAudioMode.set("ROOM", "sfx");
+    const root2 = createRoot(container);
+    await act(async () => {
+      root2.render(createElement(Harness, { code: "ROOM", view: tvView }));
+    });
+    expect(audioSession.type).toBe("auto");
+    expect(createdAudios.length).toBe(0);
+
+    await act(async () => {
+      window.dispatchEvent(new Event("click"));
+    });
+    expect(audioSession.type).toBe("playback");
+    expect(createdAudios.length).toBe(1);
+
+    await act(async () => root2.unmount());
+    container.remove();
   });
 });
 

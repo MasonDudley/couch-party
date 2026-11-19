@@ -16,7 +16,7 @@ export default function Join() {
 
   // Phones-only room: whoever starts it joins first and becomes the host.
   async function startWithoutTv() {
-    void unlockAudio();
+    void unlockAudio({ playback: true });
     setStarting(true);
     setProblem(null);
     try {
@@ -100,7 +100,7 @@ export default function Join() {
           <button
             className="btn w-full max-w-sm border-side-b text-xl"
             onClick={() => {
-              void unlockAudio();
+              void unlockAudio({ playback: true });
               rememberTv();
               router.replace("/tv");
             }}

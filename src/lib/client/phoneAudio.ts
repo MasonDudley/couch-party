@@ -30,6 +30,8 @@ export interface ResolvedPhoneAudio {
   output: SoundSettings;
   /** Whether this device wants audio unlocked on user gesture. */
   shouldUnlock: boolean;
+  /** Whether gestures should request iOS playback audioSession (explicit sfx/all only). */
+  playback: boolean;
 }
 
 const DEFAULT_LEVELS: DeviceAudioLevels = { music: 0.45, sfx: 0.7 };
@@ -199,6 +201,7 @@ export function resolvePhoneAudio({
         sportsAudio: false,
         output: { muted: true, music: 0, sfx: 0 },
         shouldUnlock: false,
+        playback: false,
       };
     }
     if (mode === "sfx") {
@@ -210,6 +213,7 @@ export function resolvePhoneAudio({
         sportsAudio: true,
         output: { muted: false, music: 0, sfx: levels.sfx },
         shouldUnlock: levels.sfx > 0,
+        playback: levels.sfx > 0,
       };
     }
     return {
@@ -220,6 +224,7 @@ export function resolvePhoneAudio({
       sportsAudio: true,
       output: { muted: false, music: levels.music, sfx: levels.sfx },
       shouldUnlock: levels.music > 0 || levels.sfx > 0,
+      playback: levels.music > 0 || levels.sfx > 0,
     };
   }
 
@@ -234,6 +239,7 @@ export function resolvePhoneAudio({
     sportsAudio: false,
     output: { muted: roomSound.muted, music: 0, sfx: roomSound.sfx },
     shouldUnlock: !roomSound.muted && roomSound.sfx > 0,
+    playback: false,
   };
 }
 
@@ -268,6 +274,7 @@ export function usePhoneAudioState(code: string, view: HubView | null) {
         sportsAudio: false,
         output: { muted: true, music: 0, sfx: 0 },
         shouldUnlock: false,
+        playback: false,
       };
     }
     return resolvePhoneAudio({
@@ -297,7 +304,8 @@ export function usePhoneAudioState(code: string, view: HubView | null) {
   }, []);
 
   // Unlock AudioContext on reliable WebKit gestures (touchend / click / keydown)
-  // only when this device actually wants audio.
+  // only when this device actually wants audio. Only explicit sfx/all gestures
+  // request playback audioSession; TV-room defaults and mount-time unlock do not.
   useEffect(() => {
     if (!resolved.shouldUnlock) {
       queueMicrotask(() => setBlocked(false));
@@ -310,8 +318,11 @@ export function usePhoneAudioState(code: string, view: HubView | null) {
       setBlocked(!ready);
       if (ready && musicRef.current) resumeMusic();
     };
-    const tryUnlock = () => {
+    const tryMountUnlock = () => {
       void unlockAudio().then(sync);
+    };
+    const tryGestureUnlock = () => {
+      void unlockAudio(resolved.playback ? { playback: true } : { playback: false }).then(sync);
     };
     const unsubscribe = onAudioStateChange(sync);
     if (audioReady()) {
@@ -319,19 +330,19 @@ export function usePhoneAudioState(code: string, view: HubView | null) {
     } else {
       // Attempt immediate resume (succeeds if already unlocked from the room
       // creation click); otherwise stays blocked until the next tap/click.
-      tryUnlock();
+      tryMountUnlock();
     }
-    window.addEventListener("touchend", tryUnlock, { passive: true });
-    window.addEventListener("click", tryUnlock);
-    window.addEventListener("keydown", tryUnlock);
+    window.addEventListener("touchend", tryGestureUnlock, { passive: true });
+    window.addEventListener("click", tryGestureUnlock);
+    window.addEventListener("keydown", tryGestureUnlock);
     return () => {
       alive = false;
       unsubscribe();
-      window.removeEventListener("touchend", tryUnlock);
-      window.removeEventListener("click", tryUnlock);
-      window.removeEventListener("keydown", tryUnlock);
+      window.removeEventListener("touchend", tryGestureUnlock);
+      window.removeEventListener("click", tryGestureUnlock);
+      window.removeEventListener("keydown", tryGestureUnlock);
     };
-  }, [resolved.shouldUnlock]);
+  }, [resolved.shouldUnlock, resolved.playback]);
 
   return {
     ...resolved,

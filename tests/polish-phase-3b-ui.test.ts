@@ -18,7 +18,7 @@ let mockDisplayToken: string | null = null;
 let mockAudioReady = true;
 
 const setSoundSpy = vi.fn();
-const unlockAudioSpy = vi.fn(async () => mockAudioReady);
+const unlockAudioSpy = vi.fn<(opts?: { playback?: boolean }) => Promise<boolean>>(async () => mockAudioReady);
 const sfxSpies: Record<string, ReturnType<typeof vi.fn>> = {};
 const getSfxSpy = (name: string) => (sfxSpies[name] ??= vi.fn());
 
@@ -82,7 +82,7 @@ vi.mock("@/lib/client/device", () => ({
 }));
 
 vi.mock("@/lib/client/sound", () => ({
-  unlockAudio: () => unlockAudioSpy(),
+  unlockAudio: (opts?: { playback?: boolean }) => unlockAudioSpy(opts),
   audioReady: () => mockAudioReady,
   audioGraph: () => null,
   onAudioStateChange: () => () => {},
@@ -292,6 +292,7 @@ describe("Phase 3B Outcome 1 & 4: No-TV phone audio, controls, and per-device is
     await act(async () => joinNoTvBtn.click());
 
     expect(unlockAudioSpy).toHaveBeenCalledTimes(1);
+    expect(unlockAudioSpy).toHaveBeenCalledWith({ playback: true });
     expect(roomAudioMode.get("WXYZ")).toBe("all");
     expect(routerPush).toHaveBeenCalledWith("/play/WXYZ");
 
@@ -309,8 +310,42 @@ describe("Phase 3B Outcome 1 & 4: No-TV phone audio, controls, and per-device is
     await act(async () => homeHostBtn.click());
 
     expect(unlockAudioSpy).toHaveBeenCalledTimes(1);
+    expect(unlockAudioSpy).toHaveBeenCalledWith({ playback: true });
     expect(roomAudioMode.get("QWER")).toBe("all");
     expect(routerPush).toHaveBeenCalledWith("/play/QWER");
+  });
+
+  it("carries roomAudioMode over to the new code when following MovedScreen", async () => {
+    const r = makeRoom(2, (h) => {
+      h.noTv = true;
+    });
+    roomAudioMode.set("ROOM", "sfx");
+    mockSeat = { token: "t1", playerId: "p1" };
+    mockHub = { ...r.view("p1"), code: "ROOM", movedTo: "NEWC" };
+
+    await act(async () => root.render(createElement(PlayPage)));
+    const joinNewBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Join room NEWC"),
+    ) as HTMLButtonElement;
+    expect(joinNewBtn).toBeTruthy();
+
+    await act(async () => joinNewBtn.click());
+    expect(roomAudioMode.get("NEWC")).toBe("sfx");
+    expect(routerPush).toHaveBeenCalledWith("/play/NEWC");
+
+    // If old room had no explicit override, new room remains unset.
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    resetPhoneAudioForTests();
+    routerPush.mockReset();
+    mockHub = { ...r.view("p1"), code: "ROOM", movedTo: "NEXT" };
+    await act(async () => root.render(createElement(PlayPage)));
+    const joinNextBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Join room NEXT"),
+    ) as HTMLButtonElement;
+    await act(async () => joinNextBtn.click());
+    expect(roomAudioMode.get("NEXT")).toBeNull();
+    expect(routerPush).toHaveBeenCalledWith("/play/NEXT");
   });
 });
 
@@ -538,7 +573,7 @@ describe("Phase 3B Outcome 7: useSportsAudio gated behind explicit audio prop", 
       { persist: false },
     );
 
-    // Open ProfileSheet -> Sound on this device is available for any player.
+    // Open ProfileSheet -> Sound on this device shows Follow TV as the honest default in TV rooms.
     const avatarBtn = container.querySelector(
       'button[aria-label="Change your name or icon"]',
     ) as HTMLButtonElement;
@@ -546,12 +581,37 @@ describe("Phase 3B Outcome 7: useSportsAudio gated behind explicit audio prop", 
     const profileDialog = container.querySelector('[role="dialog"][aria-label="Your name and icon"]')!;
     expect(profileDialog.textContent).toContain("Sound on this device");
 
-    // Opt into SFX only locally -> does NOT send room sound mutation to server.
-    const sfxBtn = Array.from(profileDialog.querySelectorAll("button")).find((b) =>
-      b.textContent?.includes("SFX only"),
-    )!;
-    await act(async () => sfxBtn.click());
+    const findChip = (label: string) =>
+      Array.from(profileDialog.querySelectorAll("button")).find((b) =>
+        b.textContent?.includes(label),
+      )!;
+    expect(findChip("Follow TV").getAttribute("aria-pressed")).toBe("true");
+    expect(findChip("Off").getAttribute("aria-pressed")).toBe("false");
+
+    // Picking Off explicitly mutes local tap sounds with a visible state change.
+    await act(async () => findChip("Off").click());
+    expect(roomAudioMode.get("ROOM")).toBe("off");
+    expect(findChip("Off").getAttribute("aria-pressed")).toBe("true");
+    expect(findChip("Follow TV").getAttribute("aria-pressed")).toBe("false");
+    expect(setSoundSpy).toHaveBeenLastCalledWith(
+      { muted: true, music: 0, sfx: 0 },
+      { persist: false },
+    );
+
+    // Picking Follow TV clears the explicit override back to TV-following behavior.
+    await act(async () => findChip("Follow TV").click());
+    expect(roomAudioMode.get("ROOM")).toBeNull();
+    expect(findChip("Follow TV").getAttribute("aria-pressed")).toBe("true");
+    expect(setSoundSpy).toHaveBeenLastCalledWith(
+      { muted: true, music: 0, sfx: 0.7 },
+      { persist: false },
+    );
+
+    // Opt into SFX only locally -> unlocks in playback mode & does NOT send room sound mutation to server.
+    unlockAudioSpy.mockClear();
+    await act(async () => findChip("SFX only").click());
     expect(mockSend).not.toHaveBeenCalled();
+    expect(unlockAudioSpy).toHaveBeenCalledWith({ playback: true });
     expect(setSoundSpy).toHaveBeenLastCalledWith(
       { muted: false, music: 0, sfx: 0.7 },
       { persist: false },

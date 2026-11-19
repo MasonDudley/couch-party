@@ -68,11 +68,28 @@ function applyLevels() {
 const SILENT_WAV_DATA_URI =
   "data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQIAAACAgA==";
 
+const MAX_RECOVERY_ATTEMPTS = 4;
+const RECOVERY_BACKOFF_BASE_MS = 250;
+const RECOVERY_RESET_WINDOW_MS = 5000;
+const RECOVERY_TIMEOUT_MS = 3000;
+
 let silentAudio: HTMLAudioElement | null = null;
 let silentPrimed = false;
+let playbackMode = false;
 let wasInterrupted = false;
 let recovering = false;
+let recoveryAttempts = 0;
+let lastRecoveryAt = 0;
+let recoveryTimer: ReturnType<typeof setTimeout> | null = null;
+let recoveryGen = 0;
 let lifecycleBound = false;
+
+function clearRecoveryTimer() {
+  if (recoveryTimer !== null) {
+    clearTimeout(recoveryTimer);
+    recoveryTimer = null;
+  }
+}
 
 function configureAudioSession() {
   if (typeof navigator === "undefined") return;
@@ -122,22 +139,50 @@ function recoverAudio() {
   if (!ctx || recovering) return;
   const state = ctx.state as string;
   if (state === "running" || state === "closed") return;
+
+  const now = Date.now();
+  if (recoveryAttempts > 0 && now - lastRecoveryAt >= RECOVERY_RESET_WINDOW_MS) {
+    recoveryAttempts = 0;
+  }
+  if (recoveryAttempts >= MAX_RECOVERY_ATTEMPTS) return;
+  if (recoveryAttempts > 0) {
+    const minWait = RECOVERY_BACKOFF_BASE_MS * 2 ** (recoveryAttempts - 1);
+    if (now - lastRecoveryAt < minWait) return;
+  }
+
   recovering = true;
-  configureAudioSession();
-  primeSilentMedia();
-  void ctx
-    .resume()
-    .then(() => {
+  recoveryAttempts++;
+  lastRecoveryAt = now;
+  const gen = ++recoveryGen;
+  clearRecoveryTimer();
+  recoveryTimer = setTimeout(() => {
+    if (recoveryGen === gen) {
+      recoveryTimer = null;
+      recovering = false;
+    }
+  }, RECOVERY_TIMEOUT_MS);
+
+  if (playbackMode && !settings.muted) {
+    configureAudioSession();
+    primeSilentMedia();
+  }
+  void ctx.resume().then(
+    () => {
+      if (recoveryGen !== gen) return;
+      clearRecoveryTimer();
+      recovering = false;
       if ((ctx?.state as string) === "running") {
         wasInterrupted = false;
         applyLevels();
       }
       notifyState();
-    })
-    .catch(() => {})
-    .finally(() => {
+    },
+    () => {
+      if (recoveryGen !== gen) return;
+      clearRecoveryTimer();
       recovering = false;
-    });
+    },
+  );
 }
 
 function handleStateChange() {
@@ -182,12 +227,17 @@ export function onAudioStateChange(listener: () => void): () => void {
   };
 }
 
-export function unlockAudio(): Promise<boolean> {
+export function unlockAudio(opts?: { playback?: boolean }): Promise<boolean> {
   if (typeof window === "undefined" || typeof AudioContext === "undefined") {
     return Promise.resolve(false);
   }
-  configureAudioSession();
-  primeSilentMedia();
+  if (opts?.playback === true) {
+    playbackMode = true;
+    configureAudioSession();
+    primeSilentMedia();
+  } else if (opts?.playback === false) {
+    playbackMode = false;
+  }
   if (!ctx) {
     ctx = new AudioContext();
     ctx.addEventListener?.("statechange", handleStateChange);
@@ -214,6 +264,8 @@ export function unlockAudio(): Promise<boolean> {
     .then(() => {
       if ((ctx?.state as string) === "running") {
         wasInterrupted = false;
+        recoveryAttempts = 0;
+        lastRecoveryAt = 0;
         applyLevels();
       }
       notifyState();
@@ -237,6 +289,8 @@ export function resetAudioForTests() {
     document.removeEventListener("visibilitychange", handleVisibilityChange);
     window.removeEventListener("pageshow", handleVisibilityChange);
   }
+  clearRecoveryTimer();
+  recoveryGen++;
   ctx = null;
   master = null;
   sfxBus = null;
@@ -244,8 +298,11 @@ export function resetAudioForTests() {
   noise = null;
   silentAudio = null;
   silentPrimed = false;
+  playbackMode = false;
   wasInterrupted = false;
   recovering = false;
+  recoveryAttempts = 0;
+  lastRecoveryAt = 0;
   lifecycleBound = false;
   stateListeners.clear();
   settings = { muted: false, music: 0.45, sfx: 0.7 };

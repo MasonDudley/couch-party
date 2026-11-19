@@ -177,7 +177,7 @@ function NotHosting({ code }: { code: string }) {
           type="button"
           className="btn btn-ghost text-sm text-muted"
           onClick={() => {
-            void unlockAudio();
+            void unlockAudio({ playback: true });
             rememberTv();
             router.replace("/tv");
           }}
@@ -682,7 +682,7 @@ function useTvAudio(sound: HubView["sound"] | undefined) {
       }
     };
     const tryStart = () => {
-      const pending = unlockAudio();
+      const pending = unlockAudio({ playback: true });
       if (audioReady()) {
         sync();
         return;

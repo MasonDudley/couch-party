@@ -26,7 +26,7 @@ export default function Home() {
   }, [router]);
 
   async function hostAndPlay() {
-    void unlockAudio();
+    void unlockAudio({ playback: true });
     setStarting(true);
     setProblem(null);
     try {
@@ -57,7 +57,7 @@ export default function Home() {
         <button
           className="btn btn-primary min-h-20 text-2xl"
           onClick={() => {
-            void unlockAudio();
+            void unlockAudio({ playback: true });
             rememberTv();
             setMode("host");
           }}

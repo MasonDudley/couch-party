@@ -6,7 +6,7 @@
 
 import { useEffect } from "react";
 import { Choice } from "@/components/game";
-import { unlockAudio } from "@/lib/client/sound";
+import { audioReady, unlockAudio } from "@/lib/client/sound";
 import {
   audioModeIcon,
   deviceAudioLevels,
@@ -15,6 +15,8 @@ import {
   useRoomAudioMode,
   type DeviceAudioMode,
 } from "@/lib/client/phoneAudio";
+
+type ControlChoice = DeviceAudioMode | "follow";
 
 export function DeviceSoundControls({
   code,
@@ -27,42 +29,62 @@ export function DeviceSoundControls({
 }) {
   const storedMode = useRoomAudioMode(code);
   const levels = useDeviceAudioLevels();
-  const mode: DeviceAudioMode = storedMode ?? "off";
+  const choice: ControlChoice =
+    !noTv && (storedMode === null || storedMode === undefined) ? "follow" : (storedMode ?? "off");
+  const customAudio = choice === "sfx" || choice === "all";
 
-  const chooseMode = (next: DeviceAudioMode) => {
+  const chooseMode = (next: ControlChoice) => {
+    if (next === "follow") {
+      roomAudioMode.clear(code);
+      if (audioReady()) void unlockAudio({ playback: false });
+      return;
+    }
     roomAudioMode.set(code, next);
     if (next !== "off") {
-      void unlockAudio();
+      void unlockAudio({ playback: true });
+    } else if (audioReady()) {
+      void unlockAudio({ playback: false });
     }
   };
+
+  const options: { value: ControlChoice; label: string }[] = noTv
+    ? [
+        { value: "off", label: "🔇 Off" },
+        { value: "sfx", label: "🔔 SFX only" },
+        { value: "all", label: "🔊 Music + SFX" },
+      ]
+    : [
+        { value: "follow", label: "📺 Follow TV" },
+        { value: "off", label: "🔇 Off" },
+        { value: "sfx", label: "🔔 SFX only" },
+        { value: "all", label: "🔊 Music + SFX" },
+      ];
 
   return (
     <div className="flex flex-col gap-4">
       <Choice
         label="This device"
-        value={mode}
+        value={choice}
         onChange={chooseMode}
-        options={[
-          { value: "off", label: "🔇 Off" },
-          { value: "sfx", label: "🔔 SFX only" },
-          { value: "all", label: "🔊 Music + SFX" },
-        ]}
+        options={options}
       />
       <p className="text-sm text-muted">
-        {mode === "off"
-          ? noTv
-            ? "Off by default on joining phones so devices in the same room don't echo. Pick SFX only for FaceTime or voice calls, or Music + SFX for a room speaker."
-            : "The TV plays room sound. Turn sound on here only if you want audio on this phone too."
-          : mode === "sfx"
-            ? "Sound effects on, looping music off — keeps FaceTime, Discord, and voice calls clear. Only affects this device."
-            : "Playing room music and sound effects on this device only. Changing this won't affect other players."}
+        {choice === "follow"
+          ? "The TV plays room sound. Button and tap sounds on this phone follow the TV's volume and respect your phone's Silent switch."
+          : choice === "off"
+            ? noTv
+              ? "Off by default on joining phones so devices in the same room don't echo. Pick SFX only for FaceTime or voice calls, or Music + SFX for a room speaker."
+              : "All sound muted on this phone, including tap sounds. The TV still plays room sound."
+            : choice === "sfx"
+              ? "Sound effects on, looping music off — keeps FaceTime, Discord, and voice calls clear. Only affects this device."
+              : "Playing room music and sound effects on this device only. Changing this won't affect other players."}
       </p>
-      {blocked && mode !== "off" && (
-        <button type="button" className="btn btn-primary" onClick={() => void unlockAudio()}>
+      {blocked && customAudio && (
+        <button type="button" className="btn btn-primary" onClick={() => void unlockAudio({ playback: true })}>
           🔊 Tap to start sound on this device
         </button>
       )}
-      {mode !== "off" && (
+      {customAudio && (
         <div className="flex flex-col gap-3">
           <label className="flex flex-col gap-1.5">
             <span className="flex justify-between font-semibold">
@@ -83,7 +105,7 @@ export function DeviceSoundControls({
             <span className="flex justify-between font-semibold">
               🎵 Music{" "}
               <span className="text-muted">
-                {mode === "sfx" ? "Off in SFX-only mode" : `${Math.round(levels.music * 100)}%`}
+                {choice === "sfx" ? "Off in SFX-only mode" : `${Math.round(levels.music * 100)}%`}
               </span>
             </span>
             <input
@@ -93,7 +115,7 @@ export function DeviceSoundControls({
               max={1}
               step={0.05}
               value={levels.music}
-              disabled={mode === "sfx"}
+              disabled={choice === "sfx"}
               className="h-8 accent-[var(--accent)] disabled:opacity-40"
               onChange={(e) => deviceAudioLevels.set({ music: Number(e.target.value) })}
             />

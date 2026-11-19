@@ -13,7 +13,7 @@ import type { HubView } from "@/lib/hub/view";
 import { quickJoin } from "@/lib/client/quickJoin";
 import { useCountdown, useRoom } from "@/lib/client/useRoom";
 import { seats, useStored, type Seat } from "@/lib/client/storage";
-import { audioModeIcon, audioModeLabel, usePhoneAudioState, type DeviceAudioMode } from "@/lib/client/phoneAudio";
+import { audioModeIcon, audioModeLabel, roomAudioMode, usePhoneAudioState, type DeviceAudioMode } from "@/lib/client/phoneAudio";
 import { useSoundCues } from "@/lib/client/useSoundCues";
 import { AnimatedNumber, Avatar } from "@/components/ui";
 import { setNoTv, Status, tv } from "@/components/game";
@@ -183,7 +183,7 @@ function Controller({
     );
   }
 
-  if (view.movedTo) return <MovedScreen to={view.movedTo} />;
+  if (view.movedTo) return <MovedScreen from={code} to={view.movedTo} />;
 
   setNoTv(view.noTv);
   const screens = view.game ? SCREENS[view.game.id] : null;
@@ -485,11 +485,13 @@ function PlayerList({ view, left = false }: { view: HubView; left?: boolean }) {
 // ---------------------------------------------------------------------------
 
 /** The TV or host started a fresh room: one tap to follow. */
-function MovedScreen({ to }: { to: string }) {
+function MovedScreen({ from, to }: { from: string; to: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const go = async () => {
     setBusy(true);
+    const currentMode = roomAudioMode.get(from);
+    if (currentMode) roomAudioMode.set(to, currentMode);
     await quickJoin(to); // falls back to the join form if there's no saved name
     router.push(`/play/${to}`);
   };
