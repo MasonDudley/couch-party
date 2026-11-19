@@ -168,7 +168,7 @@ describe("Doodle payloads and pause", () => {
     expect(st(r).phase).toBe("recap");
     return r;
   }
-  it("sends every chain to the TV, includes replay entries for phones, and paginates one chain at a time in recap without allChains", () => {
+  it("sends every chain to the TV, includes replay entries for phones, and keeps TV-room recap views lightweight without allChains or chain", () => {
     const r = makeRoom(4, (h) => {
       h.selectedGame = "doodle";
       h.noTv = false;
@@ -194,25 +194,15 @@ describe("Doodle payloads and pause", () => {
     expect(tv.allChains).toHaveLength(4);
     expect(tv.chain!.entries.length).toBe(tv.chain!.length);
 
-    // In recap, TV-room phones never get allChains, only their single selected chain.
+    // In recap, TV-room phones carry only chainOwners + chainCount; individual chains are loaded read-only on demand.
     const phone1 = r.view("p1").game!.view as DoodleView;
     expect(phone1.allChains).toBeNull();
-    expect(phone1.chainOwners).toHaveLength(4);
-    expect(phone1.chain).toMatchObject({ index: 0, length: st(r).chains[0].entries.length });
-    expect(phone1.chain!.entries).toHaveLength(st(r).chains[0].entries.length);
+    expect(phone1.chain).toBeNull();
+    expect(phone1.chainCount).toBe(4);
+    expect(phone1.chainOwners).toEqual(st(r).chains.map((c) => c.owner));
 
-    // Selecting another chain updates only that player's view.
-    act(r, "p1", { type: "recapChain", chain: 2 });
-    const phone1After = r.view("p1").game!.view as DoodleView;
-    const phone2After = r.view("p2").game!.view as DoodleView;
-    expect(phone1After.allChains).toBeNull();
-    expect(phone1After.chain!.index).toBe(2);
-    expect(phone1After.chain!.owner).toBe(st(r).chains[2].owner);
-    expect(phone1After.chain!.entries).toEqual(st(r).chains[2].entries);
-    expect(phone2After.chain!.index).toBe(0);
-
-    // Invalid chain indices are rejected.
-    expect(() => act(r, "p1", { type: "recapChain", chain: 99 })).toThrow(/valid chain/);
+    // Selecting recap chains is read-only; no room-mutating recapChain action exists.
+    expect(() => act(r, "p1", { type: "recapChain", chain: 2 })).toThrow();
   });
   it("still sends the chains to phones in a phones-only room (they draw the room screen)", () => {
     const r = playToRecap(true);

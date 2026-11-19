@@ -94,51 +94,86 @@ describe("Phase 2A Item 1: DoodlePhone native replay and chain-tabbed recap", ()
     expect(container.textContent).toContain("Frame 3 of 3");
   });
 
-  it("renders chain-tabbed recap in TV rooms and paginates one chain at a time without allChains", async () => {
+  it("renders chain-tabbed recap in TV rooms via read-only GET, shows loading state, and caches visited chains", async () => {
     const r = playDoodleToReplay(false);
     const s = r.state<DoodleState>();
     for (let i = 0; i < 20 && s.phase !== "recap"; i++) gameAct(r, "p0", { type: "advance" });
     expect(s.phase).toBe("recap");
 
-    const sends = vi.fn(async (action: unknown) => {
-      r.game("p1", action);
-      return true;
+    const hub = r.view("p1");
+    const view = hub.game!.view as DoodleView;
+    expect(view.allChains).toBeNull();
+    expect(view.chain).toBeNull();
+    expect(view.chainCount).toBe(3);
+    expect(view.chainOwners).toEqual(s.chains.map((c) => c.owner));
+
+    const pending: Array<{ index: number; resolve: (res: Response) => void }> = [];
+    const fetchMock = vi.fn((url: string | URL) => {
+      const parsed = new URL(String(url), "http://localhost");
+      const index = Number(parsed.searchParams.get("i"));
+      return new Promise<Response>((resolve) => {
+        pending.push({ index, resolve });
+      });
     });
+    vi.stubGlobal("fetch", fetchMock);
 
-    const renderP1 = async () => {
-      const hub = r.view("p1");
-      const view = hub.game!.view as DoodleView;
-      expect(view.allChains).toBeNull();
-      await act(async () =>
-        root.render(
-          createElement(DoodlePhone, {
-            hub,
-            game: view,
-            sendGame: sends,
-            seconds: null,
-          }),
-        ),
-      );
-      return view;
-    };
+    const sends = vi.fn(async () => true);
 
-    await renderP1();
+    await act(async () =>
+      root.render(
+        createElement(DoodlePhone, {
+          hub,
+          game: view,
+          sendGame: sends,
+          seconds: null,
+          token: "p1-token",
+        }),
+      ),
+    );
+
     expect(container.textContent).not.toContain("Every chain is on");
+    expect(container.textContent).toContain("Loading chain…");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/rooms/${hub.code}/chain?i=0`,
+      expect.objectContaining({
+        headers: { Authorization: "Bearer p1-token" },
+        cache: "no-store",
+      }),
+    );
+
+    // Resolve chain 0 fetch.
+    await act(async () => {
+      pending.shift()!.resolve(Response.json({ chain: s.chains[0] }));
+    });
+    expect(container.textContent).not.toContain("Loading chain…");
     expect(container.textContent).toContain(s.chains[0].entries[0].text!);
     const tabs = [...container.querySelectorAll('[role="tab"]')];
     expect(tabs).toHaveLength(3);
     expect(tabs[0].getAttribute("aria-selected")).toBe("true");
 
-    // Click tab 2 -> sends recapChain action for chain 1, then shows chain 1's entries.
+    // Click tab 2 -> shows loading state, fetches chain 1 read-only (no sendGame).
     await act(async () => (tabs[1] as HTMLButtonElement).click());
-    expect(sends).toHaveBeenCalledWith({
-      type: "recapChain",
-      chain: 1,
-      phaseId: s.phaseId,
+    expect(container.textContent).toContain("Loading chain…");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `/api/rooms/${hub.code}/chain?i=1`,
+      expect.objectContaining({
+        headers: { Authorization: "Bearer p1-token" },
+      }),
+    );
+
+    await act(async () => {
+      pending.shift()!.resolve(Response.json({ chain: s.chains[1] }));
     });
-    await renderP1();
     expect(container.textContent).toContain(s.chains[1].entries[0].text!);
     expect(container.querySelectorAll('[role="tab"]')[1].getAttribute("aria-selected")).toBe("true");
+
+    // Switching back to tab 1 serves chain 0 from cache without refetching.
+    await act(async () => (container.querySelectorAll('[role="tab"]')[0] as HTMLButtonElement).click());
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(container.textContent).toContain(s.chains[0].entries[0].text!);
+    expect(sends).not.toHaveBeenCalled();
   });
 
   it("switches recap tabs locally without server calls in noTv rooms when allChains is present", async () => {
@@ -147,6 +182,8 @@ describe("Phase 2A Item 1: DoodlePhone native replay and chain-tabbed recap", ()
     for (let i = 0; i < 20 && s.phase !== "recap"; i++) gameAct(r, "p0", { type: "advance" });
     expect(s.phase).toBe("recap");
 
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
     const sends = vi.fn(async () => true);
     const hub = r.view("p1");
     const view = hub.game!.view as DoodleView;
@@ -166,6 +203,7 @@ describe("Phase 2A Item 1: DoodlePhone native replay and chain-tabbed recap", ()
     const tabs = [...container.querySelectorAll('[role="tab"]')];
     await act(async () => (tabs[2] as HTMLButtonElement).click());
     expect(sends).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(container.textContent).toContain(s.chains[2].entries[0].text!);
   });
 });
@@ -371,6 +409,63 @@ describe("Phase 2A Items 3 & 6: RoundPhone reveal parity (Bluff, Trivia, Close C
     expect(container.textContent).toContain("P1");
     expect(container.textContent).toContain(`+${s.gains.p1}`);
   });
+
+  it("shows no 'Bet by' in Close Call RoundPhone during the bet phase", async () => {
+    const r = startRound("closecall");
+    const s = r.state<RoundState>();
+    s.item.answer = 100;
+    [50, 90, 110, 120].forEach((n, i) =>
+      gameAct(r, `p${i}`, { type: "answer", text: String(n) }),
+    );
+    expect(s.phase).toBe("bet");
+    const opt50 = s.options.find((o) => o.number === 50)!;
+    gameAct(r, "p0", { type: "bet", bets: [{ option: opt50.id, stake: 2 }] });
+
+    const hub = r.view("p1");
+    const view = hub.game!.view as RoundView;
+    await act(async () =>
+      root.render(
+        createElement(RoundPhone, {
+          hub,
+          game: view,
+          sendGame: async () => true,
+          seconds: 20,
+        }),
+      ),
+    );
+
+    expect(container.textContent).not.toContain("Bet by");
+  });
+
+  it("shows 'Round reveal' instead of 'No points this round' to players sitting out the round", async () => {
+    const r = startRound("trivia");
+    const s = r.state<RoundState>();
+    const correct = s.options.find((o) => o.truth)!;
+    gameAct(r, "p0", { type: "vote", choice: correct.id });
+    gameAct(r, "p0", { type: "advance" });
+    expect(s.phase).toBe("reveal");
+
+    const hub = r.view("p1");
+    const baseView = hub.game!.view as RoundView;
+    const spectatorView: RoundView = {
+      ...baseView,
+      me: baseView.me ? { ...baseView.me, canPlay: false, gained: 0 } : null,
+    };
+
+    await act(async () =>
+      root.render(
+        createElement(RoundPhone, {
+          hub,
+          game: spectatorView,
+          sendGame: async () => true,
+          seconds: null,
+        }),
+      ),
+    );
+
+    expect(container.textContent).toContain("Round reveal");
+    expect(container.textContent).not.toContain("No points this round");
+  });
 });
 
 describe("Phase 2A Item 4: TwoTruthsPhone reveal & recap parity", () => {
@@ -419,6 +514,41 @@ describe("Phase 2A Item 4: TwoTruthsPhone reveal & recap parity", () => {
     expect(container.textContent).toContain("+2");
     expect(container.textContent).toContain("+1");
   });
+
+  it("shows no 'LIE' text and no 'Picked by' during the guess phase", async () => {
+    const r = makeRoom(4, (h) => {
+      h.selectedGame = "twotruths";
+    });
+    r.act("p0", { type: "startGame" });
+    for (const id of ["p0", "p1", "p2", "p3"]) {
+      gameAct(r, id, {
+        type: "write",
+        statements: [`Fact one by ${id}`, `Fact two by ${id}`, `Tall tale by ${id}`],
+        lie: 2,
+      });
+    }
+    const s = r.state<TwoTruthsState>();
+    expect(s.phase).toBe("guess");
+    const authorId = s.order[s.turn];
+    const voters = ["p0", "p1", "p2", "p3"].filter((id) => id !== authorId);
+    gameAct(r, voters[0], { type: "vote", choice: 0 });
+
+    const hub = r.view(voters[1]);
+    const view = hub.game!.view as TwoTruthsView;
+    await act(async () =>
+      root.render(
+        createElement(TwoTruthsPhone, {
+          hub,
+          game: view,
+          sendGame: async () => true,
+          seconds: 25,
+        }),
+      ),
+    );
+
+    expect(container.textContent).not.toContain("LIE");
+    expect(container.textContent).not.toContain("Picked by");
+  });
 });
 
 describe("Phase 2A Item 5: ArcadePhone reveal parity", () => {
@@ -457,6 +587,31 @@ describe("Phase 2A Item 5: ArcadePhone reveal parity", () => {
     expect(container.textContent).toContain("P0");
     expect(container.textContent).toContain("P1");
     expect(container.textContent).toContain("P2");
+  });
+
+  it("shows no 'Secret code' in codebreak ArcadePhone during the play phase", async () => {
+    const r = makeRoom(3, (h) => {
+      h.selectedGame = "codebreak";
+    });
+    r.act("p0", { type: "startGame" });
+    r.tick(10_000);
+    expect(r.state<ArcadeState>().phase).toBe("play");
+
+    const hub = r.view("p1");
+    const view = hub.game!.view as ArcadeView;
+    await act(async () =>
+      root.render(
+        createElement(ArcadePhone, {
+          hub,
+          game: view,
+          sendGame: async () => true,
+          seconds: 40,
+        }),
+      ),
+    );
+
+    expect(container.textContent).not.toContain("Secret code");
+    expect(container.textContent).not.toContain("The code was");
   });
 
   it("surfaces SharedAnswer for memorydash, quicksort, riskit, wordrush, and oneletter on ArcadePhone", async () => {

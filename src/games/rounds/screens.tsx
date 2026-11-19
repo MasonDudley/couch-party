@@ -469,9 +469,11 @@ export function RoundPhone({
           <Status
             emoji={(g.me?.gained ?? 0) > 0 ? "✨" : "🎬"}
             title={
-              (g.me?.gained ?? 0) > 0
-                ? `+${g.me!.gained} points!`
-                : "No points this round"
+              !g.me?.canPlay
+                ? "Round reveal"
+                : (g.me?.gained ?? 0) > 0
+                  ? `+${g.me!.gained} points!`
+                  : "No points this round"
             }
             body={
               g.id === "bluff"

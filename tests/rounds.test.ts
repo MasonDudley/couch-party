@@ -258,7 +258,18 @@ describe("Close Call", () => {
     // Bluff and Trivia never populate betsBy.
     const trivia = room("trivia");
     advance(trivia);
+    expect(state(trivia).phase).toBe("reveal");
     expect((trivia.view("p0").game!.view as RoundView).betsBy).toBeNull();
+
+    const bluff = room("bluff");
+    state(bluff).item.answer = "A real dictionary meaning.";
+    act(bluff, "p0", { type: "answer", text: "A clever fake meaning." });
+    act(bluff, "p1", { type: "answer", text: "Another fake meaning." });
+    advance(bluff);
+    expect(state(bluff).phase).toBe("vote");
+    advance(bluff);
+    expect(state(bluff).phase).toBe("reveal");
+    expect((bluff.view("p0").game!.view as RoundView).betsBy).toBeNull();
   });
 });
 

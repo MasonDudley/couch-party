@@ -228,7 +228,7 @@ function Controller({
         )}
         <div key={stageKey} className="anim-phase flex flex-col gap-6">
           {view.game && screens ? (
-            <screens.Phone hub={view} game={view.game.view as never} sendGame={sendGame} seconds={countdown?.seconds ?? null} />
+            <screens.Phone hub={view} game={view.game.view as never} sendGame={sendGame} seconds={countdown?.seconds ?? null} token={seat.token} />
           ) : (
             <Lobby view={view} send={send} />
           )}

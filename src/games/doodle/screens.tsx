@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AnswerBox,
   Choice,
@@ -9,9 +9,10 @@ import {
 } from "@/components/game";
 import { DrawingPad, DrawingPicture } from "@/components/drawing";
 import { Avatar, TimerRing } from "@/components/ui";
+import { seats } from "@/lib/client/storage";
 import type { HubView } from "@/lib/hub/view";
 import type { SendFn } from "@/games/screens";
-import type { DoodleView, Entry, Settings } from "./module";
+import type { Chain, DoodleView, Entry, Settings } from "./module";
 const player = (h: HubView, id: string | null) =>
   h.players.find((p) => p.id === id);
 function Frame({
@@ -180,26 +181,76 @@ export function DoodleTv({
 function DoodlePhoneRecap({
   hub,
   game: g,
-  send,
+  token,
 }: {
   hub: HubView;
   game: DoodleView;
-  send: (a: unknown) => Promise<boolean>;
+  token?: string;
 }) {
-  const [localTab, setLocalTab] = useState(0);
-  const [pendingTab, setPendingTab] = useState<number | null>(null);
   const allChains = g.allChains;
-  const activeIndex = allChains
-    ? Math.min(localTab, Math.max(0, allChains.length - 1))
-    : (g.chain?.index ?? 0);
-  const selectedTab = allChains ? activeIndex : (pendingTab ?? activeIndex);
-  const activeChain = allChains
-    ? (allChains[activeIndex] ?? null)
-    : g.chain
-      ? { owner: g.chain.owner, entries: g.chain.entries }
-      : null;
   const count = allChains?.length ?? g.chainCount;
-  const loading = !allChains && pendingTab !== null && pendingTab !== g.chain?.index;
+  const [selectedTab, setSelectedTab] = useState(0);
+  const [cachedChains, setCachedChains] = useState<Record<number, Chain>>({});
+  const [failedTab, setFailedTab] = useState<{
+    index: number;
+    message: string;
+  } | null>(null);
+  const [retryTick, setRetryTick] = useState(0);
+
+  const activeIndex = count > 0 ? Math.min(selectedTab, count - 1) : 0;
+  const activeChain: Chain | null = allChains
+    ? (allChains[activeIndex] ?? null)
+    : (cachedChains[activeIndex] ??
+      (g.chain && g.chain.index === activeIndex
+        ? { owner: g.chain.owner, entries: g.chain.entries }
+        : null));
+  const hasChain = activeChain !== null;
+  const error = failedTab?.index === activeIndex ? failedTab.message : null;
+  const loading = !allChains && count > 0 && !hasChain && !error;
+
+  useEffect(() => {
+    if (allChains || count === 0 || hasChain) return;
+    const controller = new AbortController();
+    const authToken = token ?? seats.get(hub.code)?.token ?? null;
+    const headers: Record<string, string> = {};
+    if (authToken) headers.Authorization = `Bearer ${authToken}`;
+    (async () => {
+      try {
+        const res = await fetch(
+          `/api/rooms/${hub.code}/chain?i=${activeIndex}`,
+          {
+            headers,
+            cache: "no-store",
+            signal: controller.signal,
+          },
+        );
+        const body = (await res.json().catch(() => ({}))) as {
+          chain?: Chain;
+          error?: string;
+        };
+        if (controller.signal.aborted) return;
+        if (!res.ok || !body.chain) {
+          setFailedTab({
+            index: activeIndex,
+            message: body.error ?? "Couldn't load this chain.",
+          });
+          return;
+        }
+        const loaded = body.chain;
+        setFailedTab((cur) => (cur?.index === activeIndex ? null : cur));
+        setCachedChains((prev) =>
+          prev[activeIndex] ? prev : { ...prev, [activeIndex]: loaded },
+        );
+      } catch {
+        if (controller.signal.aborted) return;
+        setFailedTab({
+          index: activeIndex,
+          message: "Couldn't load this chain.",
+        });
+      }
+    })();
+    return () => controller.abort();
+  }, [allChains, count, hasChain, hub.code, activeIndex, token, retryTick]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -224,7 +275,7 @@ function DoodlePhoneRecap({
             const ownerId =
               g.chainOwners?.[i] ?? allChains?.[i]?.owner ?? null;
             const ownerName = player(hub, ownerId)?.name;
-            const selected = selectedTab === i;
+            const selected = activeIndex === i;
             return (
               <button
                 key={i}
@@ -233,14 +284,11 @@ function DoodlePhoneRecap({
                 aria-selected={selected}
                 className="chip"
                 onClick={() => {
-                  if (allChains) {
-                    setLocalTab(i);
-                  } else if (i !== activeIndex) {
-                    setPendingTab(i);
-                    void send({ type: "recapChain", chain: i }).finally(() =>
-                      setPendingTab((cur) => (cur === i ? null : cur)),
-                    );
+                  if (failedTab?.index === i) {
+                    setFailedTab(null);
+                    setRetryTick((n) => n + 1);
                   }
+                  setSelectedTab(i);
                 }}
               >
                 {ownerName ? `${i + 1}. ${ownerName}` : `Chain ${i + 1}`}
@@ -253,6 +301,20 @@ function DoodlePhoneRecap({
         <p className="panel p-4 text-center text-muted" aria-live="polite">
           Loading chain…
         </p>
+      ) : error ? (
+        <div className="panel flex flex-col items-center gap-3 p-4 text-center">
+          <p className="text-muted">{error}</p>
+          <button
+            type="button"
+            className="btn btn-ghost min-h-10 px-4 text-sm"
+            onClick={() => {
+              setFailedTab(null);
+              setRetryTick((n) => n + 1);
+            }}
+          >
+            Try again
+          </button>
+        </div>
       ) : activeChain && activeChain.entries.length > 0 ? (
         <section
           className="flex flex-col gap-3"
@@ -281,17 +343,26 @@ export function DoodlePhone({
   game: g,
   sendGame,
   seconds,
+  token,
 }: {
   hub: HubView;
   game: DoodleView;
   sendGame: SendFn;
   seconds: number | null;
+  token?: string;
 }) {
   const send = (a: unknown) =>
     sendGame({ ...(a as object), phaseId: g.phaseId });
   const replay = g.phase === "replay";
   if (g.phase === "recap")
-    return <DoodlePhoneRecap hub={hub} game={g} send={send} />;
+    return (
+      <DoodlePhoneRecap
+        key={`${hub.code}:${hub.gameNumber}`}
+        hub={hub}
+        game={g}
+        token={token}
+      />
+    );
   const replayEntries = replay ? (g.chain?.entries ?? []) : [];
   const currentEntry = replayEntries[replayEntries.length - 1] ?? null;
   const earlierEntries = replayEntries.slice(0, -1);

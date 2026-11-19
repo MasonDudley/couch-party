@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("next/server", () => ({ after: () => {} }));
-import { act, createRoom, getView, hashSecret, joinRoom, startFreshRoom, submitFeedback } from "@/lib/server/rooms";
+import { act, createRoom, getDoodleChain, getView, hashSecret, joinRoom, startFreshRoom, submitFeedback } from "@/lib/server/rooms";
 import { getStore, resetMemoryStore } from "@/lib/server/store";
 import { createHubState } from "@/lib/hub/engine";
-import type { DoodleView } from "@/games/doodle/module";
+import { GET as getChainRoute } from "@/app/api/rooms/[code]/chain/route";
+import type { DoodleView, State as DoodleState } from "@/games/doodle/module";
 
 const env = { ...process.env };
 beforeEach(() => {
@@ -104,5 +105,57 @@ describe("Argon persistence regressions", () => {
     expect(create).toHaveBeenCalledTimes(20); expect(vi.getTimerCount()).toBe(0);
     // Nineteen waits: 20, 30, 50, 90, 170, then fourteen capped 210ms waits.
     expect(Date.now() - clock).toBe(20 + 30 + 50 + 90 + 170 + 14 * 210);
+  });
+  it("reads a Doodle recap chain without mutating room state, bumping version, or notifying", async () => {
+    const created = await createRoom({ ip: "doodle-chain", houseKey: null, noTv: false });
+    const p0 = await joinRoom(created.code, { name: "A", avatar: "", color: "" });
+    const p1 = await joinRoom(created.code, { name: "B", avatar: "", color: "" });
+    await joinRoom(created.code, { name: "C", avatar: "", color: "" });
+
+    // Non-doodle / lobby rejected.
+    await expect(getDoodleChain(created.code, p1.token, 0)).rejects.toMatchObject({ status: 409 });
+
+    await act(created.code, p0.token, { type: "startGame", game: "doodle" });
+    // Non-recap Doodle phase (draw) rejected.
+    await expect(getDoodleChain(created.code, p1.token, 0)).rejects.toMatchObject({ status: 409 });
+
+    // End game into recap.
+    await act(created.code, p0.token, { type: "endGame" });
+
+    const store = getStore();
+    const before = structuredClone((await store.getRoom(created.code))!);
+    const doodleState = before.state.game!.state as DoodleState;
+    expect(doodleState.phase).toBe("recap");
+    expect(doodleState.chains).toHaveLength(3);
+
+    process.env.SUPABASE_URL = "https://example.supabase.co";
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "sb_secret_test";
+    const update = vi.spyOn(store, "updateRoom");
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    // Fetch each chain via the HTTP route as a seated player.
+    for (let i = 0; i < doodleState.chains.length; i++) {
+      const req = new Request(`http://localhost/api/rooms/${created.code}/chain?i=${i}`, {
+        headers: { Authorization: `Bearer ${p1.token}` },
+      });
+      const res = await getChainRoute(req, { params: Promise.resolve({ code: created.code }) });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { chain: DoodleState["chains"][number] };
+      expect(body.chain).toEqual(doodleState.chains[i]);
+    }
+
+    // Selecting/fetching chains must never write, bump version, or notify.
+    expect(update).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    const afterRoom = await store.getRoom(created.code);
+    expect(afterRoom).toEqual(before);
+    expect(afterRoom!.version).toBe(before.version);
+
+    // Auth and index validation.
+    await expect(getDoodleChain(created.code, null, 0)).rejects.toMatchObject({ status: 401 });
+    await expect(getDoodleChain(created.code, created.displayToken, 0)).rejects.toMatchObject({ status: 401 });
+    for (const bad of [null, "", "-1", "1.5", "abc", "99", 99]) {
+      await expect(getDoodleChain(created.code, p1.token, bad)).rejects.toMatchObject({ status: 400 });
+    }
   });
 });

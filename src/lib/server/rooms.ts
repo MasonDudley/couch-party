@@ -11,6 +11,7 @@ import { addPlayer, applyHubAction, createHubState, maintainHub, moduleFor } fro
 import { buildHubView, type HubView } from "@/lib/hub/view";
 import type { Actor, GameId, HouseSaveCard, HubState, Presence } from "@/lib/hub/types";
 import { GAME_INFO } from "@/games/catalog";
+import type { Chain as DoodleChain, State as DoodleState } from "@/games/doodle/module";
 import { FEEDBACK_CATEGORIES, getStore, type FeedbackCategory, type Store } from "./store";
 
 const CODE_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ"; // no vowels: avoids accidental words and I/O confusion
@@ -355,4 +356,35 @@ export async function submitFeedback(code: string, token: string | null, body: R
     message,
   });
   return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// Read-only Doodle Telephone recap chain fetch. Never mutates or notifies.
+
+export async function getDoodleChain(
+  code: string,
+  token: string | null,
+  rawIndex: string | number | null,
+): Promise<DoodleChain> {
+  const store = getStore();
+  const room = await loadOrThrow(store, code);
+  const actor = authenticate(room.state, token);
+  if (actor?.kind !== "player") throw unauthenticatedError(room.state, token);
+  if (room.state.game?.id !== "doodle") {
+    throw new GameError("Chains are only available for Doodle Telephone.", 409);
+  }
+  const doodleState = room.state.game.state as DoodleState;
+  if (doodleState.phase !== "recap") {
+    throw new GameError("Chains are only available during the recap.", 409);
+  }
+  const index =
+    typeof rawIndex === "number"
+      ? rawIndex
+      : typeof rawIndex === "string" && /^\d+$/.test(rawIndex)
+        ? Number(rawIndex)
+        : NaN;
+  if (!Number.isInteger(index) || index < 0 || index >= doodleState.chains.length) {
+    throw new GameError("Choose a valid chain.", 400);
+  }
+  return doodleState.chains[index];
 }

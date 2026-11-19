@@ -80,6 +80,7 @@ export interface GameScreens {
     game: never;
     sendGame: SendFn;
     seconds: number | null;
+    token?: string;
   }>;
   /** Host's setup in the lobby. */
   Settings?: ComponentType<{

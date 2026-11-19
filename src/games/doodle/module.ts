@@ -56,8 +56,6 @@ export interface State {
   submissions: Record<string, Entry>;
   replayChain: number;
   replayEntry: number;
-  /** Per-player selected chain index in recap so TV-room phones paginate one chain at a time. */
-  recapChains?: Record<string, number>;
 }
 const PROMPTS = [
   "A penguin on a skateboard",
@@ -318,17 +316,14 @@ function nextReplay(s: State, ctx: GameCtx) {
 function view(s: State, viewerId: string | null, ctx: GameCtx) {
   const revealed = s.phase === "replay" || s.phase === "recap";
   // Only the TV and phones-only rooms (which feed the RoomScreen) receive all
-  // chains at once in recap. TV-room phones always receive the single active
-  // chain in replay and paginate one chain at a time in recap to avoid
-  // multiplying recap polling bandwidth by up to 12x.
+  // chains at once in recap. TV-room phones receive the single active chain in
+  // replay and only chainOwners/chainCount in recap, loading individual chains
+  // on demand via the read-only chain endpoint so recap polling stays tiny.
   const full = viewerId === null || ctx.noTv;
   const i = viewerId ? chainFor(s, viewerId) : -1;
   const chain = i >= 0 ? s.chains[i] : null;
   const maxChain = Math.max(0, s.chains.length - 1);
-  const chainIndex =
-    s.phase === "recap" && viewerId !== null
-      ? Math.min(Math.max(0, s.recapChains?.[viewerId] ?? 0), maxChain)
-      : Math.min(Math.max(0, s.replayChain), maxChain);
+  const chainIndex = Math.min(Math.max(0, s.replayChain), maxChain);
   const activeChain = s.chains[chainIndex] ?? null;
   const meta: GameMeta = {
     stageKey: `${s.phase}:${s.step}:${s.replayChain}:${s.replayEntry}`,
@@ -371,7 +366,7 @@ function view(s: State, viewerId: string | null, ctx: GameCtx) {
     chainCount: s.chains.length,
     chainOwners: revealed ? s.chains.map((c) => c.owner) : null,
     chain:
-      revealed && activeChain
+      revealed && activeChain && (s.phase === "replay" || full)
         ? {
             index: chainIndex,
             owner: activeChain.owner,
@@ -460,16 +455,6 @@ export const doodle: GameModule<State, Settings> = {
         throw new GameError("Choose a valid replay frame.");
       s.replayChain = chain;
       s.replayEntry = entry;
-      return;
-    }
-    if (a.type === "recapChain" && s.phase === "recap") {
-      if (actor.kind !== "player" || !ctx.players.some((p) => p.id === actor.id))
-        throw new GameError("You're not in this room.", 403);
-      const chain = Number(a.chain);
-      if (!Number.isInteger(chain) || !s.chains[chain])
-        throw new GameError("Choose a valid chain.");
-      s.recapChains ??= {};
-      s.recapChains[actor.id] = chain;
       return;
     }
     if (
