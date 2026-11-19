@@ -367,6 +367,7 @@ export function maintainHub(hub: HubState, presence: Presence, now: number) {
     hub.hostId = null;
     hub.hostAwaySince = null;
     hub.awayHostId = null;
+    hub.allowLateJoin = true;
   }
   if (hub.game) {
     const m = moduleFor(hub.game.id);

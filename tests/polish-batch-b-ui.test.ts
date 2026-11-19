@@ -261,6 +261,28 @@ describe("P0-7 client UI flows", () => {
     expect(mockSend).toHaveBeenNthCalledWith(1, { type: "removePlayer", playerId: "p2", block: true });
     expect(mockSend).toHaveBeenNthCalledWith(2, { type: "lateJoin", allow: false });
   });
+
+  it("HostMenu adjusts offline-remove rejoin copy when the room is locked", async () => {
+    const r = makeRoom(3);
+    r.act("p0", { type: "lateJoin", allow: false });
+    mockSeat = { token: "t0", playerId: "p0" };
+    mockHub = {
+      ...buildHubView(r.hub, { kind: "player", id: "p0" }, r.present(["p1"]), r.clock.now, 1),
+      code: "ROOM",
+    };
+    await act(async () => root.render(createElement(PlayPage)));
+
+    const hostMenuBtn = container.querySelector('button[aria-label="Host menu"]') as HTMLButtonElement;
+    await act(async () => hostMenuBtn.click());
+
+    expect(container.textContent).toContain("1 offline: remove anyone who left (they can rejoin once you unlock the room).");
+    expect(container.textContent).not.toContain("(they can rejoin).");
+
+    const offlineRemoveBtn = container.querySelector('button[aria-label="Remove P1"]') as HTMLButtonElement;
+    await act(async () => offlineRemoveBtn.click());
+    expect(container.textContent).toContain("Remove P1 from the room? They can rejoin once you unlock the room.");
+    expect(container.textContent).not.toContain("They can rejoin anytime.");
+  });
 });
 
 describe("P0-7 useRoom hook behavior", () => {

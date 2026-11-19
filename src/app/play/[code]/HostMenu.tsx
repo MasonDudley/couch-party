@@ -284,7 +284,9 @@ export function ManagePlayers({ view, send }: { view: RoomView; send: Send }) {
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-muted">
-        👑 makes someone else host.{offline > 0 && ` ${offline} offline: remove anyone who left (they can rejoin).`}
+        👑 makes someone else host.
+        {offline > 0 &&
+          ` ${offline} offline: remove anyone who left (${view.allowLateJoin ? "they can rejoin" : "they can rejoin once you unlock the room"}).`}
       </p>
       {others.map((p) => {
         const isConfirming = confirming?.id === p.id;
@@ -334,7 +336,9 @@ export function ManagePlayers({ view, send }: { view: RoomView; send: Send }) {
                 <p className="text-sm text-muted">
                   {confirming.block
                     ? `Remove and block ${p.name}? They won't be able to rejoin room ${view.code}.`
-                    : `Remove ${p.name} from the room? They can rejoin anytime.`}
+                    : view.allowLateJoin
+                      ? `Remove ${p.name} from the room? They can rejoin anytime.`
+                      : `Remove ${p.name} from the room? They can rejoin once you unlock the room.`}
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <button

@@ -199,6 +199,25 @@ describe("P0-7 engine: leave, host handoff, and kick-sticks", () => {
       ),
     ).toThrow(expect.objectContaining({ status: 409, message: expect.stringMatching(/locked/i) }));
   });
+
+  it("unlocks a locked room when the last player leaves so a new player can join", () => {
+    const r = makeRoom(1);
+    r.act("p0", { type: "lateJoin", allow: false });
+    expect(r.hub.allowLateJoin).toBe(false);
+
+    r.act("p0", { type: "leave" });
+    expect(r.hub.players).toEqual([]);
+    expect(r.hub.hostId).toBeNull();
+    expect(r.hub.allowLateJoin).toBe(true);
+
+    addPlayer(
+      r.hub,
+      { id: "newHost", name: "Fresh", avatar: "", color: "", tokenHash: "tn", clientHashes: ["cn"] },
+      r.clock.now + 10,
+    );
+    expect(r.hub.players.map((p) => p.id)).toEqual(["newHost"]);
+    expect(r.hub.hostId).toBe("newHost");
+  });
 });
 
 describe("P0-7 server & API end-to-end", () => {
