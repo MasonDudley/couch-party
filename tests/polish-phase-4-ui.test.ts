@@ -86,11 +86,11 @@ import { resetPhoneAudioForTests } from "@/lib/client/phoneAudio";
 let root: Root;
 let container: HTMLDivElement;
 
-function stubMatchMedia(desktop: boolean) {
+function stubMatchMedia(desktop: boolean, matchPxFallback = false) {
   const listeners = new Set<() => void>();
   let matches = desktop;
   const mql = {
-    media: "(min-width: 1024px)",
+    media: "(min-width: 64rem)",
     get matches() {
       return matches;
     },
@@ -100,11 +100,14 @@ function stubMatchMedia(desktop: boolean) {
     removeListener: (fn: () => void) => listeners.delete(fn),
     dispatchEvent: () => true,
   };
-  vi.stubGlobal(
-    "matchMedia",
-    vi.fn((query: string) => (query === "(min-width: 1024px)" ? mql : { ...mql, matches: false })),
-  );
+  const spy = vi.fn((query: string) => {
+    if (query === "(min-width: 64rem)") return mql;
+    if (query === "(min-width: 1024px)") return { ...mql, media: query, matches: matchPxFallback };
+    return { ...mql, media: query, matches: false };
+  });
+  vi.stubGlobal("matchMedia", spy);
   return {
+    spy,
     setDesktop(next: boolean) {
       matches = next;
       for (const fn of listeners) fn();
@@ -209,8 +212,8 @@ describe("Phase 4 Item 1: G9 part 2 desktop lg: split-screen layout at /play/[co
     expect(container.querySelector('aside[aria-label="Shared room screen"] iframe')).not.toBeNull();
   });
 
-  it("does not mount the split-screen iframe on mobile (< 1024px), and lets desktop TV-room players opt in", async () => {
-    const media = stubMatchMedia(false);
+  it("does not mount the split-screen iframe below 64rem (even when 1024px would match at larger root font sizes), and lets desktop TV-room players opt in", async () => {
+    const media = stubMatchMedia(false, true);
     const noTvRoom = makeRoom(3, (h) => {
       h.selectedGame = "trivia";
       h.noTv = true;
@@ -219,6 +222,8 @@ describe("Phase 4 Item 1: G9 part 2 desktop lg: split-screen layout at /play/[co
     mockHub = { ...noTvRoom.view("p0"), code: "ROOM" };
 
     await act(async () => root.render(createElement(PlayPage)));
+    expect(media.spy).toHaveBeenCalledWith("(min-width: 64rem)");
+    expect(media.spy).not.toHaveBeenCalledWith("(min-width: 1024px)");
     expect(container.querySelector('aside[aria-label="Shared room screen"]')).toBeNull();
     expect(container.querySelector("iframe")).toBeNull();
     expect(container.querySelector("main")!.className).toContain("max-w-lg");
@@ -286,10 +291,11 @@ describe("Phase 4 Item 2: Miss #9 Mini Golf ghosted opponents on GolfPhone", () 
     // Ghost balls render first (underneath) and my ball (id=0) renders last (on top).
     expect(allBallGroups.at(-1)!.getAttribute("data-ball-id")).toBe("0");
     expect(allBallGroups.at(-1)!.getAttribute("data-ghost")).toBeNull();
-    // Ghost balls are faded while actively aiming and show opponent labels.
+    // Ghost balls are faded while actively aiming; p1's far-away ghost shows its label,
+    // while p2's ghost sitting at the tee under p0's own ball hides its label to avoid overlap.
     expect(Number(ghosts[0].getAttribute("opacity"))).toBeLessThan(0.6);
     expect(svg.textContent).toContain("P1");
-    expect(svg.textContent).toContain("P2");
+    expect(svg.textContent).not.toContain("P2");
 
     // Verify p1's ghost ball is at an in-flight x between startX and endX.
     const p1Ghost = ghosts.find((g) => g.textContent?.includes("P1"))!;
@@ -298,6 +304,36 @@ describe("Phase 4 Item 2: Miss #9 Mini Golf ghosted opponents on GolfPhone", () 
     const midX = Number(match![1]);
     expect(midX).toBeGreaterThan(startX);
     expect(midX).toBeLessThan(endX);
+
+    // Moving p2 within one ball width (<= 24 units) of p0 keeps its label hidden;
+    // moving it past one ball width (> 24 units) reveals its label.
+    const nearGame: GolfView = {
+      ...game,
+      players: {
+        ...game.players,
+        p2: { ...game.players.p2, ball: { x: game.me!.ball.x + 20, y: game.me!.ball.y } },
+      },
+    };
+    await act(async () =>
+      root.render(
+        createElement(GolfPhone, { hub, game: nearGame, sendGame: mockSend, seconds: 100 }),
+      ),
+    );
+    expect(container.querySelector("svg.golf-board")!.textContent).not.toContain("P2");
+
+    const clearGame: GolfView = {
+      ...game,
+      players: {
+        ...game.players,
+        p2: { ...game.players.p2, ball: { x: game.me!.ball.x + 30, y: game.me!.ball.y } },
+      },
+    };
+    await act(async () =>
+      root.render(
+        createElement(GolfPhone, { hub, game: clearGame, sendGame: mockSend, seconds: 100 }),
+      ),
+    );
+    expect(container.querySelector("svg.golf-board")!.textContent).toContain("P2");
 
     // Now p0 holes out (p.done = true, time >= p.until) while p1 & p2 are still playing.
     gameAct(r, "p0", { type: "shoot", angle: 0, power: 62, stroke: 0 });
@@ -320,11 +356,12 @@ describe("Phase 4 Item 2: Miss #9 Mini Golf ghosted opponents on GolfPhone", () 
     expect(container.textContent).toContain("In 1!");
     const svgAfter = container.querySelector("svg.golf-board")!;
     expect(svgAfter).not.toBeNull();
-    // My ball is holed (sunk), while both opponents' ghosted balls remain visible with boosted opacity.
+    // My ball is holed (sunk), while both opponents' ghosted balls remain visible with boosted opacity and labels.
     expect(svgAfter.querySelector('g[data-ball-id="0"]')).toBeNull();
     const ghostsAfter = [...svgAfter.querySelectorAll('g[data-ghost="true"]')];
     expect(ghostsAfter).toHaveLength(2);
     expect(Number(ghostsAfter[0].getAttribute("opacity"))).toBeGreaterThan(0.6);
+    expect(svgAfter.textContent).toContain("P2");
   });
 
   it("shows active players' ghosted balls to a late joiner waiting for the next hole", async () => {
@@ -432,13 +469,27 @@ describe("Phase 4 Item 3: G10 Pool late-joiner 'Spectating this rack' banner", (
     expect(container.textContent).toContain("Spectating this rack");
     expect(container.textContent).toContain("You'll join a team on the next rack.");
 
-    // Settle rack 1 -> host starts rack 2 -> late joiner is enrolled and no longer spectating.
+    // Settle rack 1 (wins: [1, 0]) -> between racks, next rack is guaranteed -> still promises next rack.
     const ps = r3.state<PoolState>();
     ps.phase = "rolling";
     ps.pending = { foul: null, keep: false, winner: 0 };
     ps.timer = { endsAt: r3.clock.now + 1, pausedMs: null, total: 1 };
     r3.tick(1);
     expect(ps.phase).toBe("rack");
+    const betweenRacksHub = r3.view("late");
+    await act(async () =>
+      root.render(
+        createElement(PoolPhone, {
+          hub: betweenRacksHub,
+          game: betweenRacksHub.game!.view as PoolView,
+          sendGame: mockSend,
+          seconds: null,
+        }),
+      ),
+    );
+    expect(container.textContent).toContain("You'll join a team on the next rack.");
+
+    // Host starts rack 2 -> "late" is enrolled and no longer spectating.
     gameAct(r3, "p0", { type: "advance" });
     r3.tick(5000);
 
@@ -456,6 +507,48 @@ describe("Phase 4 Item 3: G10 Pool late-joiner 'Spectating this rack' banner", (
       ),
     );
     expect(container.textContent).not.toContain("Spectating this rack");
+
+    // A new late joiner arriving during rack 2 (wins: [1, 0]) sees softened copy because Team 1 can clinch now.
+    r3.hub.players.push({ ...r3.hub.players[1], id: "late2", name: "Late2" });
+    const rack2LateHub = r3.view("late2");
+    await act(async () =>
+      root.render(
+        createElement(PoolPhone, {
+          hub: rack2LateHub,
+          game: rack2LateHub.game!.view as PoolView,
+          sendGame: mockSend,
+          seconds: 40,
+        }),
+      ),
+    );
+    expect(container.textContent).toContain("Spectating this rack");
+    expect(container.textContent).toContain("You'll join a team if there's another rack.");
+    expect(container.textContent).not.toContain("You'll join a team on the next rack.");
+
+    // Settle rack 2 for Team 2 (wins: [1, 1]) -> start deciding rack 3 -> another late joiner arriving on rack 3
+    // cannot join a next rack because this rack always decides the match.
+    ps.phase = "rolling";
+    ps.pending = { foul: null, keep: false, winner: 1 };
+    ps.timer = { endsAt: r3.clock.now + 1, pausedMs: null, total: 1 };
+    r3.tick(1);
+    expect(ps.phase).toBe("rack");
+    gameAct(r3, "p0", { type: "advance" });
+    r3.tick(5000);
+    r3.hub.players.push({ ...r3.hub.players[1], id: "late3", name: "Late3" });
+    const rack3LateHub = r3.view("late3");
+    await act(async () =>
+      root.render(
+        createElement(PoolPhone, {
+          hub: rack3LateHub,
+          game: rack3LateHub.game!.view as PoolView,
+          sendGame: mockSend,
+          seconds: 40,
+        }),
+      ),
+    );
+    expect(container.textContent).toContain("Spectating this rack");
+    expect(container.textContent).toContain("You'll be in the next game.");
+    expect(container.textContent).not.toContain("next rack");
   });
 });
 

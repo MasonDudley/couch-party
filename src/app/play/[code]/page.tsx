@@ -26,7 +26,7 @@ import { PhoneSoundSheet } from "./PhoneSound";
 
 type Send = (a: unknown) => Promise<boolean>;
 
-const DESKTOP_SPLIT_QUERY = "(min-width: 1024px)";
+const DESKTOP_SPLIT_QUERY = "(min-width: 64rem)";
 
 function subscribeDesktop(onChange: () => void) {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => {};

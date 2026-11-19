@@ -38,7 +38,6 @@ describe("Argon client room regressions", () => {
   it("2.1 clears all room errors and offline state before the new snapshot arrives", async () => {
     const next = deferred<Response>();
     const fetcher = vi.fn(async (url: string) => {
-      if (url === "/api/host-origin") return response({ origin: "https://test" });
       if (url.includes("NEXT")) return next.promise;
       if (url.endsWith("/action")) throw new Error("offline");
       return response({ error: "Old room expired" }, 404);
@@ -55,7 +54,6 @@ describe("Argon client room regressions", () => {
   it("2.1 ignores a late failed poll from the previous room while fetching the new room", async () => {
     const old = deferred<Response>();
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      if (url === "/api/host-origin") return response({ origin: "https://test" });
       return url.includes("OLD") ? old.promise : viewResponse(snapshot("NEXT"));
     }));
     await render("OLD"); await render("NEXT");
@@ -67,7 +65,6 @@ describe("Argon client room regressions", () => {
     const newer = { ...snapshot("TEST"), now: Date.now() + 100, version: 2 };
     const older = { ...newer, now: newer.now - 10, hostId: "p1" };
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      if (url === "/api/host-origin") return response({ origin: "https://test" });
       return viewResponse(url.endsWith("/action") ? older : newer);
     }));
     await render("TEST"); const clear = latest.clearActionError;
@@ -101,7 +98,6 @@ describe("Argon client room regressions", () => {
       let stalledSignal: AbortSignal | undefined;
       let stallPoll = false;
       vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-        if (url === "/api/host-origin") return response({ origin: "https://test" });
         if (stallPoll && !url.endsWith("/action")) {
           if (!stalledSignal) stalledSignal = init?.signal ?? undefined;
           return new Promise<Response>((_, reject) => {

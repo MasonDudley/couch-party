@@ -17,6 +17,7 @@ import {
 } from "./physics";
 import type { GolfView, GolfSettings } from "./golf";
 import type { PoolView, PoolSettings } from "./pool";
+const GOLF_BALL_R = 12;
 const BALL_COLORS = [
   "#fff7e8",
   "#f8ce39",
@@ -203,7 +204,7 @@ function Board({
     id = useId().replace(/:/g, "");
   const w = pool ? 1000 : (course?.w ?? 900),
     h = pool ? 500 : (course?.h ?? 500),
-    ballR = pool ? 14 : 12,
+    ballR = pool ? 14 : GOLF_BALL_R,
     ball = balls.find((b) => b.id === 0 && !b.sunk && !b.ghost);
   const toCourse = (e: React.PointerEvent) => {
     const matrix = surface.current?.getScreenCTM();
@@ -781,19 +782,26 @@ function golfOpponentBalls(
   time: number,
   excludeId: string | undefined,
   opacity: number,
+  myBall?: Ball | null,
 ) {
+  const activeMine = myBall && !myBall.sunk ? myBall : null;
+  const labelClearance = GOLF_BALL_R * 2;
   return Object.entries(g.players)
     .filter(([pid]) => pid !== excludeId)
     .flatMap(([pid, op], idx) => {
       const person = hub.players.find((x) => x.id === pid);
-      return animated([{ id: idx + 1, ...op.ball, sunk: op.holed }], op.shot, time).map((b) => ({
-        ...b,
-        id: idx + 1,
-        color: person?.color,
-        label: person?.name ? person.name.slice(0, 10) : undefined,
-        ghost: true,
-        opacity,
-      }));
+      return animated([{ id: idx + 1, ...op.ball, sunk: op.holed }], op.shot, time).map((b) => {
+        const overlapsMine =
+          activeMine !== null && Math.hypot(b.x - activeMine.x, b.y - activeMine.y) <= labelClearance;
+        return {
+          ...b,
+          id: idx + 1,
+          color: person?.color,
+          label: !overlapsMine && person?.name ? person.name.slice(0, 10) : undefined,
+          ghost: true,
+          opacity,
+        };
+      });
     });
 }
 function GolfAim({
@@ -823,7 +831,7 @@ function GolfAim({
     !busy;
   const watchingOthers = p.done && time >= p.until;
   const myBall = animated([{ id: 0, ...p.ball, sunk: p.holed }], p.shot, time);
-  const others = golfOpponentBalls(hub, g, time, hub.me?.id, watchingOthers ? 0.72 : 0.42);
+  const others = golfOpponentBalls(hub, g, time, hub.me?.id, watchingOthers ? 0.72 : 0.42, myBall[0]);
   // Render ghosted opponent balls first so the player's own crisp ball stays on top.
   const balls = [...others, ...myBall];
   const putt = async (a: number, power: number) => {
@@ -1113,7 +1121,22 @@ export function GolfTv({
     </div>
   );
 }
-function PoolSpectatorBanner({ nextRack }: { nextRack: boolean }) {
+type PoolNextRack = "guaranteed" | "possible" | "none";
+function poolNextRack(g: PoolView): PoolNextRack {
+  if (g.practice || g.winner !== null) return "none";
+  if (g.phase === "rack") return "guaranteed";
+  const clinches = (w: number) => w + 1 > g.settings.racks / 2;
+  if (g.wins.every(clinches)) return "none";
+  if (g.wins.some(clinches)) return "possible";
+  return "guaranteed";
+}
+function PoolSpectatorBanner({ nextRack }: { nextRack: PoolNextRack }) {
+  const detail =
+    nextRack === "guaranteed"
+      ? " · You'll join a team on the next rack."
+      : nextRack === "possible"
+        ? " · You'll join a team if there's another rack."
+        : " · You'll be in the next game.";
   return (
     <div
       role="status"
@@ -1122,7 +1145,7 @@ function PoolSpectatorBanner({ nextRack }: { nextRack: boolean }) {
       <span aria-hidden>👀</span>
       <span>
         <strong className="text-ink">Spectating this rack</strong>
-        {nextRack ? " · You'll join a team on the next rack." : " · You'll be in the next game."}
+        {detail}
       </span>
     </div>
   );
@@ -1211,7 +1234,7 @@ export function PoolPhone({
     send = (a: unknown) => sendGame({ ...(a as object), phaseId: g.phaseId }),
     name = hub.players.find((p) => p.id === g.shooter)?.name ?? "Next player",
     spectating = g.me === -1,
-    nextRack = !g.practice && g.settings.racks > 1 && g.winner === null;
+    nextRack = poolNextRack(g);
   useSportsAudio([g.shot], time, true, audio);
   if (g.phase === "ready")
     return (

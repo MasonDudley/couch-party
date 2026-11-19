@@ -292,7 +292,6 @@ describe("P0-7 useRoom hook behavior", () => {
     const snap = { ...r.view("p1"), code: "ROOM" };
     let mode: "ok" | "leave" | "leave-401" | "removed" = "ok";
     const fetchMock = vi.fn(async (url: string) => {
-      if (url === "/api/host-origin") return new Response(JSON.stringify({ origin: "https://test" }), { status: 200 });
       if (url.endsWith("/action") && mode === "leave") return new Response(JSON.stringify({ view: null }), { status: 200 });
       if (url.endsWith("/action") && mode === "leave-401") {
         return new Response(JSON.stringify({ error: "You're not in this room." }), { status: 401 });

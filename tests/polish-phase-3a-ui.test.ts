@@ -220,9 +220,6 @@ describe("Phase 3A: useRoom explicit spectate mode, read-only send, and deadline
 
     const requests: Array<{ url: string; auth: string | null }> = [];
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-      if (url === "/api/host-origin") {
-        return new Response(JSON.stringify({ origin: "https://test.example" }), { status: 200 });
-      }
       const headers = (init?.headers ?? {}) as Record<string, string>;
       requests.push({ url, auth: headers.Authorization ?? null });
       if (url.includes("BAD404")) {
@@ -325,9 +322,6 @@ describe("Phase 3A: useRoom explicit spectate mode, read-only send, and deadline
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) => {
-        if (url === "/api/host-origin") {
-          return new Response(JSON.stringify({ origin: "https://test.example" }), { status: 200 });
-        }
         requests.push(url);
         return new Response(JSON.stringify({ view: movedView }), { status: 200 });
       }),
