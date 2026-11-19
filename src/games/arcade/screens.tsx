@@ -9,6 +9,7 @@ import {
 import { PhoneRecap, TvRecap } from "@/components/recap";
 import { Avatar, TimerRing } from "@/components/ui";
 import type { HubView } from "@/lib/hub/view";
+import { sfx } from "@/lib/client/sound";
 import type { SendFn } from "@/games/screens";
 import { GAME_INFO } from "@/games/catalog";
 import { PACKS } from "../rounds/packs";
@@ -187,7 +188,7 @@ function useRoundNow(g: ArcadeView) {
     const update = () =>
       setNow(g.meta.pausedMs !== null ? g.now : g.now + performance.now() - at);
     update();
-    const t = setInterval(update, 100);
+    const t = setInterval(update, 50);
     return () => clearInterval(t);
   }, [g.now, g.meta.pausedMs]);
   return now;
@@ -1496,15 +1497,25 @@ function QuickSort({
     </>
   );
 }
+const PATTERN_STEP_MS = 650;
+const PATTERN_LIT_MS = 500; // 150ms dark gap at the end of each step separates consecutive identical lights.
 function PatternPanic({ g, send }: { g: ArcadeView; send: SendFn }) {
   const now = useRoundNow(g),
     [input, setInput] = useState<number[]>([]),
     [busy, setBusy] = useState(false),
     p = g.me!,
     watching = p.watchAt !== null && now < (p.watchEndsAt ?? 0),
-    active = watching ? Math.floor((now - p.watchAt! - 800) / 650) : -1;
+    elapsed = watching ? now - p.watchAt! - 800 : -1,
+    step = elapsed >= 0 ? Math.floor(elapsed / PATTERN_STEP_MS) : -1,
+    inRange = step >= 0 && step < p.level,
+    active = inRange && elapsed % PATTERN_STEP_MS < PATTERN_LIT_MS ? step : -1,
+    litPad = active >= 0 ? p.sequence[active] : -1;
+  useEffect(() => {
+    if (litPad >= 0) sfx.pad(litPad);
+  }, [p.watchAt, active, litPad]);
   const choose = async (n: number) => {
     if (busy || watching || p.watchAt === null) return;
+    sfx.pad(n);
     const next = [...input, n];
     setInput(next);
     if (next.length === p.level) {
@@ -1528,7 +1539,9 @@ function PatternPanic({ g, send }: { g: ArcadeView; send: SendFn }) {
         {p.watchAt === null
           ? "Ready to watch?"
           : watching
-            ? "Watch the numbered lights"
+            ? inRange
+              ? `Watch the numbered lights · ${step + 1} / ${p.level}`
+              : "Watch the numbered lights"
             : busy
               ? "Checking…"
               : `Repeat ${p.level} lights · ${input.length} entered`}
@@ -1537,7 +1550,7 @@ function PatternPanic({ g, send }: { g: ArcadeView; send: SendFn }) {
         {COLORS.map((color, i) => (
           <button
             key={i}
-            className={`pattern-pad ${watching && p.sequence[active] === i ? "lit" : ""}`}
+            className={`pattern-pad ${litPad === i ? "lit" : ""}`}
             style={{ "--pad-color": color } as React.CSSProperties}
             aria-label={`Light ${i + 1}, ${COLOR_NAMES[i]}`}
             disabled={busy || watching || p.watchAt === null}

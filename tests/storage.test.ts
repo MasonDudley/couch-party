@@ -45,4 +45,37 @@ describe("Couch Party storage migration", () => {
     seats.clear("TEST");
     expect(seats.get("TEST")).toBeNull();
   });
+
+  it("falls back to in-memory storage when localStorage throws", () => {
+    const blocked = () => {
+      throw new Error("SecurityError: storage blocked");
+    };
+    vi.stubGlobal("localStorage", {
+      getItem: blocked,
+      setItem: blocked,
+      removeItem: blocked,
+    });
+    seats.set("PRIV", { token: "mem-seat", playerId: "p9" });
+    displays.set("PRIV", "mem-display");
+    lastDisplay.set("PRIV");
+    expect(seats.get("PRIV")).toEqual({ token: "mem-seat", playerId: "p9" });
+    expect(displays.get("PRIV")).toBe("mem-display");
+    expect(lastDisplay.get()).toBe("PRIV");
+    seats.clear("PRIV");
+    lastDisplay.clear();
+    expect(seats.get("PRIV")).toBeNull();
+    expect(lastDisplay.get()).toBeNull();
+  });
+
+  it("falls back to in-memory storage when localStorage silently drops writes", () => {
+    vi.stubGlobal("localStorage", {
+      getItem: () => null,
+      setItem: () => {},
+      removeItem: () => {},
+    });
+    seats.set("DROP", { token: "mem-seat-2", playerId: "p10" });
+    expect(seats.get("DROP")).toEqual({ token: "mem-seat-2", playerId: "p10" });
+    seats.clear("DROP");
+    expect(seats.get("DROP")).toBeNull();
+  });
 });

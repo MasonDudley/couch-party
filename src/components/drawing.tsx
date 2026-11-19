@@ -320,19 +320,28 @@ export function DrawingPad({
           className="flex flex-wrap items-center justify-center gap-2"
           aria-label="Drawing tools"
         >
-          {COLORS.map((c) => (
-            <button
-              key={c}
-              disabled={busy}
-              aria-label={c === "#ffffff" ? "Eraser" : `Ink ${c}`}
-              aria-pressed={color === c}
-              className={`h-10 w-10 rounded-full border-4 ${color === c ? "border-side-a" : "border-transparent"}`}
-              style={{ background: c }}
-              onClick={() => setColor(c)}
-            >
-              {c === "#ffffff" ? "⌫" : ""}
-            </button>
-          ))}
+          {COLORS.map((c) => {
+            const eraser = c === "#ffffff";
+            return (
+              <button
+                key={c}
+                disabled={busy}
+                aria-label={eraser ? "Eraser" : `Ink ${c}`}
+                aria-pressed={color === c}
+                className={`flex h-10 w-10 items-center justify-center rounded-full border-4 ${
+                  color === c
+                    ? "border-side-a"
+                    : eraser
+                      ? "border-line"
+                      : "border-transparent"
+                } ${eraser ? "text-base font-bold text-[#20242f]" : ""}`}
+                style={{ background: c }}
+                onClick={() => setColor(c)}
+              >
+                {eraser ? "⌫" : ""}
+              </button>
+            );
+          })}
           <button
             className="chip"
             disabled={busy}

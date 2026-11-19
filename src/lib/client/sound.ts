@@ -188,6 +188,10 @@ export const sfx = {
     tone(784, 0.07, 0.16, "triangle");
   },
   pop: () => tone(660 + Math.random() * 220, 0, 0.09, "triangle", 0.12),
+  pad: (index: number) => {
+    const freqs = [329.63, 440, 554.37, 659.25];
+    tone(freqs[index % freqs.length] ?? 440, 0, 0.22, "triangle", 0.14);
+  },
   card: () => {
     whoosh(0, 0.45, 300, 3000, 0.1);
     tone(392, 0.32, 0.25, "triangle", 0.12);

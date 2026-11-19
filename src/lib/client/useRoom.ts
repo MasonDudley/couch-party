@@ -17,6 +17,16 @@ function getRealtime(): SupabaseClient | null {
   return sharedClient;
 }
 
+/** AbortController + setTimeout helper so Chrome < 103 / Safari < 16 / Smart TVs work without AbortSignal.timeout(). */
+function startTimeout(ms: number) {
+  if (typeof AbortController === "undefined") {
+    return { signal: undefined as AbortSignal | undefined, clear: () => {} };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  return { signal: controller.signal, clear: () => clearTimeout(timer) };
+}
+
 export function useRoom(code: string, token: string | null) {
   const [view, setView] = useState<RoomView | null>(null);
   const [error, setError] = useState<{ status: number; message: string } | null>(null);
@@ -76,11 +86,12 @@ export function useRoom(code: string, token: string | null) {
     }
     inflight.current = code;
     const sentAt = Date.now();
+    const timeout = startTimeout(10_000);
     try {
       const res = await fetch(`/api/rooms/${code}`, {
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
-        signal: AbortSignal.timeout(10_000),
+        signal: timeout.signal,
       });
       const body = await res.json().catch(() => ({}));
       if (room.current !== code) return;
@@ -94,6 +105,7 @@ export function useRoom(code: string, token: string | null) {
     } catch {
       if (room.current === code) setOffline(true);
     } finally {
+      timeout.clear();
       if (inflight.current === code) inflight.current = null;
       if (room.current === code && queued.current) {
         queued.current = false;
@@ -194,12 +206,13 @@ export function useRoom(code: string, token: string | null) {
       if (!token) return false;
       setActionError(null);
       const sentAt = Date.now();
+      const timeout = startTimeout(12_000);
       try {
         const res = await fetch(`/api/rooms/${code}/action`, {
           method: "POST",
           headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
           body: JSON.stringify(action),
-          signal: AbortSignal.timeout(12_000),
+          signal: timeout.signal,
         });
         const body = await res.json().catch(() => ({}));
         if (room.current !== code) return false;
@@ -216,6 +229,8 @@ export function useRoom(code: string, token: string | null) {
         setOffline(true);
         setActionError("Connection hiccup — your tap didn't go through.");
         return false;
+      } finally {
+        timeout.clear();
       }
     },
     [code, token, accept, refresh],

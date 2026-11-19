@@ -6,6 +6,8 @@
 import { useEffect, useState } from "react";
 import { AVATARS, Avatar, COLORS } from "@/components/ui";
 import { profile } from "@/lib/client/storage";
+import type { GameId } from "@/lib/hub/types";
+import { FeedbackPanel } from "./FeedbackPanel";
 
 type Me = { name: string; avatar: string; color: string };
 
@@ -13,10 +15,16 @@ export function ProfileSheet({
   me,
   send,
   onClose,
+  code,
+  token,
+  gameId,
 }: {
   me: Me;
   send: (a: unknown) => Promise<boolean>;
   onClose: () => void;
+  code: string;
+  token: string;
+  gameId: GameId;
 }) {
   const [name, setName] = useState(me.name);
   const [avatar, setAvatar] = useState(me.avatar);
@@ -48,67 +56,69 @@ export function ProfileSheet({
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center" role="dialog" aria-modal="true" aria-label="Your name and icon">
       <button className="anim-fade absolute inset-0 bg-black/60" aria-label="Close" onClick={onClose} />
-      <form
-        onSubmit={save}
-        className="anim-sheet relative flex max-h-[88dvh] w-full max-w-lg flex-col gap-5 overflow-y-auto rounded-t-3xl border-t border-line bg-bg-2 px-5 pt-4 pb-8 shadow-2xl"
-      >
-        <div className="flex items-center justify-between">
-          <h2 className="font-display text-2xl font-extrabold">You</h2>
-          <button type="button" className="btn btn-ghost min-h-11 px-4 py-1" onClick={onClose}>
-            Cancel
+      <div className="anim-sheet relative flex max-h-[88dvh] w-full max-w-lg flex-col gap-5 overflow-y-auto rounded-t-3xl border-t border-line bg-bg-2 px-5 pt-4 pb-8 shadow-2xl">
+        <form onSubmit={save} className="flex flex-col gap-5">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-2xl font-extrabold">You</h2>
+            <button type="button" className="btn btn-ghost min-h-11 px-4 py-1" onClick={onClose}>
+              Cancel
+            </button>
+          </div>
+          <div className="flex justify-center">
+            <Avatar player={{ avatar, color, name }} size={88} />
+          </div>
+          <label className="flex flex-col gap-2">
+            <span className="font-semibold">Your name</span>
+            <input
+              className="field text-xl"
+              value={name}
+              maxLength={16}
+              onChange={(e) => setName(e.target.value)}
+              autoComplete="nickname"
+              enterKeyHint="done"
+            />
+          </label>
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-2 font-semibold">Icon</legend>
+            <div className="grid grid-cols-8 gap-2">
+              {AVATARS.map((a) => (
+                <button
+                  type="button"
+                  key={a}
+                  aria-label={`Icon ${a}`}
+                  aria-pressed={a === avatar}
+                  onClick={() => setAvatar(a)}
+                  className={`flex aspect-square items-center justify-center rounded-xl text-2xl ${a === avatar ? "bg-white/20 ring-2 ring-accent" : "bg-white/5"}`}
+                >
+                  {a}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-2 font-semibold">Color</legend>
+            <div className="flex flex-wrap gap-3">
+              {COLORS.map((c) => (
+                <button
+                  type="button"
+                  key={c}
+                  aria-label={`Color ${c}`}
+                  aria-pressed={c === color}
+                  onClick={() => setColor(c)}
+                  className={`h-11 w-11 rounded-full ${c === color ? "ring-4 ring-white" : ""}`}
+                  style={{ background: c }}
+                />
+              ))}
+            </div>
+          </fieldset>
+          <button className="btn btn-primary text-xl" disabled={busy || !name.trim()}>
+            {busy ? "Saving…" : "Save"}
           </button>
+        </form>
+        <div className="border-t border-line pt-4">
+          <FeedbackPanel code={code} token={token} gameId={gameId} />
         </div>
-        <div className="flex justify-center">
-          <Avatar player={{ avatar, color, name }} size={88} />
-        </div>
-        <label className="flex flex-col gap-2">
-          <span className="font-semibold">Your name</span>
-          <input
-            className="field text-xl"
-            value={name}
-            maxLength={16}
-            onChange={(e) => setName(e.target.value)}
-            autoComplete="nickname"
-            enterKeyHint="done"
-          />
-        </label>
-        <fieldset className="flex flex-col gap-2">
-          <legend className="mb-2 font-semibold">Icon</legend>
-          <div className="grid grid-cols-8 gap-2">
-            {AVATARS.map((a) => (
-              <button
-                type="button"
-                key={a}
-                aria-label={`Icon ${a}`}
-                aria-pressed={a === avatar}
-                onClick={() => setAvatar(a)}
-                className={`flex aspect-square items-center justify-center rounded-xl text-2xl ${a === avatar ? "bg-white/20 ring-2 ring-accent" : "bg-white/5"}`}
-              >
-                {a}
-              </button>
-            ))}
-          </div>
-        </fieldset>
-        <fieldset className="flex flex-col gap-2">
-          <legend className="mb-2 font-semibold">Color</legend>
-          <div className="flex flex-wrap gap-3">
-            {COLORS.map((c) => (
-              <button
-                type="button"
-                key={c}
-                aria-label={`Color ${c}`}
-                aria-pressed={c === color}
-                onClick={() => setColor(c)}
-                className={`h-11 w-11 rounded-full ${c === color ? "ring-4 ring-white" : ""}`}
-                style={{ background: c }}
-              />
-            ))}
-          </div>
-        </fieldset>
-        <button className="btn btn-primary text-xl" disabled={busy || !name.trim()}>
-          {busy ? "Saving…" : "Save"}
-        </button>
-      </form>
+      </div>
     </div>
   );
 }

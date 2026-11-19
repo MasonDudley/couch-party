@@ -9,10 +9,23 @@ export interface Seat {
   playerId: string;
 }
 
+// In-memory fallback for private browsing, strict webviews, or Smart TV browsers
+// where localStorage throws or silently drops writes.
+const memory = new Map<string, string>();
+
 const get = <T,>(key: string): T | null => {
+  const legacyKey = key.replace(/^cp\./, "dp.");
+  let raw: string | null = memory.get(key) ?? memory.get(legacyKey) ?? null;
+  if (raw === null) {
+    try {
+      raw = localStorage.getItem(key) ?? localStorage.getItem(legacyKey);
+    } catch {
+      raw = null;
+    }
+  }
+  if (!raw) return null;
   try {
-    const raw = localStorage.getItem(key) ?? localStorage.getItem(key.replace(/^cp\./, "dp."));
-    return raw ? (JSON.parse(raw) as T) : null;
+    return JSON.parse(raw) as T;
   } catch {
     return null;
   }
@@ -21,18 +34,29 @@ const get = <T,>(key: string): T | null => {
 const CHANGE = "cp-storage";
 
 const set = (key: string, value: unknown) => {
+  const raw = JSON.stringify(value);
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    localStorage.setItem(key, raw);
+    if (localStorage.getItem(key) === raw) {
+      memory.delete(key);
+    } else {
+      memory.set(key, raw);
+    }
   } catch {
-    // Private browsing can block storage; the session still works until refresh.
+    // Private browsing or locked-down browsers can block storage; keep in memory
+    // so the session still works until refresh.
+    memory.set(key, raw);
   }
   window.dispatchEvent(new Event(CHANGE));
 };
 
 const remove = (key: string) => {
+  const legacyKey = key.replace(/^cp\./, "dp.");
+  memory.delete(key);
+  memory.delete(legacyKey);
   try {
     localStorage.removeItem(key);
-    localStorage.removeItem(key.replace(/^cp\./, "dp."));
+    localStorage.removeItem(legacyKey);
   } catch {}
   window.dispatchEvent(new Event(CHANGE));
 };

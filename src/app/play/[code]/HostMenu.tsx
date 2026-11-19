@@ -12,6 +12,7 @@ import { SCREENS } from "@/games/screens";
 import { HouseDeckList } from "@/components/HouseDeck";
 import { Avatar } from "@/components/ui";
 import { Choice } from "@/components/game";
+import { FeedbackPanel } from "./FeedbackPanel";
 
 type Send = (a: unknown) => Promise<boolean>;
 
@@ -160,6 +161,10 @@ export function HostMenu({
             <p className="text-sm text-muted">
               {view.noTv ? "New room code, same settings." : "New code on the TV, same settings."} Players and scores start over.
             </p>
+          </Section>
+
+          <Section title="Feedback">
+            <FeedbackPanel code={view.code} token={token} gameId={view.game?.id ?? view.selectedGame} />
           </Section>
         </div>
       </div>

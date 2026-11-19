@@ -17,7 +17,6 @@ import { AnimatedNumber, Avatar, QR } from "@/components/ui";
 import { setNoTv, Status, tv } from "@/components/game";
 import { JoinForm } from "./JoinForm";
 import { RoomScreen } from "./RoomScreen";
-import { FeedbackSticker } from "./FeedbackSticker";
 import { HostMenu, hostNeedsAttention } from "./HostMenu";
 import { ProfileSheet } from "./ProfileSheet";
 
@@ -108,7 +107,7 @@ function Controller({ code, seat, onLostSeat }: { code: string; seat: Seat; onLo
 
   setNoTv(view.noTv);
   const screens = view.game ? SCREENS[view.game.id] : null;
-  const stageKey = view.game ? `${view.game.id}:${view.gameNumber}:${view.game.view.meta.sceneKey ?? view.game.view.meta.stageKey}` : `lobby:${view.selectedGame}`;
+  const stageKey = view.game ? `${view.game.id}:${view.gameNumber}:${view.game.view.meta.sceneKey ?? view.game.view.meta.stageKey}` : "lobby";
 
   return (
     <Shell>
@@ -129,13 +128,17 @@ function Controller({ code, seat, onLostSeat }: { code: string; seat: Seat; onLo
           )}
         </div>
         {view.game?.finished && view.me.isHost && <AfterGame view={view} send={send} />}
-        <FeedbackSticker
+      </div>
+      {profileOpen && (
+        <ProfileSheet
+          me={view.me}
+          send={send}
+          onClose={closeProfile}
           code={code}
           token={seat.token}
-          finished={view.game?.finished ? { id: view.game.id, number: view.gameNumber } : null}
+          gameId={view.game?.id ?? view.selectedGame}
         />
-      </div>
-      {profileOpen && <ProfileSheet me={view.me} send={send} onClose={closeProfile} />}
+      )}
       {menuOpen && view.me.isHost && (
         <HostMenu view={view} send={send} sendGame={sendGame} token={seat.token} onClose={closeMenu} />
       )}
@@ -197,7 +200,7 @@ function HostLobby({ view, send }: { view: HubView; send: Send }) {
     if (view.selectedGame === firstSelection.current) return;
     firstSelection.current = "";
     details.current?.scrollIntoView({
-      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+      behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
       block: "start",
     });
   }, [view.selectedGame]);

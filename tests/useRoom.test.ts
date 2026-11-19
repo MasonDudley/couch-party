@@ -94,4 +94,37 @@ describe("Argon client room regressions", () => {
     now = 1100; await act(async () => vi.advanceTimersByTime(250)); expect(countdown!.seconds).toBe(1);
     now = 2200; await act(async () => vi.advanceTimersByTime(250)); expect(countdown!.seconds).toBe(0);
   });
+  it("works without AbortSignal.timeout and aborts stalled fetches via AbortController", async () => {
+    const origTimeout = AbortSignal.timeout;
+    Object.defineProperty(AbortSignal, "timeout", { value: undefined, configurable: true, writable: true });
+    try {
+      let stalledSignal: AbortSignal | undefined;
+      let stallPoll = false;
+      vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === "/api/host-origin") return response({ origin: "https://test" });
+        if (stallPoll && !url.endsWith("/action")) {
+          if (!stalledSignal) stalledSignal = init?.signal ?? undefined;
+          return new Promise<Response>((_, reject) => {
+            init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+          });
+        }
+        return viewResponse(snapshot("OLDTV"));
+      }));
+      await render("OLDTV");
+      expect(latest.view?.code).toBe("OLDTV");
+      expect(latest.offline).toBe(false);
+      await act(async () => {
+        const ok = await latest.send({ type: "rename" });
+        expect(ok).toBe(true);
+      });
+      stallPoll = true;
+      const pending = latest.refresh();
+      await act(async () => vi.advanceTimersByTime(10_000));
+      await act(async () => { await pending; });
+      expect(stalledSignal?.aborted).toBe(true);
+      expect(latest.offline).toBe(true);
+    } finally {
+      Object.defineProperty(AbortSignal, "timeout", { value: origTimeout, configurable: true, writable: true });
+    }
+  });
 });
