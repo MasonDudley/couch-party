@@ -83,21 +83,23 @@ export function useStored<T>(read: () => T | null): T | null | undefined {
   return useMemo(() => (raw === undefined ? undefined : (JSON.parse(raw) as T | null)), [raw]);
 }
 
+const normCode = (code: string) => code.toUpperCase();
+
 export const seats = {
-  get: (code: string) => get<Seat>(`cp.seat.${code}`),
-  set: (code: string, seat: Seat) => set(`cp.seat.${code}`, seat),
-  clear: (code: string) => remove(`cp.seat.${code}`),
+  get: (code: string) => get<Seat>(`cp.seat.${normCode(code)}`),
+  set: (code: string, seat: Seat) => set(`cp.seat.${normCode(code)}`, seat),
+  clear: (code: string) => remove(`cp.seat.${normCode(code)}`),
 };
 
 export const displays = {
-  get: (code: string) => get<string>(`cp.display.${code}`),
-  set: (code: string, token: string) => set(`cp.display.${code}`, token),
+  get: (code: string) => get<string>(`cp.display.${normCode(code)}`),
+  set: (code: string, token: string) => set(`cp.display.${normCode(code)}`, token),
 };
 
 /** The room this device last displayed, so a reload resumes it instead of making a new one. */
 export const lastDisplay = {
-  get: () => get<string>("cp.lastDisplay"),
-  set: (code: string) => set("cp.lastDisplay", code),
+  get: () => get<string>("cp.lastDisplay")?.toUpperCase() ?? null,
+  set: (code: string) => set("cp.lastDisplay", normCode(code)),
   clear: () => remove("cp.lastDisplay"),
 };
 

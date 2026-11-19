@@ -172,11 +172,22 @@ function Controller({
 
   // Keep the phone awake during play where supported.
   useEffect(() => {
+    let alive = true;
     let lock: WakeLockSentinel | null = null;
-    const req = () => navigator.wakeLock?.request("screen").then((l) => (lock = l)).catch(() => {});
+    const req = () => {
+      if (document.visibilityState !== "visible") return;
+      navigator.wakeLock
+        ?.request("screen")
+        .then((l) => {
+          if (!alive) void l.release();
+          else lock = l;
+        })
+        .catch(() => {});
+    };
     req();
     document.addEventListener("visibilitychange", req);
     return () => {
+      alive = false;
       document.removeEventListener("visibilitychange", req);
       void lock?.release();
     };
@@ -327,7 +338,7 @@ function Controller({
           audioBlocked={phoneAudio.blocked}
         />
       )}
-      {menuOpen && view.me.isHost && (
+      {menuOpen && (
         <HostMenu
           view={view}
           send={send}
@@ -383,7 +394,7 @@ function HostLobby({ view, send }: { view: HubView; send: Send }) {
   const [filter, setFilter] = useState("⭐ Top picks");
   const groups: Record<string, string[]> = {
     // A short list of crowd-pleasers so a host isn't scrolling through 20 cards.
-    "⭐ Top picks": ["trivia", "bluff", "thinkalike", "doodle", "mafia", "minigolf"],
+    "⭐ Top picks": ["sway", "trivia", "bluff", "thinkalike", "doodle", "mafia", "minigolf", "wordrush"],
     Party: ["sway", "thinkalike", "twotruths", "bluff", "mafia", "doodle"],
     Quiz: ["trivia", "closecall", "riskit"],
     Words: ["wordrush", "tiletangle", "categorysprint", "oneletter"],
@@ -406,6 +417,8 @@ function HostLobby({ view, send }: { view: HubView; send: Send }) {
   const info = GAME_INFO[selected];
   const screens = SCREENS[selected];
   const enough = view.players.length >= info.minPlayers;
+  const blockReason = enough ? (screens?.startBlockReason?.(view, view.settings as never) ?? null) : null;
+  const canStart = enough && !blockReason;
   return (
     <>
       <div className="flex flex-col gap-1">
@@ -486,8 +499,10 @@ function HostLobby({ view, send }: { view: HubView; send: Send }) {
 
       <div className="h-24 lg:h-2" aria-hidden />
       <div className="safe-bottom fixed inset-x-0 bottom-0 z-30 mx-auto max-w-lg border-t border-line bg-bg/95 pt-3 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] backdrop-blur lg:sticky lg:inset-x-auto lg:-mx-4 lg:-mb-8 lg:max-w-none lg:px-4">
-      <button className="btn btn-primary w-full min-h-16 text-xl shadow-2xl" disabled={!enough} onClick={() => send({ type: "startGame" })}>
-        {enough ? `Start ${info.name}` : `Need ${info.minPlayers - view.players.length} more player${info.minPlayers - view.players.length === 1 ? "" : "s"}`}
+      <button className="btn btn-primary w-full min-h-16 text-xl shadow-2xl" disabled={!canStart} onClick={() => send({ type: "startGame" })}>
+        {!enough
+          ? `Need ${info.minPlayers - view.players.length} more player${info.minPlayers - view.players.length === 1 ? "" : "s"}`
+          : (blockReason ?? `Start ${info.name}`)}
       </button>
       </div>
     </>

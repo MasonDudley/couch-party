@@ -292,7 +292,7 @@ export function TwoTruthsPhone({
           <>
             <div className="flex items-center justify-between">
               <h1 className="font-display text-2xl font-extrabold">
-                Which is {who?.name}&apos;s lie?
+                {who?.name ? `Which is ${who.name}'s lie?` : "Which one is the lie?"}
               </h1>
               <SecondsLeft seconds={seconds} paused={paused} />
             </div>
@@ -434,7 +434,7 @@ export function TwoTruthsPhone({
         <HostBar
           send={sendGame}
           primary={{
-            label: "Next player",
+            label: g.turns > 0 && g.turn >= g.turns ? "See final scores" : "Next player",
             onClick: () => sendGame({ type: "advance", phaseId: g.phaseId }),
           }}
         />

@@ -303,7 +303,8 @@ function Scoreboard({
   const ref = useFlip<HTMLDivElement>();
   const compact = players.length > 8;
   const before = (p: RoomView["players"][number]) => p.score - (gains[p.id] ?? 0);
-  const sorted = [...players].sort((a, b) => (revealed ? b.score - a.score : before(b) - before(a)));
+  const scoreOf = (p: RoomView["players"][number]) => (revealed ? p.score : before(p));
+  const sorted = [...players].sort((a, b) => scoreOf(b) - scoreOf(a));
   return (
     <aside
       data-compact={compact ? "true" : undefined}
@@ -311,9 +312,11 @@ function Scoreboard({
     >
       <h2 className={`font-display font-extrabold ${compact ? "text-2xl" : "text-3xl"}`}>Scores</h2>
       <div ref={ref} className={`flex flex-col ${compact ? "gap-1.5" : "gap-3"}`}>
-        {sorted.map((p, i) => (
+        {sorted.map((p) => {
+          const rank = 1 + sorted.filter((x) => scoreOf(x) > scoreOf(p)).length;
+          return (
           <div key={p.id} data-flip={p.id} className={`relative flex items-center ${compact ? "gap-2" : "gap-3"}`}>
-            <span className={`font-bold text-muted ${compact ? "w-5 text-base" : "w-6 text-xl"}`}>{i + 1}</span>
+            <span className={`font-bold text-muted ${compact ? "w-5 text-base" : "w-6 text-xl"}`}>{rank}</span>
             <Avatar player={p} size={compact ? 28 : 40} />
             <span className={`flex-1 truncate font-semibold ${compact ? "text-base" : "text-xl"}`}>{p.name}</span>
             {revealed && gains[p.id] ? (
@@ -323,7 +326,8 @@ function Scoreboard({
               <AnimatedNumber value={revealed ? p.score : before(p)} from={before(p)} delay={200} />
             </span>
           </div>
-        ))}
+          );
+        })}
       </div>
     </aside>
   );
@@ -448,9 +452,11 @@ function Recap({ view }: { view: RoomView }) {
       </div>
       <aside className="panel flex min-h-0 flex-col gap-3 overflow-auto p-6 [scrollbar-width:none]">
         <h2 className="font-display text-3xl font-extrabold">Final scores</h2>
-        {r.scores.map((p, i) => (
+        {r.scores.map((p, i) => {
+          const rank = 1 + r.scores.filter((x) => x.score > p.score).length;
+          return (
           <div key={p.id} className="anim-rise flex items-center gap-3" style={{ animationDelay: `${i * 90}ms` }}>
-            <span className="w-6 text-xl font-bold text-muted">{i + 1}</span>
+            <span className="w-6 text-xl font-bold text-muted">{rank}</span>
             <Avatar player={p} size={44} />
             <div className="min-w-0 flex-1">
               <div className="truncate text-xl font-semibold">{p.name}</div>
@@ -462,7 +468,8 @@ function Recap({ view }: { view: RoomView }) {
               <AnimatedNumber value={p.score} from={0} duration={1200} delay={400} />
             </span>
           </div>
-        ))}
+          );
+        })}
       </aside>
     </div>
   );

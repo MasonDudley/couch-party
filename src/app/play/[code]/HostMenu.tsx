@@ -98,6 +98,8 @@ export function HostMenu({
   };
   const inGame = Boolean(view.game && !view.game.finished);
   const GameSection = view.game ? SCREENS[view.game.id]?.HostMenuSection : undefined;
+  const lostHost = Boolean(view.me && !view.me.isHost);
+  const currentHostName = view.players.find((p) => p.isHost)?.name ?? "Another player";
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -119,6 +121,20 @@ export function HostMenu({
             Done
           </button>
         </div>
+        {lostHost ? (
+          <div className="flex flex-col items-center gap-4 px-5 pt-2 pb-[calc(2rem+env(safe-area-inset-bottom))] text-center">
+            <div className="text-5xl" aria-hidden>
+              👑
+            </div>
+            <h3 className="font-display text-2xl font-extrabold">{currentHostName} is host now</h3>
+            <p className="text-sm text-muted">
+              Host controls moved to {currentHostName}. You&apos;re back to playing normally.
+            </p>
+            <button type="button" className="btn btn-primary w-full" onClick={onClose}>
+              Got it
+            </button>
+          </div>
+        ) : (
         <div className="flex flex-col gap-6 overflow-y-auto pt-0 pb-[calc(2rem+env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))]">
           {view.game && GameSection && <GameSection hub={view} game={view.game.view as never} sendGame={sendGame} onClose={onClose} />}
 
@@ -282,8 +298,9 @@ export function HostMenu({
             </Section>
           )}
         </div>
+        )}
       </div>
-      <ConfirmDialog dialog={dialog} onClose={() => setDialog(null)} />
+      {!lostHost && <ConfirmDialog dialog={dialog} onClose={() => setDialog(null)} />}
     </div>
   );
 }

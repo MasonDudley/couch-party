@@ -11,15 +11,22 @@ import { displays, houseKey, lastDisplay } from "@/lib/client/storage";
 
 const RETRY_MS = 5000;
 
-async function resumable(): Promise<string | null> {
+type ResumeResult =
+  | { status: "resume"; code: string }
+  | { status: "none" }
+  | { status: "retry"; message: string };
+
+async function resumable(): Promise<ResumeResult> {
   const code = lastDisplay.get();
   const token = code ? displays.get(code) : null;
-  if (!code || !token) return null;
+  if (!code || !token) return { status: "none" };
   try {
     const res = await fetch(`/api/rooms/${code}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
-    return res.ok ? code : null;
+    if (res.ok) return { status: "resume", code };
+    if (res.status === 404 || res.status === 401 || res.status === 403) return { status: "none" };
+    return { status: "retry", message: "Can't reach the server." };
   } catch {
-    return null;
+    return { status: "retry", message: "Can't reach the server." };
   }
 }
 
@@ -33,8 +40,13 @@ export function AutoHost() {
     const start = async () => {
       const existing = await resumable();
       if (cancelled) return;
-      if (existing) {
-        router.replace(`/tv/${existing}`);
+      if (existing.status === "resume") {
+        router.replace(`/tv/${existing.code}`);
+        return;
+      }
+      if (existing.status === "retry") {
+        setProblem(existing.message);
+        timer = setTimeout(start, RETRY_MS);
         return;
       }
       try {

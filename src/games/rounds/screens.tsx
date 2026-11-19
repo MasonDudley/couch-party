@@ -24,14 +24,121 @@ const letter = (i: number) => String.fromCharCode(65 + i);
 /** Answer colors so a phone's "B" matches the TV's "B" at a glance. */
 const OPTION_COLORS = ["#ff5fa2", "#6e8bff", "#ffb020", "#3ee0a1", "#b57bff", "#4fd1ff"];
 const optColor = (i: number) => OPTION_COLORS[i % OPTION_COLORS.length];
-function roundHighlights(g: RoundView): Highlight[] {
-  return [
-    {
+function shortPrompt(text: string, max = 56) {
+  return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+}
+function roundHighlights(hub: HubView, g: RoundView): Highlight[] {
+  const history = g.history ?? [];
+  const highlights: Highlight[] = [];
+  const activeIds = new Set(hub.players.map((p) => p.id));
+
+  let bestHaul: { id: string; points: number; prompt: string } | null = null;
+  for (const r of history) {
+    for (const [id, pts] of Object.entries(r.gains)) {
+      if (!activeIds.has(id) || pts <= 0) continue;
+      if (!bestHaul || pts > bestHaul.points) {
+        bestHaul = { id, points: pts, prompt: r.prompt };
+      }
+    }
+  }
+  if (bestHaul) {
+    highlights.push({
+      icon: g.id === "closecall" ? "💰" : g.id === "trivia" ? "⚡" : "🎭",
+      title:
+        g.id === "closecall"
+          ? "Biggest payday"
+          : g.id === "trivia"
+            ? "Best single question"
+            : "Biggest single round",
+      body: `${name(hub, bestHaul.id)} (+${bestHaul.points} on “${shortPrompt(bestHaul.prompt)}”)`,
+    });
+  }
+
+  const hitCounts = new Map<string, number>();
+  for (const r of history) {
+    for (const [id, pts] of Object.entries(r.gains)) {
+      if (!activeIds.has(id) || pts <= 0) continue;
+      hitCounts.set(id, (hitCounts.get(id) ?? 0) + 1);
+    }
+  }
+  const topHits = [...hitCounts.entries()].sort((a, b) => b[1] - a[1]);
+  if (topHits.length > 0) {
+    const maxHits = topHits[0][1];
+    const tied = topHits.filter(([, n]) => n === maxHits).map(([id]) => name(hub, id));
+    const who =
+      tied.length <= 2
+        ? tied.join(" & ")
+        : `${tied[0]} & ${tied.length - 1} others`;
+    highlights.push({
+      icon: "🔥",
+      title:
+        g.id === "trivia"
+          ? "Most questions right"
+          : g.id === "closecall"
+            ? "Steadiest bettor"
+            : "Most consistent",
+      body: `${who} (${maxHits} of ${history.length} round${history.length === 1 ? "" : "s"})`,
+    });
+  }
+
+  if (history.length > 0) {
+    const roundTotals = history.map((r) => ({
+      r,
+      total: Object.entries(r.gains).reduce(
+        (sum, [id, pts]) => sum + (activeIds.has(id) ? pts : 0),
+        0,
+      ),
+    }));
+    const hardest = [...roundTotals].sort((a, b) => a.total - b.total)[0];
+    const wildest = [...roundTotals].sort((a, b) => b.total - a.total)[0];
+    if (hardest && (hardest.total === 0 || (wildest && hardest.total < wildest.total))) {
+      highlights.push({
+        icon: "🤯",
+        title:
+          hardest.total === 0
+            ? "Stumped the whole room"
+            : g.id === "bluff"
+              ? "Toughest word"
+              : g.id === "closecall"
+                ? "Toughest estimate"
+                : "Toughest question",
+        body: `“${shortPrompt(hardest.r.prompt)}”`,
+      });
+    } else if (wildest && wildest.total > 0) {
+      highlights.push({
+        icon: "🎉",
+        title:
+          g.id === "bluff"
+            ? "Most points on one word"
+            : g.id === "closecall"
+              ? "Biggest pot"
+              : "Highest-scoring question",
+        body: `“${shortPrompt(wildest.r.prompt)}” (+${wildest.total} total)`,
+      });
+    }
+  }
+
+  if (highlights.length === 0 || highlights.length % 2 === 1) {
+    const totalPts = history.reduce(
+      (sum, r) =>
+        sum +
+        Object.entries(r.gains).reduce(
+          (s, [id, pts]) => s + (activeIds.has(id) ? pts : 0),
+          0,
+        ),
+      0,
+    );
+    highlights.push({
       icon: g.id === "bluff" ? "📖" : g.id === "trivia" ? "🧠" : "🎯",
-      title: "A good night together",
-      body: `${g.history?.length ?? 0} rounds played`,
-    },
-  ];
+      title: `${history.length} round${history.length === 1 ? "" : "s"} played`,
+      body:
+        totalPts > 0
+          ? `${totalPts.toLocaleString("en-US")} total points scored`
+          : "Ready for a rematch?",
+    });
+  }
+
+  return highlights;
 }
 function betsOn(betsBy: RoundView["betsBy"], optionId: string) {
   return Object.entries(betsBy ?? {}).flatMap(([id, bets]) =>
@@ -56,7 +163,7 @@ export function RoundTv({
       <TvRecap
         hub={hub}
         scores={g.scores}
-        highlights={roundHighlights(g)}
+        highlights={roundHighlights(hub, g)}
       />
     );
   if (g.phase === "ready")
@@ -351,7 +458,7 @@ export function RoundPhone({
       <PhoneRecap
         hub={hub}
         scores={g.scores}
-        highlights={roundHighlights(g)}
+        highlights={roundHighlights(hub, g)}
       />
     );
   const send = (a: unknown) =>
@@ -663,6 +770,16 @@ function isCloseCallEstimate(raw: string): boolean {
   return /^\d+(\.\d{1,3})?$/.test(clean) && Number.isFinite(Number(clean)) && Number(clean) <= 1e9;
 }
 
+function nextBetChips(old: string[], optionId: string): string[] {
+  if (old.length < 2) return [...old, optionId];
+  // Both chips already stacked here: tap again to lift one chip off.
+  if (old[0] === optionId && old[1] === optionId) return [optionId];
+  // One chip here, one elsewhere: move the other chip here to stack both.
+  if (old.includes(optionId)) return [optionId, optionId];
+  // Neither chip here: move the oldest chip onto the tapped estimate.
+  return [old[1], optionId];
+}
+
 function Betting({
   hub,
   game: g,
@@ -724,6 +841,11 @@ function Betting({
           </span>
         ))}
       </div>
+      {!locked && chips.length === 2 && (
+        <p className="text-center text-sm text-muted">
+          Both chips placed — tap any estimate to move a chip, or lock in.
+        </p>
+      )}
       {g.options.map((o) => {
         const n = chips.filter((x) => x === o.id).length;
         return (
@@ -731,9 +853,7 @@ function Betting({
             key={o.id}
             disabled={busy || locked}
             className={`flex min-h-16 items-center gap-3 rounded-xl border-2 p-3 text-left ${n ? "border-good bg-good/10" : "border-line bg-panel"}`}
-            onClick={() =>
-              setChips((old) => (old.length < 2 ? [...old, o.id] : old))
-            }
+            onClick={() => setChips((old) => nextBetChips(old, o.id))}
           >
             <span className="flex-1">
               <strong className="block text-xl">{o.label}</strong>

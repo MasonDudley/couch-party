@@ -39,6 +39,8 @@ export interface GameScreens {
   }>;
   /** Short chips describing the settings, for the TV lobby. */
   summary?: (settings: never) => string[];
+  /** Optional reason the game cannot start yet (beyond minPlayers). */
+  startBlockReason?: (hub: HubView, settings: never) => string | null;
   /** Extra items in the Host menu while the game runs. */
   HostMenuSection?: ComponentType<{
     hub: HubView;
@@ -395,6 +397,12 @@ export const SCREENS: Partial<Record<GameId, GameScreens>> = {
         s.rounds === 0 ? "Every card" : `${s.rounds} cards`,
       ];
     }) as GameScreens["summary"],
+    startBlockReason: ((hub: HubView, s: SwaySettingsT) => {
+      const hasDecks =
+        s.mode === "crowd" ||
+        (s.mode === "house" ? hub.houseCount > 0 || s.decks.length > 0 : s.decks.length > 0);
+      return hasDecks ? null : "Pick at least one deck";
+    }) as GameScreens["startBlockReason"],
     HostMenuSection: SwayHostMenuSection as GameScreens["HostMenuSection"],
     needsAttention: swayNeedsAttention as GameScreens["needsAttention"],
   },

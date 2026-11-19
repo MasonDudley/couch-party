@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DECKS } from "@/content/meta";
 import type { HubView } from "@/lib/hub/view";
 import { Choice } from "@/components/game";
@@ -8,13 +8,37 @@ import type { Settings, SettingsPatch } from "./types";
 
 type SendHub = (a: unknown) => Promise<boolean>;
 
+const TOPIC_SAVE_DEBOUNCE_MS = 300;
+
 /** Host's lobby setup for Sway. */
 export function SwaySettings({ hub, settings, sendHub }: { hub: HubView; settings: unknown; sendHub: SendHub }) {
   const s = settings as Settings;
   const view = hub;
   const send = sendHub;
   const [topic, setTopic] = useState(s.crowd.topic);
+  const topicTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastSentTopic = useRef(s.crowd.topic);
   const patch = (p: SettingsPatch) => send({ type: "gameSettings", patch: p });
+
+  const saveTopic = (value: string) => {
+    if (topicTimer.current) {
+      clearTimeout(topicTimer.current);
+      topicTimer.current = null;
+    }
+    if (value === lastSentTopic.current) return;
+    const prev = lastSentTopic.current;
+    lastSentTopic.current = value;
+    void patch({ crowd: { topic: value } }).then((ok) => {
+      if (!ok && lastSentTopic.current === value) lastSentTopic.current = prev;
+    });
+  };
+
+  useEffect(() => {
+    return () => {
+      if (topicTimer.current) clearTimeout(topicTimer.current);
+    };
+  }, []);
+
   const toggleDeck = (id: string) =>
     patch({ decks: s.decks.includes(id) ? s.decks.filter((d) => d !== id) : [...s.decks, id] });
   const usesBuiltIn = s.mode === "classic" || s.mode === "house" || (s.mode === "crowd" && s.crowd.pool === "mixed");
@@ -99,9 +123,22 @@ export function SwaySettings({ hub, settings, sendHub }: { hub: HubView; setting
                 className="field"
                 value={topic}
                 maxLength={60}
+                enterKeyHint="done"
                 placeholder="Open topic, or e.g. “superheroes”"
-                onChange={(e) => setTopic(e.target.value)}
-                onBlur={() => topic !== s.crowd.topic && patch({ crowd: { topic } })}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setTopic(next);
+                  if (topicTimer.current) clearTimeout(topicTimer.current);
+                  topicTimer.current = setTimeout(() => saveTopic(next), TOPIC_SAVE_DEBOUNCE_MS);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    saveTopic(topic);
+                    e.currentTarget.blur();
+                  }
+                }}
+                onBlur={() => saveTopic(topic)}
               />
             </label>
           </>

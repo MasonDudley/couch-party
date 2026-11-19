@@ -181,6 +181,8 @@ function buildView(s: State, viewerId: string | null, ctx: GameCtx) {
     settings: s.settings,
     written: writers.length,
     total: ctx.players.length,
+    turn: s.turn + 1,
+    turns: s.order.length,
     author: a,
     statements,
     voted: Object.keys(s.votes).length,

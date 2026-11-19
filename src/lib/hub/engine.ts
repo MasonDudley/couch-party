@@ -209,6 +209,7 @@ export function applyHubAction(hub: HubState, actor: Actor, raw: unknown, c: Hub
     case "endGame": {
       requireHost(hub, actor);
       if (!hub.game || !running) return;
+      hub.awayHostId = null;
       // The host may end without crowning anyone (e.g. a game cut short).
       if (a.award === false) hub.game.awarded = true;
       moduleFor(hub.game.id).end(hub.game.state, ctx);
@@ -218,6 +219,7 @@ export function applyHubAction(hub: HubState, actor: Actor, raw: unknown, c: Hub
 
     case "backToLobby": {
       requireHost(hub, actor);
+      hub.awayHostId = null;
       hub.game = null;
       return;
     }
@@ -263,7 +265,7 @@ export function applyHubAction(hub: HubState, actor: Actor, raw: unknown, c: Hub
           }
         }
       }
-      if (hub.awayHostId === id) hub.awayHostId = null;
+      hub.awayHostId = null;
       if (hub.game) moduleFor(hub.game.id).onPlayerRemoved?.(hub.game.state, id, makeCtx(hub, c.presence, c.now));
       maintainHub(hub, c.presence, c.now);
       return;
@@ -292,12 +294,14 @@ export function applyHubAction(hub: HubState, actor: Actor, raw: unknown, c: Hub
 
     case "lateJoin": {
       requireHost(hub, actor);
+      hub.awayHostId = null;
       hub.allowLateJoin = Boolean(a.allow);
       return;
     }
 
     case "sound": {
       requireHost(hub, actor);
+      hub.awayHostId = null;
       const s = obj(a.patch);
       const clamp01 = (v: unknown, cur: number) =>
         typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : cur;
