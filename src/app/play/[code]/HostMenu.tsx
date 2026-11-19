@@ -109,7 +109,7 @@ export function HostMenu({
           </Section>
 
           <Section title="📤 Invite friends">
-            <Invite code={view.code} compact />
+            <Invite code={view.code} compact spectatorToken={view.spectatorToken} />
           </Section>
 
           {/* TV sound belongs to a shared TV display. */}

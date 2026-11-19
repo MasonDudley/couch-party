@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { HubView } from "@/lib/hub/view";
 import { ROOM_SCREEN_READY, ROOM_SCREEN_VIEW } from "@/lib/client/roomScreen";
+import { spectatorUrl } from "@/lib/client/spectator";
 
 const W = 1024;
 const H = 640;
@@ -28,6 +29,33 @@ export function RoomScreen({
   const iframe = useRef<HTMLIFrameElement>(null);
   const latest = useRef({ view, serverNow });
   const [open, setOpen] = useState(false);
+  const [bigScreenCopied, setBigScreenCopied] = useState(false);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+    };
+  }, []);
+
+  const shareBigScreen = async () => {
+    if (!view.spectatorToken || typeof window === "undefined") return;
+    const url = spectatorUrl(window.location.origin, code, view.spectatorToken);
+    try {
+      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+        await navigator.share({
+          title: "Couch Party big screen",
+          text: `Open the big screen for room ${code} (view-only)`,
+          url,
+        });
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      setBigScreenCopied(true);
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+      copyTimer.current = setTimeout(() => setBigScreenCopied(false), 2000);
+    } catch {}
+  };
 
   const post = useCallback(() => {
     const { view: v, serverNow: now } = latest.current;
@@ -127,13 +155,24 @@ export function RoomScreen({
                 {timerLabel ? ` · ${timerLabel}` : ""}
               </div>
             </div>
-            <button
-              type="button"
-              className="btn min-h-11 shrink-0 px-4 py-1 text-sm"
-              onClick={() => setOpen(false)}
-            >
-              ✕ Close
-            </button>
+            <div className="flex shrink-0 items-center gap-2">
+              {view.spectatorToken && (
+                <button
+                  type="button"
+                  className="btn btn-ghost min-h-11 shrink-0 px-3 py-1 text-sm"
+                  onClick={() => void shareBigScreen()}
+                >
+                  {bigScreenCopied ? "✓ Link copied" : "📺 Open big screen on another device"}
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn min-h-11 shrink-0 px-4 py-1 text-sm"
+                onClick={() => setOpen(false)}
+              >
+                ✕ Close
+              </button>
+            </div>
           </div>
           <div className="safe-bottom min-h-0 flex-1 overflow-auto overscroll-contain p-3">
             <iframe

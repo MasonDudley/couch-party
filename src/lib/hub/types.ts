@@ -48,6 +48,8 @@ export interface HubState {
   code: string;
   createdAt: number;
   displayTokenHash: string;
+  /** Room-scoped read-only spectator token, exposed to seated players for second-screen sharing. */
+  spectatorToken?: string;
   houseKeyHash: string | null;
   houseCount: number;
   players: HubPlayer[];
@@ -97,6 +99,9 @@ export interface HouseSaveCard {
 export type Presence = Record<string, number>;
 
 export type Actor = { kind: "player"; id: string } | { kind: "display" };
+
+/** Read-only viewers include spectators; spectators can never be an action Actor. */
+export type Viewer = Actor | { kind: "spectator" };
 
 export type HubAction =
   | { type: "selectGame"; game: GameId }

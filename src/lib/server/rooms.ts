@@ -2,7 +2,7 @@
 // house-deck syncing, and realtime notification.
 
 import "server-only";
-import { createHash, randomBytes, randomInt } from "node:crypto";
+import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { after } from "next/server";
 import { isDeepStrictEqual } from "node:util";
 import { trackChanges } from "@/lib/hub/changes";
@@ -24,6 +24,65 @@ const WRITE_ATTEMPTS = 20;
 // every 1–4 s and "connected" means seen in the last 15 s, so this saves most
 // presence writes without anyone flickering offline.
 const PRESENCE_REFRESH_MS = 5_000;
+
+// Per-IP sliding-window rate limits on the spectator GET path.
+const SPECTATOR_WINDOW_MS = 60_000;
+export const SPECTATOR_GET_LIMIT = 180;
+export const SPECTATOR_FAIL_LIMIT = 30;
+const MAX_RATE_TRACKED_IPS = 5_000;
+
+interface SpectatorRateState {
+  gets: Map<string, number[]>;
+  fails: Map<string, number[]>;
+}
+
+const globalForRateLimit = globalThis as unknown as { __cpSpectatorLimits?: SpectatorRateState };
+
+function spectatorRateState(): SpectatorRateState {
+  return (globalForRateLimit.__cpSpectatorLimits ??= { gets: new Map(), fails: new Map() });
+}
+
+function pruneTimestamps(list: number[] | undefined, cutoff: number): number[] {
+  if (!list || list.length === 0) return [];
+  let i = 0;
+  while (i < list.length && list[i] <= cutoff) i++;
+  return i === 0 ? list : list.slice(i);
+}
+
+function isRateLimited(map: Map<string, number[]>, key: string, limit: number, now: number): boolean {
+  const fresh = pruneTimestamps(map.get(key), now - SPECTATOR_WINDOW_MS);
+  if (fresh.length === 0) {
+    map.delete(key);
+    return false;
+  }
+  map.set(key, fresh);
+  return fresh.length >= limit;
+}
+
+function recordRateHit(map: Map<string, number[]>, key: string, now: number) {
+  const cutoff = now - SPECTATOR_WINDOW_MS;
+  const fresh = pruneTimestamps(map.get(key), cutoff);
+  fresh.push(now);
+  map.set(key, fresh);
+  if (map.size > MAX_RATE_TRACKED_IPS) {
+    for (const [k, v] of map) {
+      const kept = pruneTimestamps(v, cutoff);
+      if (kept.length === 0) map.delete(k);
+      else map.set(k, kept);
+      if (map.size <= MAX_RATE_TRACKED_IPS) break;
+    }
+    while (map.size > MAX_RATE_TRACKED_IPS) {
+      const oldestKey = map.keys().next().value;
+      if (oldestKey === undefined) break;
+      map.delete(oldestKey);
+    }
+  }
+}
+
+/** Tests only. */
+export function resetSpectatorRateLimits() {
+  globalForRateLimit.__cpSpectatorLimits = undefined;
+}
 
 export function hashSecret(value: string) {
   return createHash("sha256").update(value).digest("hex");
@@ -74,6 +133,14 @@ function authenticate(state: HubState, token: string | null): Actor | null {
   if (hash === state.displayTokenHash) return { kind: "display" };
   const p = state.players.find((x) => x.tokenHash === hash);
   return p ? { kind: "player", id: p.id } : null;
+}
+
+/** Strictly for read-only getView() checks — NEVER used in authenticate() or write endpoints. */
+function isSpectatorToken(state: HubState, token: string | null): boolean {
+  if (!token || !state.spectatorToken) return false;
+  const expected = createHash("sha256").update(state.spectatorToken).digest();
+  const actual = createHash("sha256").update(token).digest();
+  return timingSafeEqual(expected, actual);
 }
 
 function unauthenticatedError(state: HubState, token: string | null): GameError {
@@ -145,11 +212,13 @@ export async function createRoom(input: { houseKey: string | null; ip: string; n
   const houseKeyHash = input.houseKey ? hashSecret(`house:${input.houseKey}`) : null;
   const houseCount = houseKeyHash ? await store.countHouse(houseKeyHash) : 0;
   const displayToken = newToken();
+  const spectatorToken = newToken();
   for (let i = 0; i < 10; i++) {
     const code = newCode();
     const state = createHubState({
       code,
       displayTokenHash: hashSecret(displayToken),
+      spectatorToken,
       houseKeyHash,
       houseCount,
       now: Date.now(),
@@ -177,6 +246,7 @@ export async function startFreshRoom(code: string, token: string | null, ip: str
     const now = Date.now();
     const next = createHubState({
       code: newCode(), displayTokenHash: old.state.displayTokenHash,
+      spectatorToken: newToken(),
       houseKeyHash: old.state.houseKeyHash, houseCount: old.state.houseCount,
       now, carryOver: old.state,
     });
@@ -235,14 +305,84 @@ function markSeen(store: Store, code: string, actor: Actor, presence: Presence, 
   after(() => store.touchPresence(code, actor.id, now).catch(() => {}));
 }
 
-/** Fetch a viewer's snapshot. Also records presence and runs timed transitions. */
-export async function getView(code: string, token: string | null): Promise<HubView> {
+export interface GetViewOptions {
+  spectate?: boolean;
+  ip?: string;
+}
+
+const SPECTATOR_NOT_FOUND_MESSAGE = "Room not found. Check the link, or it may have expired.";
+
+/** Fetch a viewer's snapshot. Also records presence and runs timed transitions for authenticated players/displays. */
+export async function getView(code: string, token: string | null, options?: GetViewOptions): Promise<HubView> {
   const store = getStore();
+  const limits = spectatorRateState();
+
+  // Explicit read-only spectator path: strictly token-gated, rate-limited, zero state/presence writes,
+  // and returns 404 uniformly for bad codes, missing tokens, or mismatched tokens.
+  if (options?.spectate) {
+    const now = Date.now();
+    const ipKey = hashSecret(`ip:${options.ip ?? "local"}`);
+    if (
+      isRateLimited(limits.fails, ipKey, SPECTATOR_FAIL_LIMIT, now) ||
+      isRateLimited(limits.gets, ipKey, SPECTATOR_GET_LIMIT, now)
+    ) {
+      throw new GameError("Too many requests. Try again in a moment.", 429);
+    }
+    recordRateHit(limits.gets, ipKey, now);
+    if (!token) {
+      recordRateHit(limits.fails, ipKey, now);
+      throw new GameError(SPECTATOR_NOT_FOUND_MESSAGE, 404);
+    }
+    const room = await store.getRoom(code);
+    if (!room || room.state.hubVersion !== 2 || !isSpectatorToken(room.state, token)) {
+      recordRateHit(limits.fails, ipKey, now);
+      throw new GameError(SPECTATOR_NOT_FOUND_MESSAGE, 404);
+    }
+    const presence = await store.getPresence(code);
+    return buildHubView(room.state, { kind: "spectator" }, presence, Date.now(), room.version);
+  }
+
   const presenceRead = store.getPresence(code);
   presenceRead.catch(() => {}); // awaited below; don't report it twice if the room is missing
-  const room = await loadOrThrow(store, code);
+  const room = await store.getRoom(code);
+  if (!room || room.state.hubVersion !== 2) {
+    if (options?.ip) {
+      const now = Date.now();
+      const ipKey = hashSecret(`ip:${options.ip}`);
+      if (isRateLimited(limits.fails, ipKey, SPECTATOR_FAIL_LIMIT, now)) {
+        throw new GameError("Too many requests. Try again in a moment.", 429);
+      }
+      recordRateHit(limits.fails, ipKey, now);
+    }
+    throw new GameError("Room not found. Check the code, or it may have expired.", 404);
+  }
+
   const actor = authenticate(room.state, token);
-  if (!actor) throw unauthenticatedError(room.state, token);
+  if (!actor) {
+    if (isSpectatorToken(room.state, token)) {
+      const now = Date.now();
+      const ipKey = hashSecret(`ip:${options?.ip ?? "local"}`);
+      if (
+        isRateLimited(limits.fails, ipKey, SPECTATOR_FAIL_LIMIT, now) ||
+        isRateLimited(limits.gets, ipKey, SPECTATOR_GET_LIMIT, now)
+      ) {
+        throw new GameError("Too many requests. Try again in a moment.", 429);
+      }
+      recordRateHit(limits.gets, ipKey, now);
+      const presence = await presenceRead;
+      return buildHubView(room.state, { kind: "spectator" }, presence, Date.now(), room.version);
+    }
+    if (options?.ip) {
+      const now = Date.now();
+      const ipKey = hashSecret(`ip:${options.ip}`);
+      if (isRateLimited(limits.fails, ipKey, SPECTATOR_FAIL_LIMIT, now)) {
+        throw new GameError("Too many requests. Try again in a moment.", 429);
+      }
+      recordRateHit(limits.fails, ipKey, now);
+    }
+    throw unauthenticatedError(room.state, token);
+  }
+
   const presence = await presenceRead;
   const now = Date.now();
   markSeen(store, code, actor, presence, now);

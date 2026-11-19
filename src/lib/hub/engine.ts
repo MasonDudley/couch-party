@@ -35,6 +35,7 @@ export function isConnected(presence: Presence, id: string, now: number): boolea
 export function createHubState(input: {
   code: string;
   displayTokenHash: string;
+  spectatorToken?: string;
   houseKeyHash: string | null;
   houseCount: number;
   now: number;
@@ -56,6 +57,7 @@ export function createHubState(input: {
     code: input.code,
     createdAt: input.now,
     displayTokenHash: input.displayTokenHash,
+    ...(input.spectatorToken ? { spectatorToken: input.spectatorToken } : {}),
     houseKeyHash: input.houseKeyHash,
     houseCount: input.houseCount,
     noTv: input.noTv ?? input.carryOver?.noTv ?? false,

@@ -3,8 +3,9 @@
 // The shared display. A hands-off shell: lobby with QR code and the game the
 // host picked, then whichever game is running fills the middle of the screen.
 
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { APP_NAME, GAME_INFO } from "@/games/catalog";
 import { SCREENS } from "@/games/screens";
 import type { HubView } from "@/lib/hub/view";
@@ -12,20 +13,52 @@ import { useCountdown, useRoom } from "@/lib/client/useRoom";
 import { displays, lastDisplay, seats, useStored } from "@/lib/client/storage";
 import { deviceKind, forgetTv, isTvUserAgent, rememberTv } from "@/lib/client/device";
 import { ROOM_SCREEN_READY, ROOM_SCREEN_VIEW } from "@/lib/client/roomScreen";
+import { readSpectatorTokenFromLocation } from "@/lib/client/spectator";
 import { audioReady, onAudioStateChange, setSound, sfx, unlockAudio } from "@/lib/client/sound";
 import { duck, resumeMusic, setMusicScene, setMood, setPaused, setUrgent } from "@/lib/client/music";
 import { musicScene } from "@/lib/client/soundtracks";
 import { Avatar, Logo, QR } from "@/components/ui";
 
+function subscribeLocation(onChange: () => void) {
+  window.addEventListener("hashchange", onChange);
+  window.addEventListener("popstate", onChange);
+  return () => {
+    window.removeEventListener("hashchange", onChange);
+    window.removeEventListener("popstate", onChange);
+  };
+}
+
+function readLocationSpectatorSnapshot(): string {
+  return JSON.stringify(readSpectatorTokenFromLocation(window.location));
+}
+
+function useLocationSpectator(): { present: boolean; token: string | null } | undefined {
+  const raw = useSyncExternalStore(
+    subscribeLocation,
+    readLocationSpectatorSnapshot,
+    () => undefined,
+  );
+  return useMemo(
+    () => (raw === undefined ? undefined : (JSON.parse(raw) as { present: boolean; token: string | null })),
+    [raw],
+  );
+}
+
 export default function TvPage() {
-  const { code } = useParams<{ code: string }>();
+  const params = useParams<{ code: string }>();
+  const code = params.code.toUpperCase();
   // `?screen` mirrors the room on a phone (phones-only rooms), using that phone's seat.
   const mirror = useStored(() => new URLSearchParams(window.location.search).has("screen"));
+  // `#v=<token>` (or `?v=<token>`) opens a read-only second-screen spectator view.
+  const spectator = useLocationSpectator();
   const token = useStored(() => displays.get(code));
   const seat = useStored(() => seats.get(code));
 
-  if (mirror === undefined || token === undefined || seat === undefined) return <main className="stage min-h-dvh" />;
+  if (mirror === undefined || spectator === undefined || token === undefined || seat === undefined) {
+    return <main className="stage min-h-dvh" />;
+  }
   if (mirror) return <Mirror code={code} token={seat?.token ?? null} />;
+  if (spectator.present) return <SpectatorDisplay code={code} token={spectator.token} />;
   if (token === null) {
     return deviceKind() === "tv" ? <Restart message={`This screen isn't hosting room ${code}.`} /> : <NotHosting code={code} />;
   }
@@ -117,7 +150,7 @@ function NotHosting({ code }: { code: string }) {
       <Logo text={APP_NAME} className="anim-float text-7xl" />
       <h1 className="mt-8 font-display text-4xl font-bold md:text-5xl">This screen isn&apos;t hosting room {code}.</h1>
       <p className="mt-4 max-w-lg text-xl text-muted">
-        Join room {code} from this device, or start a new TV screen here.
+        Join room {code} from this device, open the big-screen link shared by someone in the room, or start a new TV screen here.
       </p>
       <div className="mt-8 flex w-full max-w-sm flex-col gap-3">
         <button
@@ -198,6 +231,129 @@ function JoinInsteadButton() {
 function Centered({ children }: { children: React.ReactNode }) {
   return (
     <main className="stage stage-blobs flex min-h-dvh flex-col items-center justify-center p-10 text-center">{children}</main>
+  );
+}
+
+/** Clean 404 for invalid spectator room codes or bad/expired spectator tokens. Never creates a new TV room. */
+function SpectatorNotFound({ code }: { code: string }) {
+  return (
+    <Centered>
+      <Logo text={APP_NAME} className="anim-float text-7xl" />
+      <h1 className="mt-8 font-display text-4xl font-bold md:text-5xl">Room {code} not found</h1>
+      <p className="mt-4 max-w-lg text-xl text-muted">
+        This big-screen link is invalid or room {code} has closed. Ask someone in the room for a fresh link.
+      </p>
+      <div className="mt-8 flex w-full max-w-sm flex-col gap-3">
+        <Link href="/join" className="btn btn-primary text-lg">
+          📱 Join a game
+        </Link>
+        <Link href="/" className="btn btn-ghost text-sm text-muted">
+          Back to home
+        </Link>
+      </div>
+    </Centered>
+  );
+}
+
+/** Shown when the room moved to a fresh code: spectators do not carry tokens across rooms. */
+function SpectatorMoved({ to }: { to: string }) {
+  return (
+    <Centered>
+      <Logo text={APP_NAME} className="anim-float text-7xl" />
+      <h1 className="mt-8 font-display text-4xl font-bold md:text-5xl">The party moved to room {to}</h1>
+      <p className="mt-4 max-w-lg text-xl text-muted">
+        Ask someone in the room for the new big-screen link, or join room {to} from this device.
+      </p>
+      <div className="mt-8 flex w-full max-w-sm flex-col gap-3">
+        <Link href={`/play/${to}`} className="btn btn-primary text-lg">
+          📱 Join room {to}
+        </Link>
+        <Link href="/join" className="btn btn-ghost text-sm text-muted">
+          Join a different room
+        </Link>
+      </div>
+    </Centered>
+  );
+}
+
+/**
+ * Read-only second-screen spectator view, authenticated by a room-scoped spectator token.
+ * Never calls rememberTv(), never touches lastDisplay/displays, never renders NewRoomButton,
+ * and shows a clean 404 screen instead of <Restart />.
+ */
+function SpectatorDisplay({ code, token }: { code: string; token: string | null }) {
+  const { view, error, offline, serverNow, joinOrigin } = useRoom(code, token, { spectate: true });
+  const countdown = useCountdown(view, serverNow);
+  useKeepAwake();
+
+  if (error?.status === 404 || error?.status === 401) {
+    return <SpectatorNotFound code={code} />;
+  }
+  if (!view) {
+    return (
+      <Centered>
+        <Logo text={APP_NAME} className="anim-float text-8xl" />
+        <p className="mt-6 text-xl text-muted">{error ? error.message : <span className="waiting-dots">Opening the room</span>}</p>
+      </Centered>
+    );
+  }
+  if (view.movedTo) {
+    return <SpectatorMoved to={view.movedTo} />;
+  }
+
+  const joinUrl = `${joinOrigin ?? (typeof window !== "undefined" ? window.location.origin : "")}/play/${code}`;
+  return (
+    <Screen
+      view={view}
+      seconds={countdown?.seconds ?? 0}
+      paused={countdown?.paused ?? false}
+      timed={countdown !== null}
+      header={
+        <>
+          <SpectatorHeader view={view} joinUrl={joinUrl} />
+          {offline && (
+            <div role="status" className="anim-rise bg-accent/90 px-6 py-2 text-center font-bold text-black">
+              Reconnecting to the room…
+            </div>
+          )}
+        </>
+      }
+      lobby={<Lobby view={view} joinUrl={joinUrl} />}
+    />
+  );
+}
+
+function SpectatorHeader({ view, joinUrl }: { view: HubView; joinUrl: string }) {
+  const host = view.players.find((p) => p.isHost);
+  const badge = view.game?.view.meta.mood === "recap" ? "Final scores" : view.game?.view.meta.badge;
+  const info = view.game ? GAME_INFO[view.game.id] : null;
+  return (
+    <header className="tv-header flex items-center gap-5 px-10 py-5">
+      <Logo text={APP_NAME} className="shrink-0 whitespace-nowrap text-3xl" />
+      {info && (
+        <span className="shrink-0 whitespace-nowrap rounded-full bg-white/10 px-4 py-2 text-lg font-bold">
+          {info.emoji} {info.name}
+        </span>
+      )}
+      {view.game && (
+        <div className="hidden min-w-0 truncate text-lg text-muted xl:block">
+          Join at <span className="break-all font-semibold text-ink">{siteOf(joinUrl)}/join</span>
+        </div>
+      )}
+      <div className="ml-auto flex shrink-0 items-center gap-4">
+        {badge && (
+          <span key={badge} className="anim-pop rounded-full bg-white/10 px-4 py-2 text-lg font-bold">
+            {badge}
+          </span>
+        )}
+        {host && view.game && !host.connected && <span className="text-lg text-muted">👑 {host.name} is reconnecting…</span>}
+        <span className="rounded-full bg-white/10 px-3 py-1.5 text-sm font-semibold text-muted">👀 View only</span>
+        {!isTvUserAgent() && <JoinInsteadButton />}
+        <span className="rounded-xl bg-white px-4 py-2 font-display text-3xl font-extrabold tracking-[0.2em] text-bg">
+          {view.code}
+        </span>
+      </div>
+    </header>
   );
 }
 

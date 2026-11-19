@@ -26,7 +26,7 @@ export interface RoomView extends Omit<SwayView, "meta" | "stats" | "me"> {
   code: string;
   now: number;
   version: number;
-  viewer: "display" | "player";
+  viewer: HubView["viewer"];
   noTv: boolean;
   phaseEndsAt: number | null;
   pausedRemainingMs: number | null;

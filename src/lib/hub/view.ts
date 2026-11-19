@@ -3,7 +3,7 @@
 
 import { DEFAULT_SOUND, isConnected, makeCtx, moduleFor, settingsFor } from "./engine";
 import type { GameView } from "./module";
-import type { Actor, GameId, HubState, Presence, SoundLevels } from "./types";
+import type { GameId, HubState, Presence, SoundLevels, Viewer } from "./types";
 
 export interface HubPlayerView {
   id: string;
@@ -19,7 +19,9 @@ export interface HubView {
   code: string;
   now: number;
   version: number;
-  viewer: "display" | "player";
+  viewer: "display" | "player" | "spectator";
+  /** Room-scoped read-only spectator token, exposed only to seated players. */
+  spectatorToken: string | null;
   players: HubPlayerView[];
   hostId: string | null;
   hasHouseDeck: boolean;
@@ -41,7 +43,7 @@ export interface HubView {
   me: null | { id: string; name: string; avatar: string; color: string; isHost: boolean; trophies: number };
 }
 
-export function buildHubView(hub: HubState, actor: Actor, presence: Presence, now: number, version: number): HubView {
+export function buildHubView(hub: HubState, actor: Viewer, presence: Presence, now: number, version: number): HubView {
   const viewerId = actor.kind === "player" ? actor.id : null;
   const players = hub.players.map((p) => ({
     id: p.id,
@@ -69,6 +71,7 @@ export function buildHubView(hub: HubState, actor: Actor, presence: Presence, no
     now,
     version,
     viewer: actor.kind,
+    spectatorToken: actor.kind === "player" ? (hub.spectatorToken ?? null) : null,
     players,
     hostId: hub.hostId,
     hasHouseDeck: Boolean(hub.houseKeyHash),

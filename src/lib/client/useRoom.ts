@@ -27,7 +27,10 @@ function startTimeout(ms: number) {
   return { signal: controller.signal, clear: () => clearTimeout(timer) };
 }
 
-export function useRoom(code: string, token: string | null) {
+export function useRoom(code: string, token: string | null, options?: { spectate?: boolean }) {
+  const spectate = Boolean(options?.spectate);
+  const canFetch = Boolean(token) || spectate;
+  const sessionKey = `${code}:${spectate ? "1" : "0"}:${token ?? ""}`;
   const [view, setView] = useState<RoomView | null>(null);
   const [error, setError] = useState<{ status: number; message: string; code?: string } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -42,6 +45,8 @@ export function useRoom(code: string, token: string | null) {
   const offset = useRef(0);
   const syncedAt = useRef(0);
   const room = useRef(code);
+  const session = useRef(sessionKey);
+  const viewerRef = useRef<RoomView["viewer"] | null>(null);
   const version = useRef(0);
   const snapshotNow = useRef(0);
   const targetVersion = useRef(0);
@@ -51,8 +56,10 @@ export function useRoom(code: string, token: string | null) {
   // Versions count per room: a fresh room starts over at 1, so never hold the
   // previous room's counter (or a late reply from it) against the new one.
   useEffect(() => {
-    if (room.current === code) return;
+    if (session.current === sessionKey) return;
+    session.current = sessionKey;
     room.current = code;
+    viewerRef.current = null;
     version.current = 0;
     snapshotNow.current = 0;
     targetVersion.current = 0;
@@ -61,13 +68,14 @@ export function useRoom(code: string, token: string | null) {
     setError(null);
     setActionError(null);
     setOffline(false);
-  }, [code]);
+  }, [code, sessionKey]);
 
   const accept = useCallback((next: RoomView, sentAt: number) => {
     if (next.code !== room.current || next.version < version.current ||
       (next.version === version.current && next.now < snapshotNow.current)) return;
     version.current = next.version;
     snapshotNow.current = next.now;
+    viewerRef.current = next.viewer;
     const rtt = Date.now() - sentAt;
     // A reply that sat in write retries says little about the clock; only
     // resync from it when there's been no quick reply for a while.
@@ -79,22 +87,23 @@ export function useRoom(code: string, token: string | null) {
   }, []);
 
   const refresh = useCallback(async function refreshRoom() {
-    if (!token || room.current !== code) return;
-    if (inflight.current === code) {
+    if (!canFetch || session.current !== sessionKey) return;
+    if (inflight.current === sessionKey) {
       queued.current = true;
       return;
     }
-    inflight.current = code;
+    inflight.current = sessionKey;
     const sentAt = Date.now();
     const timeout = startTimeout(10_000);
     try {
-      const res = await fetch(`/api/rooms/${code}`, {
-        headers: { Authorization: `Bearer ${token}` },
+      const url = spectate ? `/api/rooms/${code}?spectate=1` : `/api/rooms/${code}`;
+      const res = await fetch(url, {
+        ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
         cache: "no-store",
         signal: timeout.signal,
       });
       const body = await res.json().catch(() => ({}));
-      if (room.current !== code) return;
+      if (session.current !== sessionKey) return;
       if (!res.ok) {
         const errCode = typeof body.code === "string" ? body.code : undefined;
         setError({ status: res.status, message: body.error ?? "Something went wrong.", code: errCode });
@@ -104,16 +113,16 @@ export function useRoom(code: string, token: string | null) {
         accept((body as { view: RoomView }).view, sentAt);
       }
     } catch {
-      if (room.current === code) setOffline(true);
+      if (session.current === sessionKey) setOffline(true);
     } finally {
       timeout.clear();
-      if (inflight.current === code) inflight.current = null;
-      if (room.current === code && queued.current) {
+      if (inflight.current === sessionKey) inflight.current = null;
+      if (session.current === sessionKey && queued.current) {
         queued.current = false;
         void refreshRoom();
       }
     }
-  }, [code, token, accept]);
+  }, [code, token, spectate, canFetch, sessionKey, accept]);
 
   // Resolve a phone-reachable origin when the host opened localhost.
   useEffect(() => {
@@ -132,7 +141,7 @@ export function useRoom(code: string, token: string | null) {
   // Poll + wake/online listeners.
   const realtime = getRealtime();
   useEffect(() => {
-    if (!token || stopped) return;
+    if (!canFetch || stopped) return;
     void Promise.resolve().then(refresh);
     // Without a live push channel, poll every 1.2s; with one, every 4s as a safety net.
     const interval = setInterval(() => {
@@ -151,13 +160,13 @@ export function useRoom(code: string, token: string | null) {
       window.removeEventListener("focus", onWake);
       window.removeEventListener("online", onOnline);
     };
-  }, [token, refresh, live, stopped]);
+  }, [canFetch, refresh, live, stopped]);
 
   // Realtime push. Pings name the version they announce: skip ones we already
   // have (our own action's reply), and spread the rest out a little so a dozen
   // screens don't all hit the server in the same instant.
   useEffect(() => {
-    if (!token || !realtime || stopped) return;
+    if (!canFetch || !realtime || stopped) return;
     let pending: ReturnType<typeof setTimeout> | undefined;
     const schedule = () => {
       if (pending !== undefined) return;
@@ -181,16 +190,16 @@ export function useRoom(code: string, token: string | null) {
       clearTimeout(pending);
       void realtime.removeChannel(channel);
     };
-  }, [code, token, refresh, realtime, stopped]);
+  }, [code, canFetch, refresh, realtime, stopped]);
 
-  // Refetch right after the current phase deadline. The TV goes first; phones
-  // follow at staggered moments (usually the TV's write has pinged them by then),
-  // so they don't all race to make the same transition.
+  // Refetch right after the current phase deadline. Only the true displayToken
+  // owner goes first (stagger 0); phones and spectator second screens follow at
+  // staggered moments so they don't all race on phase timers.
   const endsAt = view?.game?.view.meta.endsAt ?? null;
   const viewer = view?.viewer;
   useEffect(() => {
     if (!endsAt) return;
-    const stagger = viewer === "player" ? 300 + Math.random() * 600 : 0;
+    const stagger = !spectate && viewer === "display" ? 0 : 300 + Math.random() * 600;
     const wait = Math.max(0, endsAt - (Date.now() + offset.current)) + 350 + stagger;
     const t = setTimeout(() => void refresh(), wait);
     // Some phases (e.g. drawing) stay open a few seconds past the clock for
@@ -202,11 +211,11 @@ export function useRoom(code: string, token: string | null) {
       clearTimeout(late);
       clearTimeout(followUp);
     };
-  }, [endsAt, viewer, refresh]);
+  }, [endsAt, viewer, spectate, refresh]);
 
   const send = useCallback(
     async (action: unknown): Promise<boolean> => {
-      if (!token) return false;
+      if (spectate || !token || viewerRef.current === "spectator") return false;
       setActionError(null);
       const sentAt = Date.now();
       const timeout = startTimeout(12_000);
@@ -218,7 +227,7 @@ export function useRoom(code: string, token: string | null) {
           signal: timeout.signal,
         });
         const body = await res.json().catch(() => ({}));
-        if (room.current !== code) return false;
+        if (session.current !== sessionKey) return false;
         if (!res.ok) {
           if (res.status === 403 && body.code === "removed") {
             setError({
@@ -240,7 +249,7 @@ export function useRoom(code: string, token: string | null) {
         if (nextView) accept(nextView, sentAt);
         return true;
       } catch {
-        if (room.current !== code) return false;
+        if (session.current !== sessionKey) return false;
         setOffline(true);
         setActionError("Connection hiccup — your tap didn't go through.");
         return false;
@@ -248,7 +257,7 @@ export function useRoom(code: string, token: string | null) {
         timeout.clear();
       }
     },
-    [code, token, accept, refresh],
+    [code, token, spectate, sessionKey, accept, refresh],
   );
 
   const serverNow = useCallback(() => Date.now() + offset.current, []);

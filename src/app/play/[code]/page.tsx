@@ -222,7 +222,7 @@ function Controller({
             paused={countdown?.paused ?? false}
           />
         )}
-        {!view.game && <Invite code={code} compact={!view.noTv} />}
+        {!view.game && <Invite code={code} compact={!view.noTv} spectatorToken={view.spectatorToken} />}
         {hostCue && (
           <div
             role="status"
