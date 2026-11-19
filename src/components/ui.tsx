@@ -123,10 +123,10 @@ export function CardFace({
   const d = (ms: number) => (animate ? { animationDelay: `${delay + ms}ms` } : undefined);
   return (
     <div
-      className={`panel relative overflow-hidden ${tv ? "p-[min(3.5vw,5vh)]" : "p-5"} ${animate ? "anim-card shine" : ""} ${className}`}
+      className={`panel relative overflow-hidden ${tv ? "p-[min(calc(3.5*var(--tv-vw)),calc(5*var(--tv-vh)))]" : "p-5"} ${animate ? "anim-card shine" : ""} ${className}`}
       style={{ borderColor: deck.accent, boxShadow: tv ? `0 30px 80px -30px ${deck.accent}88` : undefined, ...d(0) }}
     >
-      <div className={`flex flex-wrap items-center gap-3 ${tv ? "mb-[min(2.5vw,3.5vh)]" : "mb-3"}`}>
+      <div className={`flex flex-wrap items-center gap-3 ${tv ? "mb-[min(calc(2.5*var(--tv-vw)),calc(3.5*var(--tv-vh)))]" : "mb-3"}`}>
         <span
           className={`rounded-full px-3 py-1 font-bold uppercase tracking-wider ${tv ? "text-base" : "text-xs"}`}
           style={{ background: `${deck.accent}33`, color: deck.accent }}
@@ -137,13 +137,13 @@ export function CardFace({
         {card.author && <span className="text-muted">Written by {card.author}</span>}
       </div>
       {card.format === "position" ? (
-        <p className={`font-display font-extrabold leading-tight ${tv ? "text-[min(4.4vw,7vh)]" : "text-2xl"}`}>
+        <p className={`font-display font-extrabold leading-tight ${tv ? "text-[length:min(calc(4.4*var(--tv-vw)),calc(7*var(--tv-vh)))]" : "text-2xl"}`}>
           {card.text}
         </p>
       ) : (
         <div className={`grid grid-cols-[1fr_auto_1fr] items-center ${tv ? "gap-8" : "gap-3"}`}>
           <p
-            className={`font-display font-extrabold leading-tight text-side-a ${tv ? "text-[min(3.8vw,6.5vh)]" : "text-xl"} ${animate ? "anim-from-left" : ""}`}
+            className={`font-display font-extrabold leading-tight text-side-a ${tv ? "text-[length:min(calc(3.8*var(--tv-vw)),calc(6.5*var(--tv-vh)))]" : "text-xl"} ${animate ? "anim-from-left" : ""}`}
             style={d(250)}
           >
             <SideMark side="A" className={tv ? "mr-3 text-4xl" : "mr-1 text-base"} />
@@ -153,7 +153,7 @@ export function CardFace({
             vs
           </span>
           <p
-            className={`text-right font-display font-extrabold leading-tight text-side-b ${tv ? "text-[min(3.8vw,6.5vh)]" : "text-xl"} ${animate ? "anim-from-right" : ""}`}
+            className={`text-right font-display font-extrabold leading-tight text-side-b ${tv ? "text-[length:min(calc(3.8*var(--tv-vw)),calc(6.5*var(--tv-vh)))]" : "text-xl"} ${animate ? "anim-from-right" : ""}`}
             style={d(250)}
           >
             <SideMark side="B" className={tv ? "mr-3 text-4xl" : "mr-1 text-base"} />
@@ -162,7 +162,7 @@ export function CardFace({
         </div>
       )}
       {card.context && (
-        <p className={`text-muted ${tv ? "mt-[min(2.5vw,3.5vh)] text-[min(2.2vw,3.6vh)]" : "mt-3 text-base"}`}>{card.context}</p>
+        <p className={`text-muted ${tv ? "mt-[min(calc(2.5*var(--tv-vw)),calc(3.5*var(--tv-vh)))] text-[length:min(calc(2.2*var(--tv-vw)),calc(3.6*var(--tv-vh)))]" : "mt-3 text-base"}`}>{card.context}</p>
       )}
     </div>
   );
@@ -299,6 +299,8 @@ export function Avatar({
 
 export function QR({ value, size = 280 }: { value: string; size?: number }) {
   const [svg, setSvg] = useState<string>("");
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let alive = true;
     void import("qrcode")
@@ -306,12 +308,47 @@ export function QR({ value, size = 280 }: { value: string; size?: number }) {
         QRCode.toString(value, { type: "svg", margin: 1, color: { dark: "#0e0b1f", light: "#ffffff" } }),
       )
       .then((out) => {
-        if (alive) setSvg(out);
+        if (!alive) return;
+        setFailed(false);
+        setSvg(out);
+      })
+      .catch(() => {
+        if (!alive) return;
+        setSvg("");
+        setFailed(true);
       });
     return () => {
       alive = false;
     };
-  }, [value]);
+  }, [value, attempt]);
+
+  if (failed) {
+    return (
+      <div
+        role="status"
+        className="flex flex-col items-center justify-center gap-1.5 overflow-hidden rounded-2xl border border-line bg-panel p-3 text-center text-ink"
+        style={{ width: size, height: size }}
+      >
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+          QR unavailable · join at
+        </span>
+        <span className="max-w-full break-all font-mono text-xs font-bold text-ink">
+          {value.replace(/^https?:\/\//, "")}
+        </span>
+        <button
+          type="button"
+          className="btn btn-ghost min-h-9 px-3 py-1 text-xs"
+          onClick={() => {
+            setFailed(false);
+            setAttempt((n) => n + 1);
+          }}
+        >
+          Retry QR
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div
       className="overflow-hidden rounded-2xl bg-white p-3"

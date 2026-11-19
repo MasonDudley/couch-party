@@ -87,7 +87,7 @@ export function ThinkTv({
           <div className="text-2xl font-semibold uppercase tracking-wider text-muted">
             Think like the herd…
           </div>
-          <h1 className="anim-card font-display text-[min(6vw,10vh)] leading-tight font-extrabold">
+          <h1 className="anim-card font-display text-[length:min(calc(6*var(--tv-vw)),calc(10*var(--tv-vh)))] leading-tight font-extrabold">
             {g.prompt}
           </h1>
           <p className="text-2xl text-muted">

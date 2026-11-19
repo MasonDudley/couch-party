@@ -482,7 +482,7 @@ function HostLobby({ view, send }: { view: HubView; send: Send }) {
         </ol>
       </section>
 
-      {screens?.Settings && <screens.Settings hub={view} settings={view.settings} sendHub={send} />}
+      {screens?.Settings && <screens.Settings key={`settings-${selected}`} hub={view} settings={view.settings} sendHub={send} />}
 
       <div className="h-24 lg:h-2" aria-hidden />
       <div className="safe-bottom fixed inset-x-0 bottom-0 z-30 mx-auto max-w-lg border-t border-line bg-bg/95 pt-3 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] backdrop-blur lg:sticky lg:inset-x-auto lg:-mx-4 lg:-mb-8 lg:max-w-none lg:px-4">

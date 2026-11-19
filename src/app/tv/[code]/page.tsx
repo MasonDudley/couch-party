@@ -49,6 +49,8 @@ export default function TvPage() {
   const params = useParams<{ code: string }>();
   const code = params.code.toUpperCase();
   // `?screen` mirrors the room on a phone (phones-only rooms), using that phone's seat.
+  // TODO: remove the legacy ?screen postMessage bridge after one release
+  // (RoomScreen / SplitRoomScreen now render MirrorTvScreen directly).
   const mirror = useStored(() => new URLSearchParams(window.location.search).has("screen"));
   // `#v=<token>` (or `?v=<token>`) opens a read-only second-screen spectator view.
   const spectator = useLocationSpectator();

@@ -1,11 +1,15 @@
-// Built-in deck registry. To add or edit cards, change the JSON files in ./decks.
+// Built-in deck registry. To add or edit cards, change the JSON files in ./decks
+// and update the matching counts/metadata in ./meta.ts (verified in tests).
 // A card is a versus card when it has sideA/sideB; otherwise it's a position card.
 import type { Card, Heat } from "@/games/sway/types";
+import type { DeckInfo } from "./meta";
 import christianity from "./decks/christianity.json";
 import marvel from "./decks/marvel.json";
 import starwars from "./decks/starwars.json";
 import politics from "./decks/politics.json";
 import hottakes from "./decks/hottakes.json";
+
+export type { DeckInfo };
 
 interface RawCard {
   id: string;
@@ -25,15 +29,6 @@ interface RawDeck {
   format: string;
   accent: string;
   cards: RawCard[];
-}
-
-export interface DeckInfo {
-  id: string;
-  name: string;
-  tagline: string;
-  accent: string;
-  format: "position" | "versus" | "mixed";
-  counts: Record<Heat, number>;
 }
 
 const RAW: RawDeck[] = [christianity, marvel, starwars, politics, hottakes];

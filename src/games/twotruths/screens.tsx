@@ -149,7 +149,7 @@ export function TwoTruthsTv({
                 <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-white/10 font-display text-3xl font-extrabold">
                   {LETTERS[i]}
                 </span>
-                <span className="flex-1 text-[min(2.6vw,4.4vh)] leading-snug font-bold">
+                <span className="flex-1 text-[length:min(calc(2.6*var(--tv-vw)),calc(4.4*var(--tv-vh)))] leading-snug font-bold">
                   {text}
                 </span>
                 {isLie && (

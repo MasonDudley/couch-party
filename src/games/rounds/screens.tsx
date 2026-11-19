@@ -258,7 +258,7 @@ function ReadyScreen({
       <p className="game-kicker">Question {round} · Get ready</p>
       <div
         aria-live="polite"
-        className={`font-display font-extrabold tabular-nums text-accent ${phone ? "text-8xl" : "text-[clamp(6rem,18vh,14rem)]"}`}
+        className={`font-display font-extrabold tabular-nums text-accent ${phone ? "text-8xl" : "text-[length:clamp(6rem,calc(18*var(--tv-vh)),14rem)]"}`}
       >
         {paused ? "⏸" : Math.max(1, seconds ?? 1)}
       </div>

@@ -91,7 +91,7 @@ function Ready({
       <p className="game-kicker">Round {g.round} · Get ready</p>
       <strong
         aria-live="polite"
-        className={`font-display text-accent ${phone ? "text-8xl" : "text-[18vh]"}`}
+        className={`font-display text-accent ${phone ? "text-8xl" : "text-[length:calc(18*var(--tv-vh))]"}`}
       >
         {paused ? "⏸" : Math.max(1, seconds ?? 1)}
       </strong>
@@ -229,7 +229,7 @@ export function ArcadeTv({
     );
   const study = g.phase === "study";
   return (
-    <div className="arcade-tv-play grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(340px,28vw)] gap-10">
+    <div className="arcade-tv-play grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(340px,calc(28*var(--tv-vw)))] gap-10">
       <section className="flex min-h-0 flex-col gap-4">
         <p className="game-kicker">
           {study ? "Study the same board" : "Play on your phone"}
@@ -350,7 +350,7 @@ function TvStage({ g, study }: { g: ArcadeView; study: boolean }) {
     );
   return (
     <div className="flex flex-col items-center gap-8 text-center">
-      <div className="anim-float text-[14vh] leading-none" aria-hidden>
+      <div className="anim-float text-[length:calc(14*var(--tv-vh))] leading-none" aria-hidden>
         {GAME_INFO[g.id].emoji}
       </div>
       <ol className="flex flex-col gap-3 text-left text-3xl">

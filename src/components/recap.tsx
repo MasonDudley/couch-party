@@ -78,14 +78,18 @@ export function TvRecap({
         : "That's a wrap!");
   const podium = eligible.slice(0, 3);
   const order = [podium[1], podium[0], podium[2]].filter(Boolean);
-  const heights: Record<number, string> = { 0: "h-[26vh]", 1: "h-[19vh]", 2: "h-[13vh]" };
+  const heights: Record<number, string> = {
+    0: "h-[calc(26*var(--tv-vh))]",
+    1: "h-[calc(19*var(--tv-vh))]",
+    2: "h-[calc(13*var(--tv-vh))]",
+  };
 
   return (
     <div className="tv-scoreboard grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_350px] gap-10 overflow-hidden">
       <Confetti count={90} />
       <div className="flex min-h-0 flex-col gap-6 overflow-auto [scrollbar-width:none]">
         <div>
-          <h1 className="anim-stamp font-display text-[clamp(2.5rem,5vw,5rem)] font-extrabold break-words">
+          <h1 className="anim-stamp font-display text-[length:clamp(2.5rem,calc(5*var(--tv-vw)),5rem)] font-extrabold break-words">
             {title}
           </h1>
           <p className="mt-2 text-2xl text-muted">
@@ -102,7 +106,7 @@ export function TvRecap({
               return (
                 <div
                   key={p.id}
-                  className="flex w-[15vw] max-w-72 min-w-44 flex-col items-center gap-3"
+                  className="flex w-[calc(15*var(--tv-vw))] max-w-72 min-w-44 flex-col items-center gap-3"
                 >
                   <Avatar
                     player={p}

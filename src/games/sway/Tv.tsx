@@ -36,7 +36,7 @@ function CardIntro({ number, total }: { number: number; total: number }) {
   return (
     <div className="card-intro" aria-hidden>
       <div className="card-intro__band" />
-      <div className="card-intro__text font-display text-[min(9vw,14vh)] font-extrabold text-white drop-shadow-[0_6px_24px_rgba(0,0,0,0.5)]">
+      <div className="card-intro__text font-display text-[length:min(calc(9*var(--tv-vw)),calc(14*var(--tv-vh)))] font-extrabold text-white drop-shadow-[0_6px_24px_rgba(0,0,0,0.5)]">
         {number === total ? "Final card!" : `Card ${number}`}
       </div>
     </div>
@@ -231,7 +231,7 @@ function Result({ view }: { view: RoomView }) {
     <div className="grid min-h-0 flex-1 grid-cols-[1fr_380px] grid-rows-[minmax(0,1fr)] gap-10 overflow-hidden">
       {moved > 0 && after && <Confetti />}
       <div className="flex min-h-0 flex-col justify-center gap-6">
-        <h1 className="anim-stamp font-display text-[min(4.5vw,7vh)] leading-none font-extrabold">{headline}</h1>
+        <h1 className="anim-stamp font-display text-[length:min(calc(4.5*var(--tv-vw)),calc(7*var(--tv-vh)))] leading-none font-extrabold">{headline}</h1>
         {round.card.author && <p className="anim-rise text-2xl text-muted">Card written by {round.card.author}</p>}
         <div className="panel flex flex-col gap-4 p-6">
           <div className="flex items-center gap-3 text-lg font-semibold uppercase tracking-wider">

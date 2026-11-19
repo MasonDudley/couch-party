@@ -16,7 +16,10 @@ function getRealtime(): Promise<SupabaseClient | null> {
   if (!sharedClientPromise) {
     sharedClientPromise = import("@supabase/supabase-js")
       .then(({ createClient }) => createClient(url, key, { realtime: { params: { eventsPerSecond: 10 } } }))
-      .catch(() => null);
+      .catch(() => {
+        sharedClientPromise = null;
+        return null;
+      });
   }
   return sharedClientPromise;
 }

@@ -4,7 +4,7 @@
 // loaded on demand so rooms only download the games they actually pick/play.
 
 import dynamic from "next/dynamic";
-import type { ComponentType } from "react";
+import { Component, type ComponentType, type ReactNode } from "react";
 import type { GameId } from "@/lib/hub/types";
 import type { HubView } from "@/lib/hub/view";
 import { DECK_NAMES } from "@/content/meta";
@@ -49,7 +49,75 @@ export interface GameScreens {
   needsAttention?: (game: never) => boolean;
 }
 
-function ScreenLoading() {
+export function retryImport<T>(
+  loader: () => Promise<T>,
+  retries = 2,
+  delayMs = 200,
+): Promise<T> {
+  return loader().catch((err) => {
+    if (retries <= 0) throw err;
+    return new Promise<T>((resolve, reject) => {
+      setTimeout(() => {
+        retryImport(loader, retries - 1, delayMs * 2).then(resolve, reject);
+      }, delayMs);
+    });
+  });
+}
+
+function reloadPage() {
+  if (typeof window !== "undefined") window.location.reload();
+}
+
+export class ScreenErrorBoundary extends Component<
+  { children: ReactNode; compact?: boolean; onReload?: () => void },
+  { hasError: boolean }
+> {
+  override state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  override render() {
+    if (!this.state.hasError) return this.props.children;
+    const onReload = this.props.onReload ?? reloadPage;
+    if (this.props.compact) {
+      return (
+        <div
+          role="alert"
+          className="panel flex flex-wrap items-center justify-center gap-2 p-4 text-center text-sm text-muted"
+        >
+          <span className="font-semibold text-ink">Couldn&apos;t load this game</span>
+          <span aria-hidden>·</span>
+          <button
+            type="button"
+            className="btn btn-ghost min-h-9 px-3 py-1 text-sm font-bold text-accent"
+            onClick={onReload}
+          >
+            Reload
+          </button>
+        </div>
+      );
+    }
+    return (
+      <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
+        <div className="flex flex-wrap items-center justify-center gap-3 font-display text-2xl font-bold text-ink">
+          <span>Couldn&apos;t load this game</span>
+          <span aria-hidden className="text-muted">·</span>
+          <button type="button" className="btn btn-primary text-lg" onClick={onReload}>
+            Reload
+          </button>
+        </div>
+        <p className="max-w-md text-sm text-muted">
+          The connection may have dropped or a new version went live. Reloading puts you right back in the room.
+        </p>
+      </div>
+    );
+  }
+}
+
+function ScreenLoading({ error }: { error?: Error | null }) {
+  if (error) throw error;
   return (
     <div role="status" className="flex flex-1 items-center justify-center p-8 text-muted">
       <span className="waiting-dots">Loading game</span>
@@ -57,50 +125,136 @@ function ScreenLoading() {
   );
 }
 
-const loading = () => <ScreenLoading />;
-const noFallback = () => null;
+function SilentLoading({ error }: { error?: Error | null }) {
+  if (error) throw error;
+  return null;
+}
 
-const GolfTv = dynamic(() => import("./sports/screens").then((m) => m.GolfTv), { loading });
-const GolfPhone = dynamic(() => import("./sports/screens").then((m) => m.GolfPhone), { loading });
-const GolfSetup = dynamic(() => import("./sports/screens").then((m) => m.GolfSetup), { loading: noFallback });
-const PoolTv = dynamic(() => import("./sports/screens").then((m) => m.PoolTv), { loading });
-const PoolPhone = dynamic(() => import("./sports/screens").then((m) => m.PoolPhone), { loading });
-const PoolSetup = dynamic(() => import("./sports/screens").then((m) => m.PoolSetup), { loading: noFallback });
+const loading = ({ error }: { error?: Error | null }) => <ScreenLoading error={error} />;
+const noFallback = ({ error }: { error?: Error | null }) => <SilentLoading error={error} />;
 
-const ArcadeTv = dynamic(() => import("./arcade/screens").then((m) => m.ArcadeTv), { loading });
-const ArcadePhone = dynamic(() => import("./arcade/screens").then((m) => m.ArcadePhone), { loading });
-const ArcadeSettings = dynamic(() => import("./arcade/screens").then((m) => m.ArcadeSettings), { loading: noFallback });
+function withScreenBoundary<P extends object>(
+  Screen: ComponentType<P>,
+  compact = false,
+): ComponentType<P> {
+  function GuardedScreen(props: P) {
+    return (
+      <ScreenErrorBoundary compact={compact}>
+        <Screen {...props} />
+      </ScreenErrorBoundary>
+    );
+  }
+  GuardedScreen.displayName = `Guarded(${Screen.displayName ?? Screen.name ?? "Screen"})`;
+  return GuardedScreen;
+}
 
-const RoundTv = dynamic(() => import("./rounds/screens").then((m) => m.RoundTv), { loading });
-const RoundPhone = dynamic(() => import("./rounds/screens").then((m) => m.RoundPhone), { loading });
-const RoundSettings = dynamic(() => import("./rounds/screens").then((m) => m.RoundSettings), { loading: noFallback });
+const GolfTv = withScreenBoundary(
+  dynamic(() => retryImport(() => import("./sports/screens").then((m) => m.GolfTv)), { loading }),
+);
+const GolfPhone = withScreenBoundary(
+  dynamic(() => retryImport(() => import("./sports/screens").then((m) => m.GolfPhone)), { loading }),
+);
+const GolfSetup = withScreenBoundary(
+  dynamic(() => retryImport(() => import("./sports/screens").then((m) => m.GolfSetup)), { loading: noFallback }),
+  true,
+);
+const PoolTv = withScreenBoundary(
+  dynamic(() => retryImport(() => import("./sports/screens").then((m) => m.PoolTv)), { loading }),
+);
+const PoolPhone = withScreenBoundary(
+  dynamic(() => retryImport(() => import("./sports/screens").then((m) => m.PoolPhone)), { loading }),
+);
+const PoolSetup = withScreenBoundary(
+  dynamic(() => retryImport(() => import("./sports/screens").then((m) => m.PoolSetup)), { loading: noFallback }),
+  true,
+);
 
-const MafiaTv = dynamic(() => import("./mafia/screens").then((m) => m.MafiaTv), { loading });
-const MafiaPhone = dynamic(() => import("./mafia/screens").then((m) => m.MafiaPhone), { loading });
-const MafiaSettings = dynamic(() => import("./mafia/screens").then((m) => m.MafiaSettings), { loading: noFallback });
+const ArcadeTv = withScreenBoundary(
+  dynamic(() => retryImport(() => import("./arcade/screens").then((m) => m.ArcadeTv)), { loading }),
+);
+const ArcadePhone = withScreenBoundary(
+  dynamic(() => retryImport(() => import("./arcade/screens").then((m) => m.ArcadePhone)), { loading }),
+);
+const ArcadeSettings = withScreenBoundary(
+  dynamic(() => retryImport(() => import("./arcade/screens").then((m) => m.ArcadeSettings)), { loading: noFallback }),
+  true,
+);
 
-const DoodleTv = dynamic(() => import("./doodle/screens").then((m) => m.DoodleTv), { loading });
-const DoodlePhone = dynamic(() => import("./doodle/screens").then((m) => m.DoodlePhone), { loading });
-const DoodleSettings = dynamic(() => import("./doodle/screens").then((m) => m.DoodleSettings), { loading: noFallback });
+const RoundTv = withScreenBoundary(
+  dynamic(() => retryImport(() => import("./rounds/screens").then((m) => m.RoundTv)), { loading }),
+);
+const RoundPhone = withScreenBoundary(
+  dynamic(() => retryImport(() => import("./rounds/screens").then((m) => m.RoundPhone)), { loading }),
+);
+const RoundSettings = withScreenBoundary(
+  dynamic(() => retryImport(() => import("./rounds/screens").then((m) => m.RoundSettings)), { loading: noFallback }),
+  true,
+);
 
-const SwayTv = dynamic(() => import("./sway/Tv").then((m) => m.SwayTv), { loading });
-const SwayPhone = dynamic(() => import("./sway/Phone").then((m) => m.SwayPhone), { loading });
-const SwaySettings = dynamic(() => import("./sway/Settings").then((m) => m.SwaySettings), { loading: noFallback });
-const SwayHostMenuSection = dynamic(() => import("./sway/Phone").then((m) => m.SwayHostMenuSection), {
-  loading: noFallback,
-});
+const MafiaTv = withScreenBoundary(
+  dynamic(() => retryImport(() => import("./mafia/screens").then((m) => m.MafiaTv)), { loading }),
+);
+const MafiaPhone = withScreenBoundary(
+  dynamic(() => retryImport(() => import("./mafia/screens").then((m) => m.MafiaPhone)), { loading }),
+);
+const MafiaSettings = withScreenBoundary(
+  dynamic(() => retryImport(() => import("./mafia/screens").then((m) => m.MafiaSettings)), { loading: noFallback }),
+  true,
+);
 
-const ThinkTv = dynamic(() => import("./thinkalike/screens").then((m) => m.ThinkTv), { loading });
-const ThinkPhone = dynamic(() => import("./thinkalike/screens").then((m) => m.ThinkPhone), { loading });
-const ThinkSettings = dynamic(() => import("./thinkalike/screens").then((m) => m.ThinkSettings), {
-  loading: noFallback,
-});
+const DoodleTv = withScreenBoundary(
+  dynamic(() => retryImport(() => import("./doodle/screens").then((m) => m.DoodleTv)), { loading }),
+);
+const DoodlePhone = withScreenBoundary(
+  dynamic(() => retryImport(() => import("./doodle/screens").then((m) => m.DoodlePhone)), { loading }),
+);
+const DoodleSettings = withScreenBoundary(
+  dynamic(() => retryImport(() => import("./doodle/screens").then((m) => m.DoodleSettings)), { loading: noFallback }),
+  true,
+);
 
-const TwoTruthsTv = dynamic(() => import("./twotruths/screens").then((m) => m.TwoTruthsTv), { loading });
-const TwoTruthsPhone = dynamic(() => import("./twotruths/screens").then((m) => m.TwoTruthsPhone), { loading });
-const TwoTruthsSettings = dynamic(() => import("./twotruths/screens").then((m) => m.TwoTruthsSettings), {
-  loading: noFallback,
-});
+const SwayTv = withScreenBoundary(
+  dynamic(() => retryImport(() => import("./sway/Tv").then((m) => m.SwayTv)), { loading }),
+);
+const SwayPhone = withScreenBoundary(
+  dynamic(() => retryImport(() => import("./sway/Phone").then((m) => m.SwayPhone)), { loading }),
+);
+const SwaySettings = withScreenBoundary(
+  dynamic(() => retryImport(() => import("./sway/Settings").then((m) => m.SwaySettings)), { loading: noFallback }),
+  true,
+);
+const SwayHostMenuSection = withScreenBoundary(
+  dynamic(() => retryImport(() => import("./sway/Phone").then((m) => m.SwayHostMenuSection)), {
+    loading: noFallback,
+  }),
+  true,
+);
+
+const ThinkTv = withScreenBoundary(
+  dynamic(() => retryImport(() => import("./thinkalike/screens").then((m) => m.ThinkTv)), { loading }),
+);
+const ThinkPhone = withScreenBoundary(
+  dynamic(() => retryImport(() => import("./thinkalike/screens").then((m) => m.ThinkPhone)), { loading }),
+);
+const ThinkSettings = withScreenBoundary(
+  dynamic(() => retryImport(() => import("./thinkalike/screens").then((m) => m.ThinkSettings)), {
+    loading: noFallback,
+  }),
+  true,
+);
+
+const TwoTruthsTv = withScreenBoundary(
+  dynamic(() => retryImport(() => import("./twotruths/screens").then((m) => m.TwoTruthsTv)), { loading }),
+);
+const TwoTruthsPhone = withScreenBoundary(
+  dynamic(() => retryImport(() => import("./twotruths/screens").then((m) => m.TwoTruthsPhone)), { loading }),
+);
+const TwoTruthsSettings = withScreenBoundary(
+  dynamic(() => retryImport(() => import("./twotruths/screens").then((m) => m.TwoTruthsSettings)), {
+    loading: noFallback,
+  }),
+  true,
+);
 
 // Pure lobby summary / attention helpers live inline so importing SCREENS never
 // pulls any game's screen or physics bundle into the initial entry chunk.

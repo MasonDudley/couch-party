@@ -41,11 +41,11 @@ function Frame({
         <DrawingPicture
           strokes={entry.strokes ?? []}
           aspect={entry.aspect}
-          maxHeight={large ? "45vh" : "32vh"}
+          maxHeight={large ? "calc(45 * var(--tv-vh))" : "calc(32 * var(--tv-vh))"}
         />
       ) : (
         <p
-          className={`font-display font-extrabold break-words ${large ? "text-[clamp(2rem,4vw,5rem)]" : "text-xl"}`}
+          className={`font-display font-extrabold break-words ${large ? "text-[length:clamp(2rem,calc(4*var(--tv-vw)),5rem)]" : "text-xl"}`}
         >
           {entry.text ?? "No contribution this time"}
         </p>
