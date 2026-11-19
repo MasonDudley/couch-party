@@ -76,6 +76,7 @@ export function useRoom(code: string, token: string | null, options?: { spectate
     version.current = next.version;
     snapshotNow.current = next.now;
     viewerRef.current = next.viewer;
+    if (spectate && next.movedTo) queued.current = false;
     const rtt = Date.now() - sentAt;
     // A reply that sat in write retries says little about the clock; only
     // resync from it when there's been no quick reply for a while.
@@ -84,7 +85,7 @@ export function useRoom(code: string, token: string | null, options?: { spectate
       syncedAt.current = Date.now();
     }
     setView(next);
-  }, []);
+  }, [spectate]);
 
   const refresh = useCallback(async function refreshRoom() {
     if (!canFetch || session.current !== sessionKey) return;
@@ -136,7 +137,11 @@ export function useRoom(code: string, token: string | null, options?: { spectate
       .catch(() => setJoinOrigin(window.location.origin));
   }, []);
 
-  const stopped = error?.status === 401 || error?.status === 404 || error?.code === "removed";
+  const stopped =
+    error?.status === 401 ||
+    error?.status === 404 ||
+    error?.code === "removed" ||
+    (spectate && Boolean(view?.movedTo));
 
   // Poll + wake/online listeners.
   const realtime = getRealtime();
@@ -198,7 +203,7 @@ export function useRoom(code: string, token: string | null, options?: { spectate
   const endsAt = view?.game?.view.meta.endsAt ?? null;
   const viewer = view?.viewer;
   useEffect(() => {
-    if (!endsAt) return;
+    if (!endsAt || stopped) return;
     const stagger = !spectate && viewer === "display" ? 0 : 300 + Math.random() * 600;
     const wait = Math.max(0, endsAt - (Date.now() + offset.current)) + 350 + stagger;
     const t = setTimeout(() => void refresh(), wait);
@@ -211,7 +216,7 @@ export function useRoom(code: string, token: string | null, options?: { spectate
       clearTimeout(late);
       clearTimeout(followUp);
     };
-  }, [endsAt, viewer, spectate, refresh]);
+  }, [endsAt, viewer, spectate, stopped, refresh]);
 
   const send = useCallback(
     async (action: unknown): Promise<boolean> => {

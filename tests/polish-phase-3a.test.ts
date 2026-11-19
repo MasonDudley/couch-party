@@ -262,11 +262,11 @@ describe("Phase 3A: Strict read-only enforcement & authenticate() isolation", ()
     // Jump clock past the drawing deadline so maintainHub WOULD mutate if called.
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + 300_000);
 
-    // Both ?spectate=1 and direct spectatorToken getView must remain strictly read-only.
+    // ?spectate=1 with spectatorToken must remain strictly read-only;
+    // without ?spectate=1, a spectatorToken is rejected with 401 (never falls back to spectating).
     const v1 = await getView(r.code, r.spectatorToken, { spectate: true, ip: "10.0.6.1" });
-    const v2 = await getView(r.code, r.spectatorToken, { ip: "10.0.6.1" });
     expect(v1.viewer).toBe("spectator");
-    expect(v2.viewer).toBe("spectator");
+    await expect(getView(r.code, r.spectatorToken, { ip: "10.0.6.1" })).rejects.toMatchObject({ status: 401 });
     expect(updateSpy).not.toHaveBeenCalled();
     expect(touchSpy).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -329,6 +329,61 @@ describe("Phase 3A: GET rate limiting on the spectator path", () => {
     vi.advanceTimersByTime(60_001);
     const recovered = await getView(r.code, r.spectatorToken, { spectate: true, ip: "198.51.100.20" });
     expect(recovered.viewer).toBe("spectator");
+  });
+
+  it("never rate-limits the non-spectate player/display path or poisons the spectator failure bucket", async () => {
+    const r = await setupRoom({ players: 3 });
+    await act(r.code, r.players[0].token, { type: "removePlayer", playerId: r.players[2].playerId, block: true });
+
+    const ip = "198.51.100.30";
+    for (let i = 0; i < SPECTATOR_FAIL_LIMIT + 1; i++) {
+      const res = await getRoomRoute(
+        routeReq(`/api/rooms/${r.code}`, { token: "bad-token", ip }),
+        { params: Promise.resolve({ code: r.code }) },
+      );
+      expect(res.status).toBe(401);
+    }
+
+    // Removed player still receives 403 removed, and closed/missing rooms still receive 404 (never 429).
+    const removedRes = await getRoomRoute(
+      routeReq(`/api/rooms/${r.code}`, { token: r.players[2].token, ip }),
+      { params: Promise.resolve({ code: r.code }) },
+    );
+    expect(removedRes.status).toBe(403);
+    expect((await removedRes.json()) as { code?: string }).toMatchObject({ code: "removed" });
+
+    const missingRes = await getRoomRoute(
+      routeReq("/api/rooms/ZZZZ", { token: "bad-token", ip }),
+      { params: Promise.resolve({ code: "ZZZZ" }) },
+    );
+    expect(missingRes.status).toBe(404);
+
+    // Valid ?spectate=1 GET from the same IP still returns 200.
+    const specRes = await getRoomRoute(
+      routeReq(`/api/rooms/${r.code}?spectate=1`, { token: r.spectatorToken, ip }),
+      { params: Promise.resolve({ code: r.code }) },
+    );
+    expect(specRes.status).toBe(200);
+  });
+
+  it("does not rate-limit spectator GETs when clientIp falls back to 'local' (LAN hosting without proxy headers)", async () => {
+    const r = await setupRoom({ players: 2 });
+
+    for (let i = 0; i < SPECTATOR_FAIL_LIMIT + 5; i++) {
+      const res = await getRoomRoute(
+        routeReq(`/api/rooms/${r.code}?spectate=1`, { token: "bad-token" }),
+        { params: Promise.resolve({ code: r.code }) },
+      );
+      expect(res.status).toBe(404);
+    }
+
+    for (let i = 0; i < SPECTATOR_GET_LIMIT + 5; i++) {
+      const res = await getRoomRoute(
+        routeReq(`/api/rooms/${r.code}?spectate=1`, { token: r.spectatorToken }),
+        { params: Promise.resolve({ code: r.code }) },
+      );
+      expect(res.status).toBe(200);
+    }
   });
 });
 

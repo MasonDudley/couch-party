@@ -13,7 +13,7 @@ import { useCountdown, useRoom } from "@/lib/client/useRoom";
 import { displays, lastDisplay, seats, useStored } from "@/lib/client/storage";
 import { deviceKind, forgetTv, isTvUserAgent, rememberTv } from "@/lib/client/device";
 import { ROOM_SCREEN_READY, ROOM_SCREEN_VIEW } from "@/lib/client/roomScreen";
-import { readSpectatorTokenFromLocation } from "@/lib/client/spectator";
+import { moveSpectatorTokenToHashUrl, readSpectatorTokenFromLocation } from "@/lib/client/spectator";
 import { audioReady, onAudioStateChange, setSound, sfx, unlockAudio } from "@/lib/client/sound";
 import { duck, resumeMusic, setMusicScene, setMood, setPaused, setUrgent } from "@/lib/client/music";
 import { musicScene } from "@/lib/client/soundtracks";
@@ -285,6 +285,14 @@ function SpectatorDisplay({ code, token }: { code: string; token: string | null 
   const { view, error, offline, serverNow, joinOrigin } = useRoom(code, token, { spectate: true });
   const countdown = useCountdown(view, serverNow);
   useKeepAwake();
+
+  // Move any `?v=` query token into `#v=` so later navigations don't leak it via Referer or server logs.
+  useEffect(() => {
+    const nextUrl = moveSpectatorTokenToHashUrl(window.location);
+    if (nextUrl) {
+      window.history.replaceState(window.history.state, "", nextUrl);
+    }
+  }, [code, token]);
 
   if (error?.status === 404 || error?.status === 401) {
     return <SpectatorNotFound code={code} />;

@@ -315,27 +315,33 @@ const SPECTATOR_NOT_FOUND_MESSAGE = "Room not found. Check the link, or it may h
 /** Fetch a viewer's snapshot. Also records presence and runs timed transitions for authenticated players/displays. */
 export async function getView(code: string, token: string | null, options?: GetViewOptions): Promise<HubView> {
   const store = getStore();
-  const limits = spectatorRateState();
 
-  // Explicit read-only spectator path: strictly token-gated, rate-limited, zero state/presence writes,
-  // and returns 404 uniformly for bad codes, missing tokens, or mismatched tokens.
+  // Explicit read-only spectator path: strictly token-gated, rate-limited per public IP,
+  // zero state/presence writes, and uniform 404 for bad codes, missing tokens, or mismatched tokens.
   if (options?.spectate) {
-    const now = Date.now();
-    const ipKey = hashSecret(`ip:${options.ip ?? "local"}`);
+    // When running without a reverse proxy (e.g. LAN hosting via `next dev -H 0.0.0.0`),
+    // clientIp() falls back to "local" for every client; skip per-IP throttling so all LAN
+    // screens do not share one global bucket.
+    const rawIp = options.ip?.trim();
+    const ipKey = rawIp && rawIp !== "local" ? hashSecret(`ip:${rawIp}`) : null;
+    const limits = ipKey ? spectatorRateState() : null;
+    const now = ipKey ? Date.now() : 0;
     if (
-      isRateLimited(limits.fails, ipKey, SPECTATOR_FAIL_LIMIT, now) ||
-      isRateLimited(limits.gets, ipKey, SPECTATOR_GET_LIMIT, now)
+      ipKey &&
+      limits &&
+      (isRateLimited(limits.fails, ipKey, SPECTATOR_FAIL_LIMIT, now) ||
+        isRateLimited(limits.gets, ipKey, SPECTATOR_GET_LIMIT, now))
     ) {
       throw new GameError("Too many requests. Try again in a moment.", 429);
     }
-    recordRateHit(limits.gets, ipKey, now);
+    if (ipKey && limits) recordRateHit(limits.gets, ipKey, now);
     if (!token) {
-      recordRateHit(limits.fails, ipKey, now);
+      if (ipKey && limits) recordRateHit(limits.fails, ipKey, now);
       throw new GameError(SPECTATOR_NOT_FOUND_MESSAGE, 404);
     }
     const room = await store.getRoom(code);
     if (!room || room.state.hubVersion !== 2 || !isSpectatorToken(room.state, token)) {
-      recordRateHit(limits.fails, ipKey, now);
+      if (ipKey && limits) recordRateHit(limits.fails, ipKey, now);
       throw new GameError(SPECTATOR_NOT_FOUND_MESSAGE, 404);
     }
     const presence = await store.getPresence(code);
@@ -344,44 +350,9 @@ export async function getView(code: string, token: string | null, options?: GetV
 
   const presenceRead = store.getPresence(code);
   presenceRead.catch(() => {}); // awaited below; don't report it twice if the room is missing
-  const room = await store.getRoom(code);
-  if (!room || room.state.hubVersion !== 2) {
-    if (options?.ip) {
-      const now = Date.now();
-      const ipKey = hashSecret(`ip:${options.ip}`);
-      if (isRateLimited(limits.fails, ipKey, SPECTATOR_FAIL_LIMIT, now)) {
-        throw new GameError("Too many requests. Try again in a moment.", 429);
-      }
-      recordRateHit(limits.fails, ipKey, now);
-    }
-    throw new GameError("Room not found. Check the code, or it may have expired.", 404);
-  }
-
+  const room = await loadOrThrow(store, code);
   const actor = authenticate(room.state, token);
-  if (!actor) {
-    if (isSpectatorToken(room.state, token)) {
-      const now = Date.now();
-      const ipKey = hashSecret(`ip:${options?.ip ?? "local"}`);
-      if (
-        isRateLimited(limits.fails, ipKey, SPECTATOR_FAIL_LIMIT, now) ||
-        isRateLimited(limits.gets, ipKey, SPECTATOR_GET_LIMIT, now)
-      ) {
-        throw new GameError("Too many requests. Try again in a moment.", 429);
-      }
-      recordRateHit(limits.gets, ipKey, now);
-      const presence = await presenceRead;
-      return buildHubView(room.state, { kind: "spectator" }, presence, Date.now(), room.version);
-    }
-    if (options?.ip) {
-      const now = Date.now();
-      const ipKey = hashSecret(`ip:${options.ip}`);
-      if (isRateLimited(limits.fails, ipKey, SPECTATOR_FAIL_LIMIT, now)) {
-        throw new GameError("Too many requests. Try again in a moment.", 429);
-      }
-      recordRateHit(limits.fails, ipKey, now);
-    }
-    throw unauthenticatedError(room.state, token);
-  }
+  if (!actor) throw unauthenticatedError(room.state, token);
 
   const presence = await presenceRead;
   const now = Date.now();

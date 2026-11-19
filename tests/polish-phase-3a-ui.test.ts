@@ -4,7 +4,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HubView } from "@/lib/hub/view";
 import { buildHubView } from "@/lib/hub/view";
-import { readSpectatorTokenFromLocation, spectatorPath, spectatorUrl } from "@/lib/client/spectator";
+import {
+  moveSpectatorTokenToHashUrl,
+  readSpectatorTokenFromLocation,
+  spectatorPath,
+  spectatorUrl,
+} from "@/lib/client/spectator";
 import { makeRoom } from "./helpers";
 
 const routerPush = vi.fn();
@@ -167,6 +172,22 @@ describe("Phase 3A: spectator URL helper", () => {
       present: false,
       token: null,
     });
+
+    expect(
+      moveSpectatorTokenToHashUrl({ pathname: "/tv/ROOM", search: "?v=tok_123", hash: "" }),
+    ).toBe("/tv/ROOM#v=tok_123");
+    expect(
+      moveSpectatorTokenToHashUrl({ pathname: "/tv/ROOM", search: "?foo=1&v=tok_123", hash: "" }),
+    ).toBe("/tv/ROOM?foo=1#v=tok_123");
+    expect(
+      moveSpectatorTokenToHashUrl({ pathname: "/tv/ROOM", search: "?v=queryTok", hash: "#v=hashTok" }),
+    ).toBe("/tv/ROOM#v=hashTok");
+    expect(
+      moveSpectatorTokenToHashUrl({ pathname: "/tv/ROOM", search: "?v=", hash: "" }),
+    ).toBe("/tv/ROOM#v=");
+    expect(
+      moveSpectatorTokenToHashUrl({ pathname: "/tv/ROOM", search: "", hash: "#v=tok_123" }),
+    ).toBeNull();
   });
 });
 
@@ -275,6 +296,71 @@ describe("Phase 3A: useRoom explicit spectate mode, read-only send, and deadline
     expect(requests).toHaveLength(1);
     Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
   });
+
+  it("stops spectator polling, wake listeners, and deadline fetches once view.movedTo is set", async () => {
+    vi.useFakeTimers();
+    const { useRoom } = await vi.importActual<typeof import("@/lib/client/useRoom")>("@/lib/client/useRoom");
+
+    const now = Date.now();
+    const movedView = makeSpectatorView("SPEC", { movedTo: "NEXT" });
+    movedView.now = now;
+    movedView.game = {
+      id: "trivia",
+      finished: false,
+      view: {
+        meta: {
+          stageKey: "answer:1",
+          mood: "vote",
+          cue: null,
+          endsAt: now + 5_000,
+          pausedMs: null,
+          timerTotal: 10_000,
+          scores: null,
+          doneIds: null,
+        },
+      },
+    };
+
+    const requests: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url === "/api/host-origin") {
+          return new Response(JSON.stringify({ origin: "https://test.example" }), { status: 200 });
+        }
+        requests.push(url);
+        return new Response(JSON.stringify({ view: movedView }), { status: 200 });
+      }),
+    );
+
+    let latest!: ReturnType<typeof useRoom>;
+    function Probe() {
+      const state = useRoom("SPEC", "spec-secret-token", { spectate: true });
+      useEffect(() => {
+        latest = state;
+      }, [state]);
+      return null;
+    }
+
+    await act(async () => root.render(createElement(Probe)));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(requests).toEqual(["/api/rooms/SPEC?spectate=1"]);
+    expect(latest.view?.movedTo).toBe("NEXT");
+
+    // Once movedTo is received, polling, wake/focus/online listeners, and deadline timers must all stop.
+    requests.length = 0;
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    await act(async () => {
+      vi.advanceTimersByTime(15_000);
+      window.dispatchEvent(new Event("focus"));
+      window.dispatchEvent(new Event("online"));
+      document.dispatchEvent(new Event("visibilitychange"));
+      await Promise.resolve();
+    });
+    expect(requests).toHaveLength(0);
+  });
 });
 
 describe("Phase 3A: /tv/[code] spectator UI, clean 404, no rememberTv, and movedTo handling", () => {
@@ -294,7 +380,7 @@ describe("Phase 3A: /tv/[code] spectator UI, clean 404, no rememberTv, and moved
     expect(displaysSetSpy).not.toHaveBeenCalled();
   });
 
-  it("also supports ?v=<token> links cleanly", async () => {
+  it("also supports ?v=<token> links cleanly and moves the token into the hash via replaceState", async () => {
     window.history.replaceState(null, "", "/tv/ROOM?v=query-spec-token");
     mockHub = makeSpectatorView("ROOM");
 
@@ -303,6 +389,9 @@ describe("Phase 3A: /tv/[code] spectator UI, clean 404, no rememberTv, and moved
     expect(useRoomCalls.at(-1)).toEqual({ code: "ROOM", token: "query-spec-token", options: { spectate: true } });
     expect(container.textContent).toContain("View only");
     expect(rememberTvSpy).not.toHaveBeenCalled();
+    expect(window.location.pathname).toBe("/tv/ROOM");
+    expect(window.location.search).toBe("");
+    expect(window.location.hash).toBe("#v=query-spec-token");
   });
 
   it("shows a clean 404 screen (never <Restart /> or /tv redirect) for bad code or bad token even when deviceKind is tv", async () => {
