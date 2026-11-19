@@ -293,4 +293,57 @@ describe("P2-6: DrawingPad performance and clear minimize control", () => {
     expect(submittedAspect).toBe(1.5);
     expect(localStorage.getItem(draftKey)).toBeNull();
   });
+
+  it("does not extend the previous stroke when moving after Undo mid-stroke", async () => {
+    const draftKey = "test.p2b.midstroke-undo";
+    await act(async () =>
+      root.render(
+        createElement(DrawingPad, {
+          draftKey,
+          prompt: "A castle",
+          seconds: 30,
+          paused: false,
+          onSubmit: async () => true,
+        }),
+      ),
+    );
+
+    const svg = container.querySelector('svg[aria-label="Draw here with your finger"]') as SVGSVGElement;
+    mockSvgGeometry(svg);
+
+    // Complete stroke 1 (two points -> one path).
+    await act(async () => {
+      svg.dispatchEvent(pointerEvent("pointerdown", { pointerId: 1, clientX: 60, clientY: 80 }));
+      svg.dispatchEvent(pointerEvent("pointermove", { pointerId: 1, clientX: 180, clientY: 120 }));
+      svg.dispatchEvent(pointerEvent("pointerup", { pointerId: 1, clientX: 180, clientY: 120 }));
+    });
+    expect(svg.querySelectorAll("path")).toHaveLength(1);
+    const stroke1PathBefore = svg.querySelector("path")!.getAttribute("d");
+
+    // Start stroke 2 without releasing pointer 2.
+    await act(async () => {
+      svg.dispatchEvent(pointerEvent("pointerdown", { pointerId: 2, clientX: 240, clientY: 160 }));
+      svg.dispatchEvent(pointerEvent("pointermove", { pointerId: 2, clientX: 300, clientY: 200 }));
+    });
+    expect(svg.querySelectorAll("path")).toHaveLength(2);
+
+    // Trigger Undo while pointer 2 is still down.
+    const undoBtn = [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Undo"))!;
+    await act(async () => undoBtn.click());
+    expect(svg.querySelectorAll("path")).toHaveLength(1);
+    expect(svg.querySelector("path")!.getAttribute("d")).toBe(stroke1PathBefore);
+
+    // Continued movement and release from pointer 2 must not extend stroke 1 or revive stroke 2.
+    await act(async () => {
+      svg.dispatchEvent(pointerEvent("pointermove", { pointerId: 2, clientX: 420, clientY: 280 }));
+      svg.dispatchEvent(pointerEvent("pointermove", { pointerId: 2, clientX: 480, clientY: 320 }));
+      svg.dispatchEvent(pointerEvent("pointerup", { pointerId: 2, clientX: 480, clientY: 320 }));
+    });
+    expect(svg.querySelectorAll("path")).toHaveLength(1);
+    expect(svg.querySelector("path")!.getAttribute("d")).toBe(stroke1PathBefore);
+
+    const saved = JSON.parse(localStorage.getItem(draftKey) ?? "null") as { aspect: number; strokes: Stroke[] };
+    expect(saved.strokes).toHaveLength(1);
+    expect(saved.strokes[0].points).toHaveLength(2);
+  });
 });

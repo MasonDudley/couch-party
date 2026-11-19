@@ -115,9 +115,9 @@ send (up to ten notes per player per room every ten minutes). Skip ✕ closes it
 that game; the leaderboard and host buttons stay
 scrollable above it. Submissions go to the `game_feedback` table
 (`supabase/migrations/20261005000000_game_feedback.sql`). Read them at `/feedback`
-(not linked in the app), newest first, filtered by game and type. Its admin key is
-`FEEDBACK_ADMIN_KEY`, or `CRON_SECRET` when that isn't set; the in-memory dev
-server needs no key.
+(not linked in the app), newest first, filtered by game and type. The feedback inbox
+always needs `FEEDBACK_ADMIN_KEY` or `CRON_SECRET` (`FEEDBACK_ADMIN_KEY` takes
+precedence when set), including locally — set one in `.env.local`.
 
 ## Development
 
