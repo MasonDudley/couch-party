@@ -330,6 +330,8 @@ function view(s: State, viewerId: string | null) {
     answer: revealed ? s.item.answer : null,
     explanation: revealed ? s.item.explanation : null,
     winningOption: revealed ? s.winningOption : null,
+    /** Close Call bets by player, once revealed. */
+    betsBy: revealed && s.id === "closecall" ? s.bets : null,
     gains: revealed ? s.gains : {},
     scores: s.scores,
     done: done?.length ?? 0,

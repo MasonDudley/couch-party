@@ -120,7 +120,8 @@ select:focus-visible {
   font-weight: 600;
   color: var(--muted);
 }
-.chip[aria-pressed="true"] {
+.chip[aria-pressed="true"],
+.chip[aria-selected="true"] {
   border-color: var(--accent);
   background: #502857;
   background: color-mix(in oklab, var(--accent) 22%, var(--panel));

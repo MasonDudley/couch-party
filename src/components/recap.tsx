@@ -186,55 +186,101 @@ export function PhoneRecap({
   scores,
   detail,
   winnerIds,
+  highlights = [],
+  disqualifiedIds = [],
 }: {
   hub: HubView;
   scores: Record<string, number>;
   detail?: string;
   winnerIds?: string[];
+  highlights?: Highlight[];
+  disqualifiedIds?: string[];
 }) {
   const me = hub.me!;
+  const ranked = rank(hub, scores);
+  const eligible = ranked.filter((p) => !disqualifiedIds.includes(p.id));
   const score = scores[me.id] ?? 0;
-  const rankNo = 1 + Object.values(scores).filter((s) => s > score).length;
-  const tied = Object.values(scores).filter((s) => s === score).length > 1;
-  const won = winnerIds ? winnerIds.includes(me.id) : rankNo === 1 && score > 0;
-  if (!winnerIds?.length && Object.values(scores).every((s) => s <= 0))
+  const meDisqualified = disqualifiedIds.includes(me.id);
+  const rawRankNo = 1 + ranked.filter((p) => p.score > score).length;
+  const rankNo = meDisqualified
+    ? rawRankNo
+    : 1 + eligible.filter((p) => p.score > score).length;
+  const tied =
+    !meDisqualified && eligible.filter((p) => p.score === score).length > 1;
+  const won = meDisqualified
+    ? false
+    : winnerIds
+      ? winnerIds.includes(me.id)
+      : rankNo === 1 && score > 0;
+  const highlightCards =
+    highlights.length > 0 ? (
+      <div className="flex flex-col gap-2 text-left">
+        {highlights.map((t) => (
+          <div
+            key={t.title}
+            className="panel flex items-start gap-3 p-3"
+          >
+            <span className="shrink-0 text-2xl" aria-hidden>
+              {t.icon}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-semibold uppercase tracking-wider text-muted">
+                {t.title}
+              </div>
+              <div className="mt-0.5 text-base font-bold break-words">
+                {t.body}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    ) : null;
+  if (!winnerIds?.length && ranked.every((p) => p.score <= 0))
     return (
       <Status
         emoji="🎬"
         title="That's a wrap"
         body="Nobody scored this time. Run it back?"
       >
+        {highlightCards}
         <p className="text-muted">The host can play again or pick another game.</p>
       </Status>
     );
   return (
     <Status
-      emoji={won ? (tied ? "🤝" : "🏆") : "🎬"}
+      emoji={won ? (tied ? "🤝" : "🏆") : meDisqualified ? "🐑" : "🎬"}
       title={
         won
           ? tied
             ? "You tied for first!"
             : "You won!"
-          : winnerIds && rankNo === 1
-            ? "The black sheep held you back"
-            : `You finished ${tied ? "tied for " : ""}#${rankNo}`
+          : meDisqualified
+            ? rawRankNo === 1
+              ? "The black sheep held you back"
+              : "You ended with the black sheep"
+            : winnerIds && disqualifiedIds.length === 0 && rankNo === 1 && score > 0
+              ? "The black sheep held you back"
+              : `You finished ${tied ? "tied for " : ""}#${rankNo}`
       }
       body={detail ?? `${score} point${score === 1 ? "" : "s"}`}
     >
       {won && !tied && <Buzz />}
-      <ol className="panel flex flex-col gap-2 p-3 text-left">
-        {rank(hub, scores)
-          .slice(0, 5)
-          .concat(
-            rankNo > 5 ? rank(hub, scores).filter((p) => p.id === me.id) : [],
-          )
-          .map((p) => (
+      {highlightCards}
+      <ol
+        className="panel flex max-h-80 flex-col gap-2 overflow-y-auto p-3 text-left"
+        aria-label="Final standings"
+      >
+        {ranked.map((p) => {
+          const dq = disqualifiedIds.includes(p.id);
+          return (
             <li
               key={p.id}
               className={`flex items-center gap-3 rounded-xl px-2 py-1 ${p.id === me.id ? "bg-white/10" : ""}`}
             >
               <span className="w-6 text-right font-bold text-muted">
-                {1 + Object.values(scores).filter((s) => s > p.score).length}
+                {dq
+                  ? "🐑"
+                  : 1 + eligible.filter((x) => x.score > p.score).length}
               </span>
               <Avatar player={p} size={30} />
               <span className="min-w-0 flex-1 truncate font-semibold">
@@ -242,36 +288,47 @@ export function PhoneRecap({
               </span>
               <strong className="tabular-nums">{p.score}</strong>
             </li>
-          ))}
+          );
+        })}
       </ol>
     </Status>
   );
 }
 
-/** Ranked list of round points on the TV ("+2 Ava"). */
+/** Ranked list of round points ("+2 Ava"). */
 export function RoundPoints({
   hub,
   gains,
+  compact = false,
 }: {
   hub: HubView;
   gains: Record<string, number>;
+  compact?: boolean;
 }) {
   const list = hub.players
     .filter((p) => gains[p.id])
     .sort((a, b) => (gains[b.id] ?? 0) - (gains[a.id] ?? 0));
   if (list.length === 0)
-    return <p className="text-2xl text-muted">No points this round.</p>;
+    return (
+      <p className={`${compact ? "text-base" : "text-2xl"} text-muted`}>
+        No points this round.
+      </p>
+    );
   return (
-    <div className="flex flex-wrap gap-3">
+    <div className={`flex flex-wrap ${compact ? "gap-2" : "gap-3"}`}>
       {list.map((p, i) => (
         <div
           key={p.id}
-          className="anim-pop flex items-center gap-3 rounded-2xl bg-white/5 px-3 py-2"
+          className={`anim-pop flex items-center rounded-2xl bg-white/5 ${compact ? "gap-2 px-2.5 py-1.5" : "gap-3 px-3 py-2"}`}
           style={{ animationDelay: `${300 + i * 100}ms` }}
         >
-          <Avatar player={p} size={40} />
-          <span className="text-xl font-bold">{p.name}</span>
-          <span className="font-display text-2xl font-extrabold text-good">
+          <Avatar player={p} size={compact ? 28 : 40} />
+          <span className={compact ? "text-base font-bold" : "text-xl font-bold"}>
+            {p.name}
+          </span>
+          <span
+            className={`font-display font-extrabold text-good ${compact ? "text-lg" : "text-2xl"}`}
+          >
             +{gains[p.id]}
           </span>
         </div>

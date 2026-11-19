@@ -168,14 +168,51 @@ describe("Doodle payloads and pause", () => {
     expect(st(r).phase).toBe("recap");
     return r;
   }
-  it("sends every chain to the TV but only a chain's length to phones", () => {
-    const r = playToRecap(false);
+  it("sends every chain to the TV, includes replay entries for phones, and paginates one chain at a time in recap without allChains", () => {
+    const r = makeRoom(4, (h) => {
+      h.selectedGame = "doodle";
+      h.noTv = false;
+    });
+    r.act("p0", { type: "startGame" });
+    while (st(r).phase === "draw" || st(r).phase === "guess") {
+      const draw = st(r).phase === "draw";
+      for (const id of [...st(r).players])
+        act(r, id, draw ? { type: "draw", strokes: sketch } : { type: "guess", text: `by ${id}` });
+    }
+    expect(st(r).phase).toBe("replay");
+    // In replay, TV-room phones receive the active chain's entries up to replayEntry + 1.
+    const replayPhone = r.view("p1").game!.view as DoodleView;
+    expect(replayPhone.allChains).toBeNull();
+    expect(replayPhone.chain!.entries).toHaveLength(1);
+    act(r, "p0", { type: "advance" });
+    expect((r.view("p1").game!.view as DoodleView).chain!.entries).toHaveLength(2);
+
+    for (let i = 0; i < 40 && st(r).phase !== "recap"; i++) act(r, "p0", { type: "advance" });
+    expect(st(r).phase).toBe("recap");
+
     const tv = r.view("display").game!.view as DoodleView;
     expect(tv.allChains).toHaveLength(4);
     expect(tv.chain!.entries.length).toBe(tv.chain!.length);
-    const phone = r.view("p1").game!.view as DoodleView;
-    expect(phone.allChains).toBeNull();
-    expect(phone.chain).toMatchObject({ entries: [], length: tv.chain!.length });
+
+    // In recap, TV-room phones never get allChains, only their single selected chain.
+    const phone1 = r.view("p1").game!.view as DoodleView;
+    expect(phone1.allChains).toBeNull();
+    expect(phone1.chainOwners).toHaveLength(4);
+    expect(phone1.chain).toMatchObject({ index: 0, length: st(r).chains[0].entries.length });
+    expect(phone1.chain!.entries).toHaveLength(st(r).chains[0].entries.length);
+
+    // Selecting another chain updates only that player's view.
+    act(r, "p1", { type: "recapChain", chain: 2 });
+    const phone1After = r.view("p1").game!.view as DoodleView;
+    const phone2After = r.view("p2").game!.view as DoodleView;
+    expect(phone1After.allChains).toBeNull();
+    expect(phone1After.chain!.index).toBe(2);
+    expect(phone1After.chain!.owner).toBe(st(r).chains[2].owner);
+    expect(phone1After.chain!.entries).toEqual(st(r).chains[2].entries);
+    expect(phone2After.chain!.index).toBe(0);
+
+    // Invalid chain indices are rejected.
+    expect(() => act(r, "p1", { type: "recapChain", chain: 99 })).toThrow(/valid chain/);
   });
   it("still sends the chains to phones in a phones-only room (they draw the room screen)", () => {
     const r = playToRecap(true);

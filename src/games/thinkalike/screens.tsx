@@ -23,6 +23,37 @@ function nameOf(hub: HubView, id: string | null) {
   return hub.players.find((p) => p.id === id)?.name ?? "Someone";
 }
 
+function thinkHighlights(hub: HubView, g: ThinkView): Highlight[] {
+  const highlights: Highlight[] = [];
+  const best = g.history?.reduce(
+    (a, b) => (b.herdSize > a.herdSize ? b : a),
+    g.history[0],
+  );
+  if (best && best.herdSize > 1)
+    highlights.push({
+      icon: "🐑",
+      title: "Biggest herd",
+      body: `“${best.prompt}” · ${best.herdSize} matched`,
+    });
+  const wild = g.history?.reduce(
+    (a, b) => (b.groups > a.groups ? b : a),
+    g.history[0],
+  );
+  if (wild)
+    highlights.push({
+      icon: "🌪️",
+      title: "Least alike",
+      body: `“${wild.prompt}” · ${wild.groups} different answers`,
+    });
+  if (g.sheep)
+    highlights.push({
+      icon: "🐑",
+      title: "Black sheep at the end",
+      body: `${nameOf(hub, g.sheep)} (can't win holding it)`,
+    });
+  return highlights;
+}
+
 // ---------------------------------------------------------------------------
 // TV
 
@@ -38,38 +69,11 @@ export function ThinkTv({
   paused: boolean;
 }) {
   if (g.phase === "recap") {
-    const highlights: Highlight[] = [];
-    const best = g.history?.reduce(
-      (a, b) => (b.herdSize > a.herdSize ? b : a),
-      g.history[0],
-    );
-    if (best && best.herdSize > 1)
-      highlights.push({
-        icon: "🐑",
-        title: "Biggest herd",
-        body: `“${best.prompt}” · ${best.herdSize} matched`,
-      });
-    const wild = g.history?.reduce(
-      (a, b) => (b.groups > a.groups ? b : a),
-      g.history[0],
-    );
-    if (wild)
-      highlights.push({
-        icon: "🌪️",
-        title: "Least alike",
-        body: `“${wild.prompt}” · ${wild.groups} different answers`,
-      });
-    if (g.sheep)
-      highlights.push({
-        icon: "🐑",
-        title: "Black sheep at the end",
-        body: `${nameOf(hub, g.sheep)} (can't win holding it)`,
-      });
     return (
       <TvRecap
         hub={hub}
         scores={g.scores}
-        highlights={highlights}
+        highlights={thinkHighlights(hub, g)}
         winnerIds={g.winnerIds}
         disqualifiedIds={g.sheep ? [g.sheep] : []}
       />
@@ -224,6 +228,8 @@ export function ThinkPhone({
         hub={hub}
         scores={g.scores}
         winnerIds={g.winnerIds}
+        highlights={thinkHighlights(hub, g)}
+        disqualifiedIds={g.sheep ? [g.sheep] : []}
         detail={`${g.scores[hub.me!.id] ?? 0} points${sheep}`}
       />
     );
@@ -294,6 +300,8 @@ export function ThinkPhone({
   }
 
   // Reveal
+  const groups = g.groups ?? [];
+  const herd = groups.find((x) => x.herd);
   return (
     <>
       {me?.inHerd ? (
@@ -323,6 +331,59 @@ export function ThinkPhone({
           }
         />
       )}
+      <section className="flex flex-col gap-3" aria-label="Round reveal">
+        <div>
+          <p className="text-sm font-semibold text-muted">{g.prompt}</p>
+          <h2 className="mt-1 font-display text-xl font-extrabold break-words">
+            {herd ? `🐑 The herd says “${herd.label}”` : "No herd this time!"}
+          </h2>
+        </div>
+        {groups.length > 0 && (
+          <div className="flex flex-col gap-2">
+            {groups.map((grp) => (
+              <div
+                key={grp.key}
+                className={`panel flex flex-col gap-2 p-3 ${grp.herd ? "border-good" : ""}`}
+                style={{
+                  background: grp.herd
+                    ? "color-mix(in oklab, var(--good) 15%, var(--panel))"
+                    : undefined,
+                }}
+              >
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="font-display text-xl font-extrabold break-words">
+                    {grp.label}
+                  </span>
+                  <span className="shrink-0 text-sm font-bold text-muted">
+                    {grp.herd ? "🐑 Herd · " : ""}×{grp.members.length}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {grp.members.map((id) => {
+                    const p = hub.players.find((x) => x.id === id);
+                    return p ? (
+                      <span
+                        key={id}
+                        className="flex items-center gap-1.5 text-sm font-medium text-muted"
+                      >
+                        <Avatar player={p} size={24} />
+                        {p.name}
+                      </span>
+                    ) : null;
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        {g.sheepTo && (
+          <div className="panel flex items-center gap-2 border-accent/60 bg-white/10 px-3 py-2 text-base font-bold">
+            <span>🐑</span>
+            <span>Black sheep goes to {nameOf(hub, g.sheepTo)}</span>
+          </div>
+        )}
+        <RoundPoints hub={hub} gains={g.gains ?? {}} compact />
+      </section>
       {isHost && (
         <HostBar
           send={sendGame}

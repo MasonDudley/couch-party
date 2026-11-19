@@ -23,6 +23,35 @@ const LETTERS = ["A", "B", "C"];
 const player = (hub: HubView, id: string | null) =>
   hub.players.find((p) => p.id === id);
 
+function twoTruthsHighlights(hub: HubView, g: TwoTruthsView): Highlight[] {
+  const h = g.history ?? [];
+  const highlights: Highlight[] = [];
+  const liar = [...h].sort((a, b) => b.fooled - a.fooled)[0];
+  if (liar && liar.fooled > 0)
+    highlights.push({
+      icon: "🤥",
+      title: "Smoothest liar",
+      body: `${player(hub, liar.author)?.name ?? "Someone"} fooled ${liar.fooled}`,
+    });
+  const truth = h
+    .filter((x) => x.bestTruth)
+    .sort((a, b) => b.bestTruth!.votes - a.bestTruth!.votes)[0];
+  if (truth)
+    highlights.push({
+      icon: "😲",
+      title: "Truth nobody believed",
+      body: `“${truth.bestTruth!.text}” (${player(hub, truth.author)?.name ?? "Someone"})`,
+    });
+  const obvious = [...h].sort((a, b) => b.caught - a.caught)[0];
+  if (obvious && obvious.caught > 0)
+    highlights.push({
+      icon: "🔍",
+      title: "Most obvious lie",
+      body: `“${obvious.lie}”`,
+    });
+  return highlights;
+}
+
 // ---------------------------------------------------------------------------
 // TV
 
@@ -38,32 +67,13 @@ export function TwoTruthsTv({
   paused: boolean;
 }) {
   if (g.phase === "recap") {
-    const h = g.history ?? [];
-    const highlights: Highlight[] = [];
-    const liar = [...h].sort((a, b) => b.fooled - a.fooled)[0];
-    if (liar && liar.fooled > 0)
-      highlights.push({
-        icon: "🤥",
-        title: "Smoothest liar",
-        body: `${player(hub, liar.author)?.name ?? "Someone"} fooled ${liar.fooled}`,
-      });
-    const truth = h
-      .filter((x) => x.bestTruth)
-      .sort((a, b) => b.bestTruth!.votes - a.bestTruth!.votes)[0];
-    if (truth)
-      highlights.push({
-        icon: "😲",
-        title: "Truth nobody believed",
-        body: `“${truth.bestTruth!.text}” (${player(hub, truth.author)?.name ?? "Someone"})`,
-      });
-    const obvious = [...h].sort((a, b) => b.caught - a.caught)[0];
-    if (obvious && obvious.caught > 0)
-      highlights.push({
-        icon: "🔍",
-        title: "Most obvious lie",
-        body: `“${obvious.lie}”`,
-      });
-    return <TvRecap hub={hub} scores={g.scores} highlights={highlights} />;
+    return (
+      <TvRecap
+        hub={hub}
+        scores={g.scores}
+        highlights={twoTruthsHighlights(hub, g)}
+      />
+    );
   }
 
   if (g.phase === "write") {
@@ -212,7 +222,14 @@ export function TwoTruthsPhone({
   const isHost = hub.me?.isHost;
   const paused = g.meta.pausedMs !== null;
 
-  if (g.phase === "recap") return <PhoneRecap hub={hub} scores={g.scores} />;
+  if (g.phase === "recap")
+    return (
+      <PhoneRecap
+        hub={hub}
+        scores={g.scores}
+        highlights={twoTruthsHighlights(hub, g)}
+      />
+    );
 
   if (g.phase === "write") {
     return (
@@ -350,6 +367,67 @@ export function TwoTruthsPhone({
           body={`The lie was “${statements[g.lie ?? 0]}”.`}
         />
       )}
+      <section className="flex flex-col gap-3" aria-label="Statement reveal">
+        <div className="flex items-center gap-2.5">
+          {who && <Avatar player={who} size={32} />}
+          <h2 className="font-display text-lg font-extrabold">
+            {who?.name ?? "Someone"}&apos;s statements
+          </h2>
+        </div>
+        <div className="flex flex-col gap-2.5">
+          {statements.map((text, i) => {
+            const isLie = g.lie === i;
+            const pickers = Object.entries(g.votesBy ?? {})
+              .filter(([, v]) => v === i)
+              .map(([id]) => id);
+            return (
+              <div
+                key={i}
+                className={`panel flex flex-col gap-2 p-3 ${isLie ? "border-accent" : "opacity-75"}`}
+                style={{
+                  background: isLie
+                    ? "color-mix(in oklab, var(--accent) 18%, var(--panel))"
+                    : undefined,
+                }}
+              >
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 font-display text-base font-extrabold">
+                    {LETTERS[i]}
+                  </span>
+                  <span className="min-w-0 flex-1 text-base font-bold break-words">
+                    {text}
+                  </span>
+                  {isLie && (
+                    <span className="anim-stamp shrink-0 rounded-lg bg-accent px-2.5 py-1 font-display text-xs font-extrabold text-bg">
+                      LIE
+                    </span>
+                  )}
+                </div>
+                {pickers.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
+                    <span className="text-xs font-semibold uppercase tracking-wider">
+                      Picked by
+                    </span>
+                    {pickers.map((id) => {
+                      const p = player(hub, id);
+                      return p ? (
+                        <span
+                          key={id}
+                          className="flex items-center gap-1.5 font-medium"
+                        >
+                          <Avatar player={p} size={22} />
+                          {p.name}
+                        </span>
+                      ) : null;
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <RoundPoints hub={hub} gains={pointsFor(g)} compact />
+      </section>
       {isHost && (
         <HostBar
           send={sendGame}

@@ -7,7 +7,12 @@ import {
   OptionList,
   SecondsLeft,
   Status, LockedIn, tv } from "@/components/game";
-import { PhoneRecap, RoundPoints, TvRecap } from "@/components/recap";
+import {
+  PhoneRecap,
+  RoundPoints,
+  TvRecap,
+  type Highlight,
+} from "@/components/recap";
 import { Avatar, TimerRing } from "@/components/ui";
 import type { HubView } from "@/lib/hub/view";
 import type { SendFn } from "@/games/screens";
@@ -19,6 +24,22 @@ const letter = (i: number) => String.fromCharCode(65 + i);
 /** Answer colors so a phone's "B" matches the TV's "B" at a glance. */
 const OPTION_COLORS = ["#ff5fa2", "#6e8bff", "#ffb020", "#3ee0a1", "#b57bff", "#4fd1ff"];
 const optColor = (i: number) => OPTION_COLORS[i % OPTION_COLORS.length];
+function roundHighlights(g: RoundView): Highlight[] {
+  return [
+    {
+      icon: g.id === "bluff" ? "📖" : g.id === "trivia" ? "🧠" : "🎯",
+      title: "A good night together",
+      body: `${g.history?.length ?? 0} rounds played`,
+    },
+  ];
+}
+function betsOn(betsBy: RoundView["betsBy"], optionId: string) {
+  return Object.entries(betsBy ?? {}).flatMap(([id, bets]) =>
+    bets
+      .filter((b) => b.option === optionId)
+      .map((b) => ({ id, stake: b.stake })),
+  );
+}
 export function RoundTv({
   hub,
   game: g,
@@ -35,13 +56,7 @@ export function RoundTv({
       <TvRecap
         hub={hub}
         scores={g.scores}
-        highlights={[
-          {
-            icon: g.id === "bluff" ? "📖" : g.id === "trivia" ? "🧠" : "🎯",
-            title: "A good night together",
-            body: `${g.history?.length ?? 0} rounds played`,
-          },
-        ]}
+        highlights={roundHighlights(g)}
       />
     );
   if (g.phase === "ready")
@@ -158,6 +173,32 @@ export function RoundTv({
                   })}
                 </div>
               )}
+              {reveal &&
+                g.id === "closecall" &&
+                (() => {
+                  const bettors = betsOn(g.betsBy, o.id);
+                  if (bettors.length === 0) return null;
+                  return (
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      <span className="mr-1 text-sm font-semibold uppercase tracking-wider text-muted">
+                        Bet by
+                      </span>
+                      {bettors.map(({ id, stake }) => {
+                        const p = hub.players.find((x) => x.id === id);
+                        return p ? (
+                          <span
+                            key={id}
+                            className="anim-pop flex items-center gap-1 text-sm font-bold text-muted"
+                            title={`${p.name} (${stake} chip${stake > 1 ? "s" : ""})`}
+                          >
+                            <Avatar player={p} size={30} />
+                            <span>×{stake}</span>
+                          </span>
+                        ) : null;
+                      })}
+                    </div>
+                  );
+                })()}
             </div>
           ))}
         </TvOptions>
@@ -305,7 +346,14 @@ export function RoundPhone({
   sendGame: SendFn;
   seconds: number | null;
 }) {
-  if (g.phase === "recap") return <PhoneRecap hub={hub} scores={g.scores} />;
+  if (g.phase === "recap")
+    return (
+      <PhoneRecap
+        hub={hub}
+        scores={g.scores}
+        highlights={roundHighlights(g)}
+      />
+    );
   const send = (a: unknown) =>
     sendGame({ ...(a as object), phaseId: g.phaseId });
   const isHost = hub.me?.isHost;
@@ -417,21 +465,150 @@ export function RoundPhone({
       ) : g.phase === "bet" ? (
         <Betting key={`${g.round}:bets`} hub={hub} game={g} send={send} />
       ) : (
-        <Status
-          emoji={(g.me?.gained ?? 0) > 0 ? "✨" : "🎬"}
-          title={
-            (g.me?.gained ?? 0) > 0
-              ? `+${g.me!.gained} points!`
-              : `The reveal is on ${tv()}`
-          }
-          body={
-            g.id === "bluff"
-              ? `The real meaning: ${g.answer}`
-              : g.id === "closecall"
-                ? `The answer: ${Number(g.answer).toLocaleString("en-US")} ${g.unit}`
-                : `${g.answer} — ${g.explanation}`
-          }
-        />
+        <>
+          <Status
+            emoji={(g.me?.gained ?? 0) > 0 ? "✨" : "🎬"}
+            title={
+              (g.me?.gained ?? 0) > 0
+                ? `+${g.me!.gained} points!`
+                : "No points this round"
+            }
+            body={
+              g.id === "bluff"
+                ? `The real meaning: ${g.answer}`
+                : g.id === "closecall"
+                  ? `The answer: ${Number(g.answer).toLocaleString("en-US")}${g.unit ? ` ${g.unit}` : ""}`
+                  : `${g.answer}${g.explanation ? ` — ${g.explanation}` : ""}`
+            }
+          />
+          {g.options.length > 0 && (
+            <section
+              className="flex flex-col gap-2.5"
+              aria-label="Round reveal"
+            >
+              {g.options.map((o, i) => {
+                const winner = Boolean(o.truth || o.id === g.winningOption);
+                const dim = g.id === "trivia" && !o.truth;
+                const bettors =
+                  g.id === "closecall" ? betsOn(g.betsBy, o.id) : [];
+                return (
+                  <div
+                    key={o.id}
+                    className={`panel flex flex-col gap-2 p-3 ${winner ? "border-good" : ""} ${dim ? "opacity-60" : ""}`}
+                    style={{
+                      background: winner
+                        ? "color-mix(in oklab, var(--good) 14%, var(--panel))"
+                        : undefined,
+                    }}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      {g.id === "closecall" ? (
+                        <span className="text-xs font-bold uppercase tracking-wider text-side-a">
+                          {o.odds}:1 payout
+                        </span>
+                      ) : (
+                        <span
+                          className="opt-badge sm"
+                          style={{ ["--opt" as string]: optColor(i) }}
+                        >
+                          {letter(i)}
+                        </span>
+                      )}
+                      <span
+                        className={`text-xs font-bold ${winner ? "text-good" : "text-muted"}`}
+                      >
+                        {o.truth
+                          ? g.id === "bluff"
+                            ? "✓ REAL DEFINITION"
+                            : "✓ CORRECT"
+                          : o.id === g.winningOption
+                            ? "✓ WINNING ESTIMATE"
+                            : g.id === "bluff"
+                              ? `${o.votes ?? 0} fooled`
+                              : ""}
+                      </span>
+                    </div>
+                    <p className="font-display text-lg font-bold break-words">
+                      {o.label}
+                    </p>
+                    {o.owners.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
+                        <span className="text-xs font-semibold uppercase tracking-wider">
+                          {g.id === "bluff"
+                            ? o.truth
+                              ? "Matched by"
+                              : "Written by"
+                            : "By"}
+                        </span>
+                        {o.owners.map((id) => {
+                          const p = hub.players.find((x) => x.id === id);
+                          return p ? (
+                            <span
+                              key={id}
+                              className="flex items-center gap-1.5 font-medium"
+                            >
+                              <Avatar player={p} size={22} />
+                              {p.name}
+                            </span>
+                          ) : null;
+                        })}
+                      </div>
+                    )}
+                    {g.id === "closecall" &&
+                      o.owners.length === 0 &&
+                      o.id === "floor" && (
+                        <p className="text-xs text-muted">
+                          Below every estimate
+                        </p>
+                      )}
+                    {g.id !== "closecall" && o.pickedBy.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
+                        <span className="text-xs font-semibold uppercase tracking-wider">
+                          {g.id === "bluff" && !o.truth
+                            ? "Fooled"
+                            : "Picked by"}
+                        </span>
+                        {o.pickedBy.map((id) => {
+                          const p = hub.players.find((x) => x.id === id);
+                          return p ? (
+                            <span
+                              key={id}
+                              className="flex items-center gap-1.5 font-medium"
+                            >
+                              <Avatar player={p} size={22} />
+                              {p.name}
+                            </span>
+                          ) : null;
+                        })}
+                      </div>
+                    )}
+                    {g.id === "closecall" && bettors.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
+                        <span className="text-xs font-semibold uppercase tracking-wider">
+                          Bet by
+                        </span>
+                        {bettors.map(({ id, stake }) => {
+                          const p = hub.players.find((x) => x.id === id);
+                          return p ? (
+                            <span
+                              key={id}
+                              className="flex items-center gap-1.5 font-medium"
+                            >
+                              <Avatar player={p} size={22} />
+                              {p.name}
+                              <strong className="text-ink">×{stake}</strong>
+                            </span>
+                          ) : null;
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </section>
+          )}
+          <RoundPoints hub={hub} gains={g.gains} compact />
+        </>
       )}
       {g.id === "trivia" &&
         g.phase === "reveal" &&

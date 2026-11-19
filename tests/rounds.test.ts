@@ -215,6 +215,51 @@ describe("Close Call", () => {
     expect(state(r).submissions.p0).toBe("1500");
     expect(state(r).submissions.p1).toBe("2000000");
   });
+  it("hides betsBy during betting and exposes all players' bets in RoundView on reveal", () => {
+    const r = room("closecall");
+    state(r).item.answer = 100;
+    [50, 90, 110, 120].forEach((n, i) =>
+      act(r, `p${i}`, { type: "answer", text: String(n) }),
+    );
+    expect(state(r).phase).toBe("bet");
+    const opt50 = state(r).options.find((o) => o.number === 50)!;
+    const opt90 = state(r).options.find((o) => o.number === 90)!;
+
+    act(r, "p0", {
+      type: "bet",
+      bets: [
+        { option: opt50.id, stake: 1 },
+        { option: opt90.id, stake: 1 },
+      ],
+    });
+    // Still in bet phase: betsBy must remain hidden from both TV and other phones.
+    expect((r.view("display").game!.view as RoundView).betsBy).toBeNull();
+    expect((r.view("p1").game!.view as RoundView).betsBy).toBeNull();
+    expect((r.view("p0").game!.view as RoundView).me?.bets).toEqual([
+      { option: opt50.id, stake: 1 },
+      { option: opt90.id, stake: 1 },
+    ]);
+
+    act(r, "p1", { type: "bet", bets: [{ option: opt90.id, stake: 2 }] });
+    advance(r);
+    expect(state(r).phase).toBe("reveal");
+
+    for (const viewer of ["display", "p0", "p2"]) {
+      const v = r.view(viewer).game!.view as RoundView;
+      expect(v.betsBy).toEqual({
+        p0: [
+          { option: opt50.id, stake: 1 },
+          { option: opt90.id, stake: 1 },
+        ],
+        p1: [{ option: opt90.id, stake: 2 }],
+      });
+    }
+
+    // Bluff and Trivia never populate betsBy.
+    const trivia = room("trivia");
+    advance(trivia);
+    expect((trivia.view("p0").game!.view as RoundView).betsBy).toBeNull();
+  });
 });
 
 describe("Trivia countdown and automatic pace", () => {

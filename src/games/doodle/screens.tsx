@@ -1,10 +1,12 @@
 "use client";
+import { useState } from "react";
 import {
   AnswerBox,
   Choice,
   HostBar,
   SecondsLeft,
-  Status, tv } from "@/components/game";
+  Status,
+} from "@/components/game";
 import { DrawingPad, DrawingPicture } from "@/components/drawing";
 import { Avatar, TimerRing } from "@/components/ui";
 import type { HubView } from "@/lib/hub/view";
@@ -175,6 +177,105 @@ export function DoodleTv({
     </div>
   );
 }
+function DoodlePhoneRecap({
+  hub,
+  game: g,
+  send,
+}: {
+  hub: HubView;
+  game: DoodleView;
+  send: (a: unknown) => Promise<boolean>;
+}) {
+  const [localTab, setLocalTab] = useState(0);
+  const [pendingTab, setPendingTab] = useState<number | null>(null);
+  const allChains = g.allChains;
+  const activeIndex = allChains
+    ? Math.min(localTab, Math.max(0, allChains.length - 1))
+    : (g.chain?.index ?? 0);
+  const selectedTab = allChains ? activeIndex : (pendingTab ?? activeIndex);
+  const activeChain = allChains
+    ? (allChains[activeIndex] ?? null)
+    : g.chain
+      ? { owner: g.chain.owner, entries: g.chain.entries }
+      : null;
+  const count = allChains?.length ?? g.chainCount;
+  const loading = !allChains && pendingTab !== null && pendingTab !== g.chain?.index;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="text-center">
+        <div className="text-5xl" aria-hidden>
+          🎨
+        </div>
+        <h1 className="mt-2 font-display text-3xl font-extrabold">
+          A room full of masterpieces
+        </h1>
+        <p className="mt-1 text-base text-muted">
+          No winners here. Tap any chain to see how it unraveled.
+        </p>
+      </div>
+      {count > 0 && (
+        <div
+          className="flex flex-wrap gap-2"
+          role="tablist"
+          aria-label="Telephone chains"
+        >
+          {Array.from({ length: count }, (_, i) => {
+            const ownerId =
+              g.chainOwners?.[i] ?? allChains?.[i]?.owner ?? null;
+            const ownerName = player(hub, ownerId)?.name;
+            const selected = selectedTab === i;
+            return (
+              <button
+                key={i}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                className="chip"
+                onClick={() => {
+                  if (allChains) {
+                    setLocalTab(i);
+                  } else if (i !== activeIndex) {
+                    setPendingTab(i);
+                    void send({ type: "recapChain", chain: i }).finally(() =>
+                      setPendingTab((cur) => (cur === i ? null : cur)),
+                    );
+                  }
+                }}
+              >
+                {ownerName ? `${i + 1}. ${ownerName}` : `Chain ${i + 1}`}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {loading ? (
+        <p className="panel p-4 text-center text-muted" aria-live="polite">
+          Loading chain…
+        </p>
+      ) : activeChain && activeChain.entries.length > 0 ? (
+        <section
+          className="flex flex-col gap-3"
+          aria-label={`${player(hub, activeChain.owner)?.name ?? "A former player"}'s chain`}
+        >
+          <h2 className="font-display text-xl font-extrabold">
+            {player(hub, activeChain.owner)?.name ?? "A former player"}&apos;s
+            chain
+          </h2>
+          {activeChain.entries.map((entry, i) => (
+            <div key={i} className="panel p-4">
+              <Frame entry={entry} hub={hub} />
+            </div>
+          ))}
+        </section>
+      ) : (
+        <p className="panel p-4 text-center text-muted">
+          No drawings were recorded this game.
+        </p>
+      )}
+    </div>
+  );
+}
 export function DoodlePhone({
   hub,
   game: g,
@@ -190,13 +291,10 @@ export function DoodlePhone({
     sendGame({ ...(a as object), phaseId: g.phaseId });
   const replay = g.phase === "replay";
   if (g.phase === "recap")
-    return (
-      <Status
-        emoji="🎨"
-        title="A room full of masterpieces"
-        body={`Every chain is on ${tv()}. Thanks for drawing outside the lines.`}
-      />
-    );
+    return <DoodlePhoneRecap hub={hub} game={g} send={send} />;
+  const replayEntries = replay ? (g.chain?.entries ?? []) : [];
+  const currentEntry = replayEntries[replayEntries.length - 1] ?? null;
+  const earlierEntries = replayEntries.slice(0, -1);
   return (
     <>
       <div className="flex items-center justify-between">
@@ -209,23 +307,69 @@ export function DoodlePhone({
       </div>
       {replay ? (
         <>
-          <Status
-            emoji="🍿"
-            title="Watch the chain unravel"
-            body={`The replay is on ${tv()}. Guess who drew what.`}
-          />
+          {g.chain && currentEntry ? (
+            <div className="flex flex-col gap-4">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-muted">
+                  {player(hub, g.chain.owner)?.name ?? "A former player"}&apos;s
+                  telephone chain
+                </p>
+                <h1 className="mt-1 font-display text-2xl font-extrabold">
+                  {currentEntry.kind === "word"
+                    ? "It started with…"
+                    : currentEntry.kind === "draw"
+                      ? "Then someone drew…"
+                      : "Which became…"}
+                </h1>
+              </div>
+              <div
+                key={`${g.replayChain}:${g.replayEntry}`}
+                className="anim-pop panel p-4"
+              >
+                <Frame entry={currentEntry} hub={hub} />
+              </div>
+              <p className="text-sm text-muted">
+                Frame {g.replayEntry + 1} of {g.chain.length}
+                {hub.me?.isHost ? "" : " · The host controls the replay."}
+              </p>
+              {earlierEntries.length > 0 && (
+                <section
+                  className="flex flex-col gap-3 border-t border-line pt-3"
+                  aria-label="Earlier in this chain"
+                >
+                  <p className="text-xs font-bold uppercase tracking-wider text-muted">
+                    Earlier in this chain
+                  </p>
+                  {earlierEntries.map((entry, i) => (
+                    <div key={i} className="panel p-3">
+                      <Frame entry={entry} hub={hub} />
+                    </div>
+                  ))}
+                </section>
+              )}
+            </div>
+          ) : (
+            <Status
+              emoji="🍿"
+              title="Watch the chain unravel"
+              body="Waiting for the next frame."
+            />
+          )}
           {hub.me?.isHost && (
             <div className="flex flex-wrap gap-2">
-              {Array.from({ length: g.chainCount }, (_, i) => (
-                <button
-                  key={i}
-                  className="chip"
-                  aria-pressed={g.replayChain === i}
-                  onClick={() => send({ type: "replay", chain: i, entry: 0 })}
-                >
-                  Chain {i + 1}
-                </button>
-              ))}
+              {Array.from({ length: g.chainCount }, (_, i) => {
+                const ownerName = player(hub, g.chainOwners?.[i] ?? null)?.name;
+                return (
+                  <button
+                    key={i}
+                    className="chip"
+                    aria-pressed={g.replayChain === i}
+                    onClick={() => send({ type: "replay", chain: i, entry: 0 })}
+                  >
+                    {ownerName ? `${i + 1}. ${ownerName}` : `Chain ${i + 1}`}
+                  </button>
+                );
+              })}
             </div>
           )}
         </>

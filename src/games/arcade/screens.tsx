@@ -545,29 +545,61 @@ function CroppedTiles({ layout, letters }: { layout: number[]; letters: string[]
   );
 }
 /** What everyone was working toward this round, shown once above the results. */
-function SharedAnswer({ g }: { g: ArcadeView }) {
+function SharedAnswer({
+  g,
+  phone = false,
+}: {
+  g: ArcadeView;
+  phone?: boolean;
+}) {
+  if (g.id === "codebreak" && phone && g.code.length > 0)
+    return (
+      <div className="panel flex flex-col items-center gap-2 p-3 text-center">
+        <span className="text-xs font-bold uppercase tracking-wider text-muted">
+          Secret code
+        </span>
+        <p className="font-display text-2xl font-extrabold">
+          The code was {g.code.join(" · ")}
+        </p>
+      </div>
+    );
   if (g.id === "memorydash")
     return (
-      <div className="flex items-center gap-6">
+      <div
+        className={
+          phone
+            ? "panel flex flex-col items-center gap-2 p-3"
+            : "flex items-center gap-6"
+        }
+      >
         <Board
           letters={g.board}
           size={g.board.length === 6 ? 3 : Math.ceil(Math.sqrt(g.board.length))}
-          className="tv-answer-board"
+          className={phone ? "max-w-[240px]" : "tv-answer-board"}
           disabled
         />
-        <p className="text-2xl text-muted">The board you studied</p>
+        <p className={phone ? "text-sm font-semibold text-muted" : "text-2xl text-muted"}>
+          The board you studied
+        </p>
       </div>
     );
   if (g.id === "quicksort")
     return (
-      <ol className="grid grid-cols-2 gap-x-8 gap-y-1 rounded-2xl border border-line p-4">
+      <ol
+        className={`grid rounded-2xl border border-line ${phone ? "grid-cols-1 gap-y-1 p-3" : "grid-cols-2 gap-x-8 gap-y-1 p-4"}`}
+      >
         {g.sortAnswer.map((id, i) => {
           const item = g.items.find((x) => x.id === id);
           return (
-            <li key={id} className="flex items-center gap-3 py-1 text-xl">
+            <li
+              key={id}
+              className={`flex items-center gap-3 py-1 ${phone ? "text-base" : "text-xl"}`}
+            >
               <span className="font-bold text-accent">{i + 1}</span>
               <span className="min-w-0 flex-1 truncate">{item?.label}</span>
-              <strong className="tabular-nums">{item?.value?.toLocaleString()}</strong>
+              <strong className="tabular-nums">
+                {item?.value?.toLocaleString()}
+              </strong>
             </li>
           );
         })}
@@ -575,20 +607,22 @@ function SharedAnswer({ g }: { g: ArcadeView }) {
     );
   if (g.id === "oneletter")
     return (
-      <p className="text-2xl">
+      <p className={phone ? "panel p-3 text-center text-base" : "text-2xl"}>
         <span className="text-muted">Shortest route: </span>
-        <strong className="font-display">{g.ladder.join(" → ").toUpperCase()}</strong>
+        <strong className="font-display">
+          {g.ladder.join(" → ").toUpperCase()}
+        </strong>
       </p>
     );
   if (g.id === "categorysprint")
     return (
-      <p className="text-2xl text-muted">
+      <p className={phone ? "text-center text-base text-muted" : "text-2xl text-muted"}>
         {g.category} beginning with <strong className="text-ink">{g.letter}</strong>
       </p>
     );
   if (g.id === "wordrush" && g.solutions.length)
     return (
-      <p className="text-xl text-muted">
+      <p className={phone ? "panel p-3 text-sm text-muted" : "text-xl text-muted"}>
         Longest words hiding in the board:{" "}
         <strong className="text-ink">
           {g.solutions
@@ -600,9 +634,11 @@ function SharedAnswer({ g }: { g: ArcadeView }) {
     );
   if (g.id === "riskit")
     return (
-      <div className="grid grid-cols-2 gap-x-8 gap-y-2 rounded-2xl border border-line p-4">
+      <div
+        className={`grid rounded-2xl border border-line ${phone ? "grid-cols-1 gap-y-2 p-3" : "grid-cols-2 gap-x-8 gap-y-2 p-4"}`}
+      >
         {g.riskAnswers.map((q) => (
-          <p key={q.prompt} className="text-base">
+          <p key={q.prompt} className={phone ? "text-sm" : "text-base"}>
             <span className="text-muted">{q.prompt}</span>{" "}
             <strong className="text-good">{q.answer}</strong>
           </p>
@@ -663,12 +699,16 @@ export function ArcadePhone({
       ),
       mine = g.scores[hub.me?.id ?? ""] ?? 0,
       place = ranked.filter((p) => (g.scores[p.id] ?? 0) > mine).length + 1;
+    const results = g.results
+      .map((r) => ({ ...r, person: hub.players.find((p) => p.id === r.id) }))
+      .filter((r) => r.person)
+      .sort((a, b) => b.points - a.points);
     body = (
       <>
         <Status
           emoji={result?.points ? "✨" : "😅"}
           title={`+${result?.points ?? 0} points`}
-          body={result?.detail ?? `The reveal is on ${tv()}.`}
+          body={result?.detail ?? roundHeadline(hub, g)}
         >
           {result && (
             <p className="chip mx-auto">
@@ -676,16 +716,97 @@ export function ArcadePhone({
             </p>
           )}
         </Status>
-        {!!result?.words.length && (
-          <p className="break-words text-center text-muted">
-            {result.words.join(" · ")}
-          </p>
+        <SharedAnswer g={g} phone />
+        {results.length > 0 && (
+          <section className="flex flex-col gap-2.5" aria-label="Round results">
+            <div className="flex items-baseline justify-between gap-2">
+              <h2 className="font-display text-lg font-extrabold">
+                {roundHeadline(hub, g)}
+              </h2>
+              {g.meta.timerTotal !== null && (
+                <span className="shrink-0 text-xs font-bold text-muted">
+                  {g.meta.pausedMs !== null
+                    ? "Paused"
+                    : `Next in ${seconds ?? 0}s`}
+                </span>
+              )}
+            </div>
+            {results.map((r) => (
+              <article
+                key={r.id}
+                className={`panel flex flex-col gap-2 p-3 ${r.id === hub.me?.id ? "border-accent/60 bg-white/10" : ""}`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <Avatar player={r.person!} size={30} />
+                  <p className="min-w-0 flex-1 truncate text-base font-bold">
+                    {r.person!.name}
+                  </p>
+                  <span className="font-display text-xl font-extrabold text-good tabular-nums">
+                    +{r.points}
+                  </span>
+                </div>
+                <p className="text-sm text-muted">{r.detail}</p>
+                {g.id === "tiletangle" && r.layout.some((c) => c >= 0) && (
+                  <div className="overflow-x-auto">
+                    <CroppedTiles layout={r.layout} letters={g.letters} />
+                  </div>
+                )}
+                {g.id === "oneletter" && r.chain.length > 1 && (
+                  <p className="font-display text-sm font-bold break-words">
+                    {r.chain.join(" → ").toUpperCase()}
+                  </p>
+                )}
+                {r.words.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {r.words.slice(0, 12).map((w) => (
+                      <span key={w} className="chip min-h-0 px-2.5 py-1 text-xs">
+                        {w}
+                      </span>
+                    ))}
+                    {r.words.length > 12 && (
+                      <span className="chip min-h-0 px-2.5 py-1 text-xs text-muted">
+                        +{r.words.length - 12} more
+                      </span>
+                    )}
+                  </div>
+                )}
+              </article>
+            ))}
+          </section>
         )}
-        {g.id === "oneletter" && (
-          <p className="text-center text-muted">
-            Shortest route: {g.ladder.join(" → ")}
+        <section className="flex flex-col gap-2" aria-label="Total so far">
+          <p className="text-xs font-bold uppercase tracking-[0.16em] text-muted">
+            Total so far
           </p>
-        )}
+          <ol className="panel flex flex-col gap-1.5 p-3">
+            {ranked.map((p) => {
+              const pScore = g.scores[p.id] ?? 0;
+              const pRank =
+                1 +
+                ranked.filter((x) => (g.scores[x.id] ?? 0) > pScore).length;
+              return (
+                <li
+                  key={p.id}
+                  className={`flex items-center gap-2.5 rounded-xl px-2 py-1 ${p.id === hub.me?.id ? "bg-white/10" : ""}`}
+                >
+                  <span className="w-5 text-right text-sm font-bold text-muted">
+                    {pRank}
+                  </span>
+                  <Avatar player={p} size={28} />
+                  <span className="min-w-0 flex-1 truncate font-semibold">
+                    {p.name}
+                  </span>
+                  {!!g.gains[p.id] && (
+                    <span className="shrink-0 text-xs font-bold text-good tabular-nums">
+                      +{g.gains[p.id]}
+                    </span>
+                  )}
+                  <strong className="shrink-0 tabular-nums">{pScore}</strong>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
       </>
     );
   } else if (g.phase === "judge")
