@@ -100,8 +100,6 @@ node scripts/simulate-hub.mjs http://localhost:3000     # Run through all major 
 - **Storage:** Rooms live in Supabase JSONB with compare-and-set updates and retry logic
 - **Realtime:** Supabase Realtime notifies clients of changes; clients fetch their own filtered view
 
-See [`docs/NEXT_GAMES.md`](docs/NEXT_GAMES.md) for detailed arcade game rules.
-
 ## Contributing
 
 Contributions are welcome! Here's how to get started:
