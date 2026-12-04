@@ -1,9 +1,5 @@
 "use client";
 
-// Keeps a RoomView fresh. Supabase Realtime (when configured) pushes a "changed"
-// ping; polling is the safety net, and we refetch on wake, reconnect, and at
-// every phase deadline so timers advance even if nobody taps anything.
-
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { HubView as RoomView } from "@/lib/hub/view";
@@ -26,8 +22,6 @@ export function useRoom(code: string, token: string | null) {
     typeof window !== "undefined" && !["localhost", "127.0.0.1"].includes(window.location.hostname)
       ? window.location.origin : null,
   );
-  // Whether the Realtime channel has actually subscribed. On a locked-down Wi-Fi
-  // may never connect, so we poll quickly until it is.
   const [live, setLive] = useState(false);
   const offset = useRef(0);
   const syncedAt = useRef(0);
@@ -38,8 +32,6 @@ export function useRoom(code: string, token: string | null) {
   const inflight = useRef<string | null>(null);
   const queued = useRef(false);
 
-  // Versions count per room: a fresh room starts over at 1, so never hold the
-  // previous room's counter (or a late reply from it) against the new one.
   useEffect(() => {
     if (room.current === code) return;
     room.current = code;
@@ -59,8 +51,6 @@ export function useRoom(code: string, token: string | null) {
     version.current = next.version;
     snapshotNow.current = next.now;
     const rtt = Date.now() - sentAt;
-    // A reply that sat in write retries says little about the clock; only
-    // resync from it when there's been no quick reply for a while.
     if (rtt < 800 || Date.now() - syncedAt.current > 30_000) {
       offset.current = next.now + rtt / 2 - Date.now();
       syncedAt.current = Date.now();
@@ -102,7 +92,6 @@ export function useRoom(code: string, token: string | null) {
     }
   }, [code, token, accept]);
 
-  // Resolve a phone-reachable origin when the host opened localhost.
   useEffect(() => {
     const host = window.location.hostname;
     if (host !== "localhost" && host !== "127.0.0.1") {
@@ -114,12 +103,10 @@ export function useRoom(code: string, token: string | null) {
       .catch(() => setJoinOrigin(window.location.origin));
   }, []);
 
-  // Poll + wake/online listeners.
   const realtime = getRealtime();
   useEffect(() => {
     if (!token) return;
     void Promise.resolve().then(refresh);
-    // Without a live push channel, poll every 1.2s; with one, every 4s as a safety net.
     const interval = setInterval(() => {
       if (document.visibilityState === "visible") void refresh();
     }, live ? 4000 : 1200);
@@ -138,9 +125,6 @@ export function useRoom(code: string, token: string | null) {
     };
   }, [token, refresh, live]);
 
-  // Realtime push. Pings name the version they announce: skip ones we already
-  // have (our own action's reply), and spread the rest out a little so a dozen
-  // screens don't all hit the server in the same instant.
   useEffect(() => {
     if (!token || !realtime) return;
     let pending: ReturnType<typeof setTimeout> | undefined;
@@ -168,9 +152,6 @@ export function useRoom(code: string, token: string | null) {
     };
   }, [code, token, refresh, realtime]);
 
-  // Refetch right after the current phase deadline. The TV goes first; phones
-  // follow at staggered moments (usually the TV's write has pinged them by then),
-  // so they don't all race to make the same transition.
   const endsAt = view?.game?.view.meta.endsAt ?? null;
   const viewer = view?.viewer;
   useEffect(() => {
@@ -178,8 +159,6 @@ export function useRoom(code: string, token: string | null) {
     const stagger = viewer === "player" ? 300 + Math.random() * 600 : 0;
     const wait = Math.max(0, endsAt - (Date.now() + offset.current)) + 350 + stagger;
     const t = setTimeout(() => void refresh(), wait);
-    // Some phases (e.g. drawing) stay open a few seconds past the clock for
-    // last-second auto-submits; check again once that grace has passed.
     const late = setTimeout(() => void refresh(), wait + 3000);
     const followUp = setTimeout(() => void refresh(), wait + 3800);
     return () => {
@@ -227,14 +206,11 @@ export function useRoom(code: string, token: string | null) {
   return { view, error, actionError, clearActionError, offline, send, refresh, serverNow, joinOrigin };
 }
 
-/** Seconds remaining in the current game timer, ticking locally against server time. */
 export function useCountdown(view: RoomView | null, serverNow: () => number) {
   const meta = view?.game?.view.meta;
   const endsAt = meta?.endsAt ?? null;
   const pausedMs = meta?.pausedMs ?? null;
   const syncedNow = view?.now ?? 0;
-  // Check four times a second, but only re-render when the shown second changes
-  // (React skips a state update to the same value).
   const [, setShown] = useState(0);
   useEffect(() => {
     if (!endsAt) return;

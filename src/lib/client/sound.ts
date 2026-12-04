@@ -1,8 +1,5 @@
 "use client";
 
-// Shared audio graph: everything is synthesized, so there is nothing to download
-// and nothing to license. Routing: sfx bus + music bus → master → speakers.
-
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let sfxBus: GainNode | null = null;
@@ -27,7 +24,6 @@ if (typeof window !== "undefined") {
     if (saved) {
       settings = {
         muted: Boolean(saved.muted),
-        // Older saves only had a single "volume".
         sfx:
           typeof saved.sfx === "number"
             ? saved.sfx
@@ -85,7 +81,6 @@ export function audioReady() {
   return ctx?.state === "running";
 }
 
-/** Internal handles for the music sequencer. */
 export function audioGraph() {
   return ctx && musicBus && noise ? { ctx, musicBus, noise } : null;
 }

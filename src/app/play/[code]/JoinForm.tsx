@@ -5,7 +5,6 @@ import { AVATARS, Avatar, COLORS, Logo } from "@/components/ui";
 import { profile, seats } from "@/lib/client/storage";
 
 export function JoinForm({ code, notice }: { code: string; notice?: string }) {
-  // Only rendered client-side (after the stored seat resolves), so reading storage here is safe.
   const [saved] = useState(profile.get);
   const [name, setName] = useState(saved?.name ?? "");
   const [avatar, setAvatar] = useState(() => saved?.avatar ?? AVATARS[Math.floor(Math.random() * AVATARS.length)]);

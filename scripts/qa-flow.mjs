@@ -1,8 +1,3 @@
-// Visual QA for the screens around games: empty lobby, full lobby, host picker,
-// a guest's phone, end-of-game recap and "play again". Screenshots go to
-// /tmp/qa/flow-<players>/. Bots fill the room (BOTS, default 3; try 11 for a full room).
-//
-// Usage: BASE=http://localhost:3000 BOTS=11 node scripts/qa-flow.mjs [game=taptarget]
 import puppeteer from "puppeteer-core";
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
@@ -28,7 +23,6 @@ const browser = await puppeteer.launch({
 });
 const problems = [];
 async function page(label, w, h, mobile) {
-  // Each device gets its own profile so seats in localStorage don't collide.
   const p = await (await browser.createIncognitoBrowserContext()).newPage();
   p.on("pageerror", (e) => problems.push(`${label} pageerror: ${e.message}`));
   p.on("console", (m) => m.type() === "error" && !/WebSocket|favicon|404/.test(m.text()) && problems.push(`${label}: ${m.text().slice(0, 200)}`));
@@ -76,13 +70,11 @@ await hub({ type: "startGame" });
 await sleep(20000);
 await shot(tv, "06-tv-playing");
 await shot(guestPhone, "07-guest-playing");
-// Play to the natural end (EARLY=1 ends it from the host menu instead).
 if (process.env.EARLY) await hub({ type: "endGame" });
 else
   for (let i = 0; i < 200; i++) {
     const v = (await call(`/api/rooms/${code}`, host.token)).view;
     if (v?.game?.view?.phase === "recap") break;
-    // Skip through reveals; the last one also waits for "See final scores".
     const g = v?.game?.view;
     if (g?.phase === "reveal")
       await call(`/api/rooms/${code}/action`, host.token, { type: "game", action: { type: "advance", phaseId: g.phaseId } });

@@ -1,7 +1,6 @@
 import "server-only";
 import type { PackId } from "./packs";
 
-// Hand-authored additions: stable facts, explicit contexts, four distinct choices.
 export const EXPANDED: Partial<
   Record<PackId, [string, string, string, string, string, string][]>
 > = {

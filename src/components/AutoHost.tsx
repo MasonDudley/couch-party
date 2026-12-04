@@ -1,8 +1,5 @@
 "use client";
 
-// Creates (or resumes) a room and sends this screen to its QR lobby, retrying
-// on its own so nobody has to touch the TV.
-
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Logo } from "@/components/ui";

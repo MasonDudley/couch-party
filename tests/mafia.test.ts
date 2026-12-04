@@ -116,11 +116,11 @@ describe("Mafia", () => {
     fixed(r);
     advance(r);
     act(r, "p3", { type: "nightAction", target: "p4" });
-    advance(r); // dawn
-    advance(r); // discuss
-    advance(r); // vote
-    advance(r); // verdict: nobody voted
-    advance(r); // night 2
+    advance(r);
+    advance(r);
+    advance(r);
+    advance(r);
+    advance(r);
     act(r, "p3", { type: "nightAction", target: "p1" });
     advance(r);
     const me = (r.view("p3").game!.view as MafiaView).me!;

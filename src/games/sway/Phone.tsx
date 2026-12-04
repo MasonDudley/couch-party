@@ -1,7 +1,5 @@
 "use client";
 
-// Sway's screens on each player's phone (and the host's round controls).
-
 import { useEffect, useState } from "react";
 import type { HubView } from "@/lib/hub/view";
 import { sfx } from "@/lib/client/sound";
@@ -35,7 +33,6 @@ export function SwayPhone({
   );
 }
 
-/** Extra Host-menu items while Sway is running. */
 export function SwayHostMenuSection({ hub, game, sendGame, onClose }: { hub: HubView; game: SwayView; sendGame: (a: unknown) => Promise<boolean>; onClose: () => void }) {
   const [peek, setPeek] = useState(false);
   const view = toRoomView(hub, game);
@@ -73,7 +70,6 @@ export function SwayHostMenuSection({ hub, game, sendGame, onClose }: { hub: Hub
   );
 }
 
-/** Whether Sway wants the host's attention (reports or skip requests). */
 export function swayNeedsAttention(game: SwayView) {
   return Boolean(game.host && (game.host.reports > 0 || game.host.skipRequests > 0));
 }
@@ -180,7 +176,6 @@ function VoteButtons({
   current: Side | null;
   onVote: (s: Side) => void;
 }) {
-  // Optimistic highlight until the server confirms; it lapses once `current` changes.
   const [pending, setPending] = useState<{ side: Side; was: Side | null } | null>(null);
   const shown = pending && pending.was === current ? pending.side : current;
   const choose = (side: Side) => {
@@ -225,7 +220,6 @@ function VoteButtons({
   );
 }
 
-/** Discreet skip and report controls. Nobody else sees who used them. */
 function QuietControls({ view, send }: { view: RoomView; send: Send }) {
   const me = view.me!;
   return (
@@ -254,7 +248,6 @@ function ResultScreen({ view }: { view: RoomView }) {
   const me = view.me!;
   const mine = round.awards.find((a) => a.id === me.id);
   const labels = sideLabels(round.card);
-  // Hold the personal result for a beat so it lands with the big-screen reveal.
   const [revealed, setRevealed] = useState(false);
   useEffect(() => {
     const t = setTimeout(() => {
@@ -361,7 +354,6 @@ function RecapScreen({ view }: { view: RoomView }) {
   const me = view.me!;
   const mine = r.scores.find((s) => s.id === me.id);
   const score = mine?.score ?? 0;
-  // Ties share a rank.
   const rank = 1 + r.scores.filter((s) => s.score > score).length;
   const tied = r.scores.filter((s) => s.score === score).length > 1;
   const won = rank === 1 && score > 0;

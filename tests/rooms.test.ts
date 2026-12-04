@@ -21,7 +21,6 @@ describe("Argon persistence regressions", () => {
     const r = await room();
     await act(r.code, r.host.token, { type: "gameSettings", game: "trivia", patch: { seconds: 45 } });
     process.env.COUCH_PARTY_STORE_DELAY_MS = "5"; resetMemoryStore();
-    // Seed the delayed store with the actual authenticated room state.
     const state = createHubState({ code: r.code, displayTokenHash: hashSecret(r.displayToken), houseKeyHash: "h", houseCount: 3, now: Date.now(), noTv: true });
     state.gameSettings.trivia = { seconds: 45 };
     await getStore().createRoom(state, hashSecret("ip:argon-test"));
@@ -102,7 +101,6 @@ describe("Argon persistence regressions", () => {
     const clock = Date.now(), rejected = expect(startFreshRoom(r.code, r.host.token, "argon-test")).rejects.toMatchObject({ status: 503 });
     await vi.runAllTimersAsync(); await rejected;
     expect(create).toHaveBeenCalledTimes(20); expect(vi.getTimerCount()).toBe(0);
-    // Nineteen waits: 20, 30, 50, 90, 170, then fourteen capped 210ms waits.
     expect(Date.now() - clock).toBe(20 + 30 + 50 + 90 + 170 + 14 * 210);
   });
 });

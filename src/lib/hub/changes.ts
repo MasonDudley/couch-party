@@ -1,6 +1,3 @@
-/** Track writes during upkeep without serializing untouched drawings or replays.
- * The input is the store's detached JSON snapshot; callers persist its raw form.
- */
 export function trackChanges<T extends object>(state: T) {
   let changed = false;
   const proxies = new WeakMap<object, object>();

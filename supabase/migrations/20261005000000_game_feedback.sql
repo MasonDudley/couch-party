@@ -1,7 +1,3 @@
--- Post-game feedback from players' phones (Bug / Error / Improvement / Game request).
--- Written and read only by the Next.js API with the service-role key; RLS with no
--- policies keeps it away from the browser's anon key, like the other tables.
-
 create table if not exists public.game_feedback (
   id uuid primary key default gen_random_uuid(),
   game_name text not null,

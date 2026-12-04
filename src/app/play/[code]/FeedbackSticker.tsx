@@ -1,11 +1,5 @@
 "use client";
 
-// A small story-sticker style feedback card that floats over the bottom of
-// every phone once a game ends. One tap on a type, an optional line, send.
-// It never blocks the leaderboard: the page gets matching space below it, and
-// it closes with ✕. Once someone starts typing it stays put even if the host
-// moves on, so a half-written note isn't lost.
-
 import { useState } from "react";
 import { GAME_INFO } from "@/games/catalog";
 import type { GameId } from "@/lib/hub/types";
@@ -75,7 +69,6 @@ export function FeedbackSticker({ code, token, finished }: { code: string; token
   const name = GAME_INFO[target.id].name;
   return (
     <>
-      {/* Matching room under the page content, so nothing stays hidden behind the sticker. */}
       <div className="h-52 shrink-0" aria-hidden />
       <section
         aria-label={`Feedback on ${name}`}

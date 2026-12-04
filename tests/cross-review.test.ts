@@ -16,7 +16,7 @@ describe("Cross-review Bluff fixes", () => {
   it("2: forced votes score zero even when other players have meaningful choices", () => {
     const r = room("bluff"), s = r.state<RoundState>();
     for (const id of ["p0", "p1", "p2"]) act(r, id, { type: "answer", text: "a tree-climbing fish" });
-    act(r, "p0", { type: "advance" }); // p3 has no submission and two legal choices
+    act(r, "p0", { type: "advance" });
     expect(s.phase).toBe("vote");
     const truth = s.options.find((o) => o.truth)!;
     expect(s.choices).toEqual({ p0: truth.id, p1: truth.id, p2: truth.id });
@@ -32,7 +32,7 @@ describe("Cross-review Bluff fixes", () => {
     act(r, "p0", { type: "answer", text: answer }); act(r, "p0", { type: "advance" });
     expect(s.options).toHaveLength(1);
     expect(s.options[0].truth).toBe(true); expect(s.options[0].owners).toEqual(["p0"]);
-    expect(s.scores.p0).toBe(2); // knowing the truth still earns discovery
+    expect(s.scores.p0).toBe(2);
   });
   it("7: combines accent and punctuation variants of a fake definition", () => {
     const r = room("bluff", 3), s = r.state<RoundState>(); s.item.answer = "a fish";
@@ -99,7 +99,6 @@ describe("Cross-review Doodle removal and rotation", () => {
   });
   it("4: independently skipping dead slots duplicates assignments across retained chains", () => {
     const players = ["p0", "p1", "p2", "p3"], remaining = new Set(["p0", "p2", "p3"]);
-    // The proposed skip-a-dead-slot rule, applied to each original chain.
     const assignments = players.map((_, chain) => {
       let slot = chain;
       while (!remaining.has(players[slot % players.length])) slot++;

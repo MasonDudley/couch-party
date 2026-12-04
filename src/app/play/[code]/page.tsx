@@ -1,8 +1,5 @@
 "use client";
 
-// Each player's phone. A shell (join, top bar, Host menu, game picker) around
-// whichever game is running.
-
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -70,7 +67,6 @@ function Controller({ code, seat, onLostSeat }: { code: string; seat: Seat; onLo
     return () => clearTimeout(t);
   }, [actionError, clearActionError]);
 
-  // Keep the phone awake during play where supported.
   useEffect(() => {
     let lock: WakeLockSentinel | null = null;
     const req = () => navigator.wakeLock?.request("screen").then((l) => (lock = l)).catch(() => {});
@@ -140,8 +136,6 @@ function Controller({ code, seat, onLostSeat }: { code: string; seat: Seat; onLo
         <HostMenu view={view} send={send} sendGame={sendGame} token={seat.token} onClose={closeMenu} />
       )}
       {actionError && (
-        // A small toast pinned to the top that taps pass straight through, so it
-        // can never cover or block a game's buttons (e.g. Word Rush's Submit).
         <div
           role="alert"
           className="action-toast pointer-events-none fixed inset-x-0 z-[70] mx-auto w-fit max-w-[calc(100%-2rem)] rounded-2xl bg-white px-4 py-2 text-center text-sm font-semibold text-bg shadow-2xl"
@@ -152,9 +146,6 @@ function Controller({ code, seat, onLostSeat }: { code: string; seat: Seat; onLo
     </Shell>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Lobby: the host picks a game and sets it up; everyone else waits.
 
 function Lobby({ view, send }: { view: HubView; send: Send }) {
   const me = view.me!;
@@ -181,7 +172,6 @@ function Lobby({ view, send }: { view: HubView; send: Send }) {
 function HostLobby({ view, send }: { view: HubView; send: Send }) {
   const [filter, setFilter] = useState("⭐ Top picks");
   const groups: Record<string, string[]> = {
-    // A short list of crowd-pleasers so a host isn't scrolling through 20 cards.
     "⭐ Top picks": ["trivia", "bluff", "thinkalike", "doodle", "mafia", "minigolf"],
     Party: ["sway", "thinkalike", "twotruths", "bluff", "mafia", "doodle"],
     Quiz: ["trivia", "closecall", "riskit"],
@@ -190,7 +180,6 @@ function HostLobby({ view, send }: { view: HubView; send: Send }) {
     Speed: ["taptarget", "patternpanic"],
     Sports: ["minigolf", "pool"],
   };
-  // Picking a game brings its rules and settings into view; the grid is long.
   const details = useRef<HTMLElement>(null);
   const firstSelection = useRef<string>(view.selectedGame);
   useEffect(() => {
@@ -268,7 +257,6 @@ function HostLobby({ view, send }: { view: HubView; send: Send }) {
   );
 }
 
-/** After a game ends: run it back, or go pick another. */
 function AfterGame({ view, send }: { view: HubView; send: Send }) {
   const info = GAME_INFO[view.game!.id];
   return (
@@ -283,7 +271,6 @@ function AfterGame({ view, send }: { view: HubView; send: Send }) {
   );
 }
 
-/** Phones-only rooms: anyone can bring friends in by code, QR or share link. */
 function Invite({ code }: { code: string }) {
   const [copied, setCopied] = useState(false);
   const url = typeof window !== "undefined" ? `${window.location.origin}/play/${code}` : "";
@@ -332,15 +319,12 @@ function PlayerList({ view }: { view: HubView }) {
   );
 }
 
-// ---------------------------------------------------------------------------
-
-/** The TV or host started a fresh room: one tap to follow. */
 function MovedScreen({ to }: { to: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const go = async () => {
     setBusy(true);
-    await quickJoin(to); // falls back to the join form if there's no saved name
+    await quickJoin(to);
     router.push(`/play/${to}`);
   };
   return (

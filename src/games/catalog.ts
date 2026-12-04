@@ -1,5 +1,3 @@
-// Display info for every game in the hub. Shared by the TV, phones, and server.
-
 import type { GameId } from "@/lib/hub/types";
 
 export interface GameInfo {
@@ -12,7 +10,6 @@ export interface GameInfo {
   maxPlayers: number;
   minutes: string;
   accent: string;
-  /** Hidden from the picker until it's built. */
   ready: boolean;
 }
 
@@ -152,7 +149,6 @@ export const GAMES: GameInfo[] = [
   },
 ];
 
-// Simultaneous games: every player gets the same challenge.
 GAMES.push(
   {
     id: "wordrush",

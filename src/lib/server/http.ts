@@ -62,10 +62,6 @@ export async function readJson(req: Request): Promise<Record<string, unknown>> {
   }
 }
 
-/**
- * The address phones should use to join. On a deployed site that's just the
- * request origin; in local dev a TV at "localhost" needs the Mac's LAN address.
- */
 export function joinOrigin(req: Request): string {
   if (process.env.NEXT_PUBLIC_JOIN_ORIGIN) return process.env.NEXT_PUBLIC_JOIN_ORIGIN.replace(/\/$/, "");
   const url = new URL(req.url);

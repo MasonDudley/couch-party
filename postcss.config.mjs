@@ -1,15 +1,7 @@
-// Tailwind 4 emits modern CSS (cascade layers, color-mix, @property, dvh,
-// range media queries). Smart TV browsers are often Chromium 69–94, so we
-// lower the output for them after Tailwind runs. Targets come from the
-// "browserslist" field in package.json.
-
-/** Small fixes postcss-preset-env doesn't cover. */
 const done = new WeakSet();
 const tvCompat = () => ({
   postcssPlugin: "tv-compat",
   AtRule: {
-    // Tailwind ships its @property defaults inside an @supports that only
-    // matches old Safari/Firefox. Old Chromium needs them too, so unwrap it.
     supports(rule) {
       if (rule.params.includes("margin-trim") || rule.params.includes("-moz-orient")) {
         rule.replaceWith(rule.nodes);
@@ -19,12 +11,9 @@ const tvCompat = () => ({
   Declaration(decl) {
     if (done.has(decl)) return;
     done.add(decl);
-    // dvh (Chromium 108+): add a vh fallback first.
     if (/\ddvh\b/.test(decl.value) && !decl.prev()?.value?.includes("vh")) {
       decl.cloneBefore({ value: decl.value.replace(/(\d)dvh\b/g, "$1vh") });
     }
-    // inset shorthands (Chromium 87+) → physical properties, using the same
-    // 1–4 value rules as margin.
     const parts = decl.value.split(/\s+(?![^(]*\))/);
     const [t, r = t, b = t, l = r] = parts;
     const expanded = {

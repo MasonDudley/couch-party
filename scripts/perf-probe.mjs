@@ -1,5 +1,3 @@
-// Perf probe: TV + host phone main-thread load and room-poll rate per game under CPU throttling.
-// Usage: BASE=http://localhost:3001 node scripts/perf-probe.mjs "minigolf,pool,trivia" [seconds=12] [throttle=4]
 import puppeteer from "puppeteer-core";
 import { spawn } from "node:child_process";
 
@@ -16,7 +14,6 @@ const launch = () => puppeteer.launch({
   headless: true,
   args: ["--no-sandbox"],
 });
-// Separate browsers so neither page is a throttled background tab.
 const [tvBrowser, phoneBrowser] = [await launch(), await launch()];
 const tv = await tvBrowser.newPage();
 await tv.setViewport({ width: 1920, height: 1080 });
@@ -51,7 +48,7 @@ const hub = (action) => call(`/api/rooms/${code}/action`, host.token, action);
 for (const game of list.split(",")) {
   await hub({ type: "selectGame", game });
   await hub({ type: "startGame" });
-  await sleep(6000); // past the ready countdown
+  await sleep(6000);
   const before = await Promise.all(sessions.map(metrics));
   gets[0] = gets[1] = 0;
   const t0 = await tv.evaluate(() => { window.__f = 0; window.__long = 0; const f = () => { window.__f++; requestAnimationFrame(f); }; if (!window.__loop) { window.__loop = 1; requestAnimationFrame(f); } return performance.now(); });

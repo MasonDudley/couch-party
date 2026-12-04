@@ -1,8 +1,5 @@
 "use client";
 
-// Everything a host needs occasionally lives here, behind the ⚙️ button, so
-// the main screen only shows the next action.
-
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { quickJoin } from "@/lib/client/quickJoin";
@@ -15,7 +12,6 @@ import { Choice } from "@/components/game";
 
 type Send = (a: unknown) => Promise<boolean>;
 
-/** Whether something in the host menu deserves a look (shown as a dot on ⚙️). */
 export function hostNeedsAttention(view: RoomView) {
   const offline = view.players.some((p) => !p.isHost && !p.connected);
   const game = view.game ? SCREENS[view.game.id]?.needsAttention?.(view.game.view as never) : false;
@@ -39,7 +35,6 @@ export function HostMenu({
   const [freshBusy, setFreshBusy] = useState(false);
   const router = useRouter();
 
-  // New code, same TV and settings. The host joins first so they stay host.
   const startFresh = async () => {
     if (!confirm("Start a brand-new room? Everyone gets a new code to join, and scores reset.")) return;
     setFreshBusy(true);
@@ -97,7 +92,6 @@ export function HostMenu({
             />
           </Section>
 
-          {/* Sound and the house deck belong to a TV; phones-only rooms have neither. */}
           {!view.noTv && (
             <Section title={`${view.sound.muted ? "🔇" : "🔊"} TV sound`}>
               <SoundSliders initial={view.sound} send={send} />
@@ -183,7 +177,6 @@ function SoundSliders({ initial, send }: { initial: RoomView["sound"]; send: Sen
     const next = { ...sound, ...patch };
     setLocal(next);
     if (timer.current) clearTimeout(timer.current);
-    // Sliders fire constantly while dragging; send the settled value.
     timer.current = setTimeout(() => void send({ type: "sound", patch: next }), 200);
   };
   return (
@@ -217,7 +210,6 @@ function SoundSliders({ initial, send }: { initial: RoomView["sound"]; send: Sen
   );
 }
 
-/** Host tools for people: hand over host, or remove someone who left. */
 export function ManagePlayers({ view, send }: { view: RoomView; send: Send }) {
   const others = view.players.filter((p) => !p.isHost);
   if (others.length === 0) return null;

@@ -32,7 +32,6 @@ export interface Entry {
   author: string | null;
   text?: string;
   strokes?: Stroke[];
-  /** Drawing canvas width ÷ height; older drawings are the 3:2 original. */
   aspect?: number;
 }
 export interface Chain {
@@ -206,11 +205,6 @@ export function cleanStrokes(raw: unknown): Stroke[] {
     );
   return strokes;
 }
-/**
- * Drops points that sit within `eps` of the line between their neighbours
- * (Ramer–Douglas–Peucker). Invisible at whiteboard size, and it roughly halves
- * what every room write and TV poll carries.
- */
 export function simplifyStroke(points: [number, number][], eps = 0.0015): [number, number][] {
   if (points.length < 3) return points;
   const keep = points.map((_, i) => i === 0 || i === points.length - 1);
@@ -247,27 +241,13 @@ export function cleanAspect(raw: unknown): number {
     throw new GameError("That drawing couldn't be read. Try again.");
   return Math.round(raw * 1000) / 1000;
 }
-/**
- * Phones pass on whatever is on the whiteboard (or typed in the guess box) as
- * the clock runs out, so each phase stays open briefly past zero for those
- * last-second sends.
- */
 export const DRAW_GRACE_MS = 3000;
 
-/**
- * Passes in a game: one per player, rounded down to an even number so every
- * chain ends on a guess (the punchline) rather than a drawing nobody names.
- */
 export function chainSteps(setting: number, players: number) {
   const steps = Math.min(setting || players, players);
   return Math.max(2, steps - (steps % 2));
 }
 
-/**
- * What the next player works from. A missed turn leaves a placeholder in the
- * chain, so look past it: drawers get the last word or guess, guessers get the
- * last drawing. Only if there is none yet does the placeholder come through.
- */
 export function promptFor(chain: Chain, phase: "draw" | "guess"): Entry {
   const wanted = phase === "draw" ? ["word", "guess"] : ["draw"];
   for (let i = chain.entries.length - 1; i >= 0; i--) {
@@ -285,8 +265,6 @@ function passOn(s: State, ctx: GameCtx) {
   s.chains.forEach((chain, i) => {
     const id = s.players[(i + s.step) % s.players.length];
     const seated = ctx.players.some((p) => p.id === id);
-    // Keep the original rotation slots so a removal cannot shift assignments
-    // or flip a chain's draw/guess parity. A missing slot still gets a pass.
     chain.entries.push(
       s.submissions[id] ?? { kind: "pass", author: seated ? id : null, text: seated ? "Time ran out" : "Player left" },
     );
@@ -315,8 +293,6 @@ function nextReplay(s: State, ctx: GameCtx) {
 }
 function view(s: State, viewerId: string | null, ctx: GameCtx) {
   const revealed = s.phase === "replay" || s.phase === "recap";
-  // Only the TV draws the chains. A phone just needs the chain's length, except
-  // in phones-only rooms, where its view also feeds the room screen.
   const full = viewerId === null || ctx.noTv;
   const i = viewerId ? chainFor(s, viewerId) : -1;
   const chain = i >= 0 ? s.chains[i] : null;
@@ -476,7 +452,6 @@ export const doodle: GameModule<State, Settings> = {
     throw new GameError("That action isn't available right now.", 409);
   },
   maintain(s, ctx) {
-    // A paused pass stays put even if everyone finishes; resuming moves it on.
     if ((s.phase !== "draw" && s.phase !== "guess") || s.timer.pausedMs !== null) return;
     const active = s.players.filter(
       (id) => ctx.connected(id) && ctx.players.some((p) => p.id === id),
@@ -492,7 +467,5 @@ export const doodle: GameModule<State, Settings> = {
   },
   finished: (s) => s.phase === "recap",
   winners: () => [],
-  // Submitted work and rotation slots survive a removal. passOn records a
-  // placeholder only if the removed player had not submitted this step.
   view,
 };

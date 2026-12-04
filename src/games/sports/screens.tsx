@@ -35,10 +35,6 @@ const BALL_COLORS = [
   "#309679",
   "#973f4a",
 ];
-/**
- * Server time for the board, ticking at ~30 fps only until `until` (server ms):
- * once nothing moves the board is a still picture and stops re-rendering.
- */
 function useClock(now: number, paused: boolean, until: number) {
   const [time, setTime] = useState(now);
   useEffect(() => {
@@ -58,14 +54,10 @@ function useClock(now: number, paused: boolean, until: number) {
   }, [now, paused, until]);
   return time;
 }
-// Golf bumpers move for the whole hole; a pool table only moves during a shot
-// (plus the second its sounds play in).
 const golfUntil = (g: GolfView) => (g.phase === "play" ? Infinity : 0);
 const poolUntil = (g: PoolView) => (g.shot ? g.shot.at + g.shot.duration * 1000 + 1000 : 0);
-/** The shot's outcome waits until the replay shows it. */
 const poolMessage = (g: PoolView, time: number) =>
   g.shot && time < g.shot.at + g.shot.duration * 1000 ? "Rolling…" : g.message;
-// Only the shared TV emits sports effects; pauses stop the event clock.
 function useSportsAudio(shots: (Shot | null)[], time: number, pool: boolean) {
   const heard = useRef(new Set<string>());
   useEffect(() => {
@@ -102,8 +94,6 @@ function Ready({ seconds, name }: { seconds: number | null; name: string }) {
     </div>
   );
 }
-// GamePigeon-style pull-back: a rubber band behind the ball and a dotted aim
-// line ahead of it whose length and colour track the power.
 function SlingshotGuide({
   ball,
   pull,
@@ -189,11 +179,8 @@ function Board({
   placement?: Point | null;
   onAim?: (angle: number) => void;
   onPlace?: (p: Point) => void;
-  /** Raw drag input in course coordinates; replaces onAim/onPlace when given. */
   onGesture?: (kind: "down" | "move" | "up" | "cancel", p: Point, e: React.PointerEvent) => void;
-  /** Golf slingshot: the shot direction and power (1–100) while pulling back. */
   pull?: { angle: number; power: number } | null;
-  /** The tall slingshot golf board on phones. */
   golf?: boolean;
   interactive?: boolean;
 }) {
@@ -218,7 +205,6 @@ function Board({
     if (onPlace) onPlace({ x: p.x, y: p.y });
     else if (ball && onAim) onAim(Math.atan2(p.y - ball.y, p.x - ball.x));
   };
-  // A cue guideline stops at the first object ball or cushion; it never reveals hidden rules.
   const guide: Point[] = [];
   if (ball && aim !== undefined) {
     const dx = Math.cos(aim),
@@ -304,7 +290,6 @@ function Board({
       <g
         ref={surface}
         transform={
-          // Golf phones put the tee at the bottom so you putt up the screen.
           phone
             ? golf
               ? `translate(0,${w}) rotate(-90)`
@@ -806,8 +791,6 @@ function GolfAim({
       setBusy(false);
     }
   };
-  // Slingshot putting: touch anywhere, pull back away from where you want the
-  // ball to go, and let go. Pull distance (on screen) sets the power.
   const gesture = (
     kind: "down" | "move" | "up" | "cancel",
     at: Point,
@@ -836,7 +819,6 @@ function GolfAim({
       vx = d.course.x - at.x,
       vy = d.course.y - at.y,
       a = Math.hypot(vx, vy) > 0.5 ? Math.atan2(vy, vx) : angle;
-    // Short pulls cancel, so a tap or sliding back to the start never putts.
     const pulled = pixels >= 16;
     if (kind === "move") {
       setAngle(a);

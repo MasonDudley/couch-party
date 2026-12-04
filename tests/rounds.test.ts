@@ -102,7 +102,7 @@ describe("Trivia Night", () => {
     const r = room("trivia");
     const correct = state(r).options.find((o) => o.truth)!;
     const arrived = r.clock.now;
-    r.clock.now += 2000; // two seconds of write retries
+    r.clock.now += 2000;
     applyHubAction(
       r.hub,
       { kind: "player", id: "p1" },
@@ -319,7 +319,7 @@ describe("Trivia countdown and automatic pace", () => {
 describe("round upkeep", () => {
   it("only carries the questions the game will ask", () => {
     const r = room("trivia");
-    expect(state(r).deck).toHaveLength(4); // five rounds, one on screen
+    expect(state(r).deck).toHaveLength(4);
   });
   it("accepts an answer that arrived before the deadline but saved after it", () => {
     const r = room("trivia");

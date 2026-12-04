@@ -1,6 +1,3 @@
-// Room & hub state transitions: lobby, game picker, host succession, sound,
-// trophies, and dispatching into the active game module.
-
 import { MODULES } from "@/games/modules";
 import { GameError, obj, str } from "./kit";
 import type { GameCtx, GameModule } from "./module";
@@ -8,9 +5,7 @@ import type { Actor, GameId, HouseSaveCard, HubState, Presence, SoundLevels } fr
 
 export const MAX_PLAYERS = 12;
 export const CONNECTED_MS = 15_000;
-/** How long an offline host keeps host while the room is waiting on them. */
 export const HOST_GRACE_MS = 30_000;
-/** …and while a game runs on its own clock (phones lock during long debates). */
 export const HOST_GRACE_PLAYING_MS = 120_000;
 export const NAME_MAX = 16;
 export const DEFAULT_SOUND: SoundLevels = { music: 0.45, sfx: 0.7, muted: false };
@@ -21,7 +16,6 @@ export function moduleFor(id: GameId): GameModule {
   return m;
 }
 
-/** Normalize saved settings, including partial settings from older rooms. */
 export function settingsFor(hub: HubState, id: GameId) {
   const m = moduleFor(id);
   return m.patchSettings(structuredClone(m.defaultSettings), hub.gameSettings[id]);
@@ -200,7 +194,6 @@ export function applyHubAction(hub: HubState, actor: Actor, raw: unknown, c: Hub
     case "endGame": {
       requireHost(hub, actor);
       if (!hub.game || !running) return;
-      // The host may end without crowning anyone (e.g. a game cut short).
       if (a.award === false) hub.game.awarded = true;
       moduleFor(hub.game.id).end(hub.game.state, ctx);
       awardTrophies(hub);
@@ -215,8 +208,6 @@ export function applyHubAction(hub: HubState, actor: Actor, raw: unknown, c: Hub
 
     case "game": {
       if (!hub.game) throw new GameError("No game is running.", 409);
-      // Phones tag game actions with the game they were looking at, so a late or
-      // retried request can't land in the next game once its phase ids line up.
       if (a.gameNumber !== undefined && a.gameNumber !== hub.gameNumber) {
         throw new GameError("That game has ended.", 409);
       }
@@ -239,7 +230,7 @@ export function applyHubAction(hub: HubState, actor: Actor, raw: unknown, c: Hub
       requireHost(hub, actor);
       const id = str(a.playerId);
       if (id === hub.hostId) throw new GameError("Pass host to someone else before leaving.");
-      if (!hub.players.some((p) => p.id === id)) return; // already gone
+      if (!hub.players.some((p) => p.id === id)) return;
       hub.players = hub.players.filter((p) => p.id !== id);
       if (hub.awayHostId === id) hub.awayHostId = null;
       if (hub.game) moduleFor(hub.game.id).onPlayerRemoved?.(hub.game.state, id, makeCtx(hub, c.presence, c.now));
@@ -282,10 +273,6 @@ export function applyHubAction(hub: HubState, actor: Actor, raw: unknown, c: Hub
   }
 }
 
-/**
- * Whether the room is stuck until the host acts: the lobby, a finished game, a
- * paused timer, or a step with no clock (reveals the host advances).
- */
 function waitingOnHost(hub: HubState, presence: Presence, now: number) {
   if (!hub.game) return true;
   const m = moduleFor(hub.game.id);
@@ -294,7 +281,6 @@ function waitingOnHost(hub: HubState, presence: Presence, now: number) {
   return Boolean(meta.hostCue) || meta.pausedMs !== null || meta.endsAt === null;
 }
 
-/** Presence- and time-driven upkeep: host succession, game timers, trophies. */
 export function maintainHub(hub: HubState, presence: Presence, now: number) {
   if (hub.players.length > 0) {
     const away = hub.awayHostId ? hub.players.find((p) => p.id === hub.awayHostId) : undefined;
@@ -303,7 +289,6 @@ export function maintainHub(hub: HubState, presence: Presence, now: number) {
       hub.hostId = [...hub.players].sort((a, b) => a.joinedAt - b.joinedAt)[0].id;
       hub.hostAwaySince = null;
     } else if (away && away.id !== hub.hostId && isConnected(presence, away.id, now)) {
-      // The original host is back: hand host back to them.
       hub.hostId = away.id;
       hub.awayHostId = null;
       hub.hostAwaySince = null;
@@ -316,7 +301,6 @@ export function maintainHub(hub: HubState, presence: Presence, now: number) {
         .filter((p) => p.id !== hub.hostId && isConnected(presence, p.id, now))
         .sort((a, b) => a.joinedAt - b.joinedAt)[0];
       if (next) {
-        // Remember the first host who dropped, not a stand-in who also dropped.
         hub.awayHostId ??= hub.hostId;
         hub.hostId = next.id;
         hub.hostAwaySince = null;

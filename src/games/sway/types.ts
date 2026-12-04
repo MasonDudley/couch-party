@@ -1,5 +1,3 @@
-// Sway: the debate game. Types for its state inside the hub.
-
 import type { Timer } from "@/lib/hub/kit";
 
 export type Side = "A" | "B";
@@ -11,17 +9,13 @@ export interface Card {
   id: string;
   deck: string;
   format: Format;
-  /** Position cards: the statement. */
   text?: string;
-  /** Versus cards: the two sides. */
   sideA?: string;
   sideB?: string;
-  /** Optional scenario, condition, or context line. */
   context?: string;
   heat: Heat;
   notes?: string;
   source: CardSource;
-  /** Custom cards only. Never sent to clients unless the author is revealed. */
   authorId?: string;
   houseCardId?: string;
 }
@@ -37,7 +31,6 @@ export interface Settings {
   mode: Mode;
   decks: string[];
   maxHeat: Heat;
-  /** 0 means "play every card in the pool". */
   rounds: number;
   timerPreset: TimerPreset;
   crowd: {
@@ -49,7 +42,6 @@ export interface Settings {
   useHouseDeck: boolean;
   keepThreshold: KeepThreshold;
   authorReveal: AuthorReveal;
-  /** 0 means automatic: 1 in a room of 3 or fewer, otherwise 2. */
   skipThreshold: number;
 }
 
@@ -75,7 +67,6 @@ export interface RoundResult {
   finalB: number;
   movedToA: number;
   movedToB: number;
-  /** playerId -> points earned this round. */
   awards: Record<string, { persuasion: number; openness: number }>;
 }
 
@@ -93,7 +84,6 @@ export interface Round {
   card: Card;
   openingVotes: Record<string, Side>;
   finalVotes: Record<string, Side>;
-  /** Players allowed to vote this round (everyone present when it started). */
   participants: string[];
   skipRequests: string[];
   reports: string[];
@@ -112,7 +102,6 @@ export interface HistoryEntry {
 export interface SwayState {
   settings: Settings;
   phase: Phase;
-  /** Increments on every phase change. Host actions carry it to stay idempotent. */
   phaseId: number;
   timer: Timer;
   stats: Record<string, Stats>;

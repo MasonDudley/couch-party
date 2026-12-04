@@ -409,7 +409,7 @@ describe("Replay payloads and idle tables", () => {
     expect((r.view("p1").game!.view as PoolView).shot!.frames).toHaveLength(frames);
     r.tick(s.shot!.duration * 1000 + 2000);
     expect((r.view("p1").game!.view as PoolView).shot!.frames).toEqual([]);
-    expect(s.shot!.frames).toHaveLength(frames); // the stored shot is untouched
+    expect(s.shot!.frames).toHaveLength(frames);
   });
   it("drops golf replay frames from views once the ball has stopped", () => {
     const r = room("minigolf");

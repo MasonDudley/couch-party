@@ -1,6 +1,3 @@
-// Sway's screens were written against a single combined view; this rebuilds
-// that shape from the hub view plus Sway's own view.
-
 import type { HubView } from "@/lib/hub/view";
 import type { Settings, Side } from "./types";
 import type { PublicCard, RecapView, SwayView } from "./view";

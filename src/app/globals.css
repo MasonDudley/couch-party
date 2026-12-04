@@ -49,9 +49,7 @@ body {
   letter-spacing: -0.02em;
 }
 
-/* Ambient background for the shared display. */
 .stage {
-  /* Fallback for TV browsers without color-mix(). */
   background:
     radial-gradient(60vw 60vw at 0% 0%, rgba(255, 95, 162, 0.2), transparent 60%),
     radial-gradient(50vw 50vw at 100% 100%, rgba(110, 139, 255, 0.18), transparent 60%),
@@ -147,7 +145,6 @@ select:focus-visible {
   border-radius: 1.25rem;
 }
 
-/* Motion */
 @keyframes pop-in {
   0% { transform: scale(0.85) translateY(12px); opacity: 0; }
   60% { transform: scale(1.03); opacity: 1; }
@@ -351,7 +348,6 @@ select:focus-visible {
   .shine::after { display: none; }
 }
 
-/* A shared stage for questions, answers, and reveals. */
 .game-kicker { font-size: clamp(0.9rem, 1.4vw, 1.5rem); font-weight: 700; text-transform: uppercase; letter-spacing: .18em; color: var(--muted); }
 .game-title { font-family: var(--font-display), sans-serif; font-size: clamp(2rem, 4.5vw, 5rem); font-weight: 800; line-height: 1.12; overflow-wrap: anywhere; }
 .tv-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; min-height: 0; overflow-y: auto; align-content: start; }
@@ -375,7 +371,6 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outlin
   .tv-lobby .room-code { font-size: 3rem; }
 }
 
-/* Touch-first competitive boards. Fixed cells keep gestures predictable. */
 .letter-board {display:grid;gap:6px;width:100%;max-width:540px;margin-inline:auto;}
 .letter-cell {position:relative;aspect-ratio:1;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);font-family:var(--font-display),sans-serif;font-size:clamp(1.15rem,6vw,2rem);font-weight:800;touch-action:manipulation;user-select:none;}
 .letter-cell:disabled {opacity:1;}
@@ -409,7 +404,6 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outlin
 @media(max-width:900px){.arcade-tv-play{grid-template-columns:minmax(0,1fr) 150px;gap:20px;}}
 @media(prefers-reduced-motion:reduce){.pattern-pad.lit{transform:none;box-shadow:none;}}
 
-/* Shared physical game surface. Phone boards rotate into portrait for precise aiming. */
 .sports-board {display:block;width:100%;max-height:53vh;aspect-ratio:2/1;user-select:none;overflow:visible;}
 .sports-board.phone-board {height:clamp(220px,calc(100svh - 440px),620px);width:auto;max-width:100%;max-height:none;aspect-ratio:1/2;margin:0 auto;touch-action:none;}
 .sports-board.phone-board.golf-board {height:clamp(320px,calc(100svh - 250px),1100px);}
@@ -436,7 +430,6 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outlin
 .pool-ball-strip>span.sunk {opacity:.25;filter:grayscale(1);text-decoration:line-through;}
 @media (max-width:600px) {.sports-tv {grid-template-columns:1fr}.sports-tv>aside {display:none;}}
 
-/* Arcade TV centerpieces and the live race board. */
 .tv-letter-board {width:min(100%,58vh);max-height:none;}
 .tv-letter-board .letter-cell {font-size:clamp(1.5rem,5.4vh,4rem);border-radius:14px;}
 .tv-big-tile {display:grid;place-items:center;width:28vh;height:28vh;border-radius:2rem;background:var(--accent);color:var(--bg);font-family:var(--font-display),sans-serif;font-size:20vh;font-weight:800;line-height:1;box-shadow:0 1.5rem 4rem color-mix(in oklab,var(--accent) 35%,transparent);}

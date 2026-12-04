@@ -11,7 +11,6 @@ export default function Join() {
   const [starting, setStarting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
-  // Phones-only room: whoever starts it joins first and becomes the host.
   async function startWithoutTv() {
     setStarting(true);
     setProblem(null);

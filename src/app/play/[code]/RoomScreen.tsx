@@ -1,11 +1,5 @@
 "use client";
 
-// Phones-only rooms: every phone carries a small copy of the TV ("the room
-// screen"). It's the real TV layout rendered in a fixed-size frame and scaled to
-// fit, so every game works without a phone-specific results screen. Tap it to
-// fill the phone sideways. The frame doesn't fetch anything itself: this page
-// hands it the snapshots it already has.
-
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { HubView } from "@/lib/hub/view";
 import { ROOM_SCREEN_READY, ROOM_SCREEN_VIEW } from "@/lib/client/roomScreen";
@@ -36,7 +30,6 @@ export function RoomScreen({
     );
   }, []);
 
-  // A newly mounted frame says it's ready; answer with the current snapshot.
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (e.origin !== window.location.origin || e.source !== iframe.current?.contentWindow) return;
@@ -45,7 +38,6 @@ export function RoomScreen({
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, [post]);
-  // …and every fresh snapshot after that.
   useEffect(() => {
     latest.current = { view, serverNow };
     post();
@@ -91,8 +83,6 @@ export function RoomScreen({
     } catch {}
   };
 
-  // Games that already draw their own board on the phone (golf, pool) only get a
-  // button; an inline copy would push the controls over the board.
   if (!inline && !full)
     return (
       <button className="btn btn-ghost min-h-11 w-full text-base" onClick={() => setFull(true)}>
@@ -107,8 +97,6 @@ export function RoomScreen({
       </button>
     );
 
-  // Full screen: fill the phone sideways. In portrait we rotate the frame so
-  // people just turn their phone.
   const portrait = viewport.h > viewport.w;
   const long = Math.max(viewport.w, viewport.h);
   const short = Math.min(viewport.w, viewport.h);

@@ -32,7 +32,6 @@ export interface State {
   actions: Record<string, string>;
   votes: Record<string, string>;
   intel: Record<string, { target: string; mafia: boolean }>;
-  /** Every investigation, so the detective doesn't have to remember them. */
   intelLog?: Record<string, { day: number; target: string; mafia: boolean }[]>;
   eliminated: string | null;
   message: string;
@@ -80,7 +79,6 @@ export function plurality(votes: Record<string, string>): string | null {
     ? sorted[0][0]
     : null;
 }
-/** True when "spare everyone" won the day vote outright. */
 function sparedByVote(votes: Record<string, string>) {
   const counts = new Map<string, number>();
   for (const id of Object.values(votes)) counts.set(id, (counts.get(id) ?? 0) + 1);
@@ -221,7 +219,6 @@ function view(s: State, viewerId: string | null) {
               ? (s.intel[viewerId] ?? null)
               : null,
           intelHistory: role === "detective" ? (s.intelLog?.[viewerId] ?? []) : [],
-          /** Mafia see where their teammates are aiming, so they can agree. */
           teamPicks:
             role === "mafia" && s.phase === "night"
               ? Object.fromEntries(
@@ -347,7 +344,7 @@ export const mafia: GameModule<State, Settings> = {
     throw new GameError("That action isn't available right now.", 409);
   },
   maintain(s, ctx) {
-    if (s.timer.pausedMs !== null) return; // a paused step waits for the host
+    if (s.timer.pausedMs !== null) return;
     const active = s.alive.filter((id) => ctx.connected(id));
     if (
       s.phase === "roles" &&
