@@ -23,9 +23,6 @@ const LETTERS = ["A", "B", "C"];
 const player = (hub: HubView, id: string | null) =>
   hub.players.find((p) => p.id === id);
 
-// ---------------------------------------------------------------------------
-// TV
-
 export function TwoTruthsTv({
   hub,
   game: g,
@@ -194,9 +191,6 @@ function pointsFor(g: TwoTruthsView) {
   return gains;
 }
 
-// ---------------------------------------------------------------------------
-// Phone
-
 export function TwoTruthsPhone({
   hub,
   game: g,
@@ -318,7 +312,6 @@ export function TwoTruthsPhone({
     );
   }
 
-  // Reveal
   return (
     <>
       {me?.isAuthor ? (
@@ -481,9 +474,6 @@ function WriteForm({
     </form>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Settings
 
 export function TwoTruthsSettings({
   settings,

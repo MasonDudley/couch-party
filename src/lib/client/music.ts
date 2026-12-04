@@ -1,9 +1,5 @@
 "use client";
 
-// Original, procedurally played background music. A tiny step sequencer drives
-// synthesized drums, bass, pads, and plucks; each game phase maps to a mood.
-// Everything is generated live, so there are no files and no licensing.
-
 import { audioGraph } from "./sound";
 import { musicSelection, type MusicScene } from "./soundtracks";
 
@@ -18,28 +14,26 @@ interface Chord {
 
 interface Song {
   bpm: number;
-  chords: Chord[]; // one per bar
-  /** Called for each 16th-note step. */
+  chords: Chord[];
   step: (s: StepCtx) => void;
 }
 
 interface StepCtx {
   t: number;
-  step: number; // 0-15 within the bar
+  step: number;
   bar: number;
   chord: Chord;
   stepDur: number;
   urgent: boolean;
 }
 
-// Chord shapes (MIDI). Roots sit in the bass register.
-const C = { root: 36, notes: [60, 64, 67, 71] }; // Cmaj7
-const Am = { root: 33, notes: [57, 60, 64, 67] }; // Am7
-const Dm = { root: 38, notes: [62, 65, 69, 72] }; // Dm7
-const G = { root: 31, notes: [59, 62, 65, 67] }; // G7
-const F = { root: 41 - 12, notes: [57, 60, 65, 69] }; // Fmaj7 (voiced around A3)
-const Gs = { root: 31, notes: [55, 59, 62, 67] }; // G
-const E = { root: 28, notes: [56, 59, 62, 64] }; // E7sus-ish, for tension
+const C = { root: 36, notes: [60, 64, 67, 71] };
+const Am = { root: 33, notes: [57, 60, 64, 67] };
+const Dm = { root: 38, notes: [62, 65, 69, 72] };
+const G = { root: 31, notes: [59, 62, 65, 67] };
+const F = { root: 41 - 12, notes: [57, 60, 65, 69] };
+const Gs = { root: 31, notes: [55, 59, 62, 67] };
+const E = { root: 28, notes: [56, 59, 62, 64] };
 
 let mood: Mood = "off";
 let scene: MusicScene = "menu";
@@ -53,9 +47,6 @@ let nextTime = 0;
 let stepIndex = 0;
 let moodGain: GainNode | null = null;
 let tone: BiquadFilterNode | null = null;
-
-// ---------------------------------------------------------------------------
-// Instruments
 
 function out() {
   const g = audioGraph();
@@ -197,14 +188,10 @@ function bell(t: number, note: number, gain = 0.05) {
   synth(t, note + 12, 0.3, { type: "sine", gain: gain * 0.4, cutoff: 8000 });
 }
 
-// ---------------------------------------------------------------------------
-// Songs
-
 const pick = <T>(arr: T[], i: number) =>
   arr[((i % arr.length) + arr.length) % arr.length];
 
 const SONGS: Record<Exclude<Mood, "off">, Song> = {
-  // Laid-back, friendly groove while people join.
   lobby: {
     bpm: 98,
     chords: [C, Am, Dm, G],
@@ -221,7 +208,6 @@ const SONGS: Record<Exclude<Mood, "off">, Song> = {
       }
     },
   },
-  // Quiet, ticking suspense while votes come in.
   vote: {
     bpm: 92,
     chords: [Am, Am, F, E],
@@ -240,7 +226,6 @@ const SONGS: Record<Exclude<Mood, "off">, Song> = {
         });
     },
   },
-  // Driving, energetic debate music. Gets busier when time is short.
   debate: {
     bpm: 120,
     chords: [Am, F, C, Gs],
@@ -268,7 +253,6 @@ const SONGS: Record<Exclude<Mood, "off">, Song> = {
       if (hot && step === 14) snare(t, 0.12);
     },
   },
-  // Bright and bouncy for reveals and keep votes.
   reveal: {
     bpm: 108,
     chords: [C, Gs, Am, F],
@@ -282,7 +266,6 @@ const SONGS: Record<Exclude<Mood, "off">, Song> = {
       if (step % 4 === 0) bell(t, pick(chord.notes, step / 4) + 12, 0.035);
     },
   },
-  // Celebratory finale.
   recap: {
     bpm: 124,
     chords: [C, Am, F, Gs],
@@ -312,8 +295,6 @@ const SONGS: Record<Exclude<Mood, "off">, Song> = {
   },
 };
 
-// Game-specific arrangements. Eight-bar phrasing and three melodic motifs keep
-// longer rounds from sounding like the same one-bar loop.
 function arrangement(next: Exclude<Mood, "off">): Song {
   const { profile: p, variant } = musicSelection(scene, sceneSeed);
   const reveal = next === "reveal" || next === "recap";
@@ -372,7 +353,6 @@ function arrangement(next: Exclude<Mood, "off">): Song {
           sparse ? 0.1 : 0.17,
           hot ? 850 : 450,
         );
-      // Leave room for voices, especially Mafia night and social discussion.
       const interval = p.density < 0.4 ? 8 : quiet ? 4 : 2;
       if (step % interval === 0 && (section !== 2 || reveal || hot)) {
         const note =
@@ -391,7 +371,6 @@ function arrangement(next: Exclude<Mood, "off">): Song {
   };
 }
 
-/** Stable per game/menu visit; polling never restarts a song. */
 export function setMusicScene(next: MusicScene, seed: string) {
   if (scene === next && sceneSeed === seed) return;
   scene = next;
@@ -401,14 +380,10 @@ export function setMusicScene(next: MusicScene, seed: string) {
   setMood(current);
 }
 
-// ---------------------------------------------------------------------------
-// Transport
-
 function schedule() {
   const g = audioGraph();
   if (!g || !song) return;
   const stepDur = 60 / song.bpm / 4;
-  // Skip ahead after a stall (tab hidden, debugger) instead of bursting notes.
   if (nextTime < g.ctx.currentTime - 0.2) nextTime = g.ctx.currentTime + 0.05;
   while (nextTime < g.ctx.currentTime + 0.15) {
     const bar = Math.floor(stepIndex / 16);
@@ -439,7 +414,6 @@ function fadeTo(value: number, seconds: number) {
   moodGain.gain.linearRampToValueAtTime(value, t + seconds);
 }
 
-/** Switch the background music to a mood (crossfades; no-op if unchanged). */
 export function setMood(next: Mood) {
   if (next === mood) return;
   const version = ++transition;
@@ -448,7 +422,7 @@ export function setMood(next: Mood) {
   if (!g) return;
   fadeTo(0, 0.45);
   setTimeout(() => {
-    if (version !== transition || mood !== next) return; // newer scene or phase wins
+    if (version !== transition || mood !== next) return;
     song =
       next === "off"
         ? null
@@ -467,19 +441,16 @@ export function setMood(next: Mood) {
   }, 480);
 }
 
-/** Last-seconds intensity: opens the filter and adds layers. */
 export function setUrgent(value: boolean) {
   urgent = value;
 }
 
-/** Ducks the music while the host has paused the clock. */
 export function setPaused(value: boolean) {
   if (value === paused) return;
   paused = value;
   if (song) fadeTo(level(), 0.4);
 }
 
-/** Briefly dips the music under a sound effect. */
 export function duck(seconds = 0.8) {
   const o = out();
   if (!o || !moodGain || !song) return;
@@ -490,7 +461,6 @@ export function duck(seconds = 0.8) {
   moodGain.gain.linearRampToValueAtTime(level(), t + seconds);
 }
 
-/** Restart playback after audio is unlocked (the mood may have been set before). */
 export function resumeMusic() {
   const current = mood;
   if (current === "off" || song) return;

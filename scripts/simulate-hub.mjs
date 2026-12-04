@@ -1,6 +1,3 @@
-// Plays every new game through the real HTTP API in one room. Never reads server
-// state or answer keys, and never modifies a house deck. Optional QA seats are
-// saved with owner-only permissions for browser verification.
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 const BASE = process.argv[2] ?? "http://localhost:3001";
@@ -138,8 +135,6 @@ try {
           }
         else await advance();
       } else if (id === "mafia") {
-        // Drive all stages while choosing deterministic opponents; enough cycles
-        // eventually eliminate a team. Both win conditions are unit-tested.
         if (g.phase === "roles") await advance();
         else if (g.phase === "night") {
           for (const s of seats) {

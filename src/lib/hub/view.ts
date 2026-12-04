@@ -1,6 +1,3 @@
-// The hub-level snapshot every screen receives; the running game adds its own
-// per-viewer view underneath (`game.view`).
-
 import { DEFAULT_SOUND, isConnected, makeCtx, moduleFor, settingsFor } from "./engine";
 import type { GameView } from "./module";
 import type { Actor, GameId, HubState, Presence, SoundLevels } from "./types";
@@ -26,10 +23,8 @@ export interface HubView {
   sound: SoundLevels;
   movedTo: string | null;
   allowLateJoin: boolean;
-  /** No shared TV: phones show the room screen themselves. */
   noTv: boolean;
   selectedGame: GameId;
-  /** Settings of the selected (or running) game. */
   settings: unknown;
   gameNumber: number;
   game: null | {

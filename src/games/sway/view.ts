@@ -1,6 +1,3 @@
-// Sway's per-viewer snapshot. This is its privacy boundary: nothing here may
-// leak another player's vote, a hidden author, or moderation detail.
-
 import type { GameCtx, GameMeta } from "@/lib/hub/module";
 import type { Mood } from "@/lib/client/music";
 import { DECKS } from "@/content";
@@ -25,9 +22,7 @@ export interface SwayPlayer {
   score: number;
   persuasion: number;
   openness: number;
-  /** Joined mid-round; votes from the next card. */
   spectator: boolean;
-  /** Has finished the current input step. */
   done: boolean;
 }
 
@@ -233,7 +228,6 @@ export function buildSwayView(state: SwayState, viewerId: string | null, ctx: Ga
     (state.phase === "keep" && state.settings.authorReveal !== "never");
   const result = round?.result;
   const meta: GameMeta = {
-    // Keep-vote resolution changes the screen too, so include it.
     stageKey: `${state.phase}:${round?.card.id ?? ""}:${round?.keep?.resolved ? "kept" : ""}`,
     mood: MOODS[state.phase],
     cue:

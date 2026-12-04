@@ -1,8 +1,5 @@
 "use client";
 
-// House deck list + editor. Works against either /api/house (deck key) or
-// /api/rooms/[code]/house (host seat), which share the same request shapes.
-
 import { useEffect, useState } from "react";
 import { DECKS } from "@/content";
 import type { Card, Heat } from "@/games/sway/types";

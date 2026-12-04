@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { act, createElement, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,7 +16,6 @@ function Probe({ code }: { code: string }) {
 }
 async function render(code: string) { await act(async () => root.render(createElement(Probe, { code }))); }
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-// The room and action routes wrap their snapshot as { view } (see src/app/api/rooms).
 const viewResponse = (view: unknown) => response({ view });
 function deferred<T>() {
   let resolve!: (value: T) => void;

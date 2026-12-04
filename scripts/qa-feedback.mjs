@@ -1,10 +1,3 @@
-// Browser QA for the post-game feedback sticker in a phones-only room: a host
-// phone and a guest phone (real UI) plus bots play games to the end. Checks the
-// sticker appears on both phones, that sending and skipping work, and that the
-// leaderboard and host buttons stay usable. Screenshots: /tmp/qa/feedback/.
-//
-// Usage: BASE=http://localhost:3001 node scripts/qa-feedback.mjs [games=quicksort,taptarget,trivia]
-// Needs an in-memory server (empty Supabase variables) so /api/feedback is open.
 import assert from "node:assert/strict";
 import puppeteer from "puppeteer-core";
 import { spawn } from "node:child_process";
@@ -24,7 +17,6 @@ const browser = await puppeteer.launch({
 });
 const problems = [];
 async function newPhone(label) {
-  // Separate contexts: each phone keeps its own seat in localStorage.
   const page = await (await browser.createIncognitoBrowserContext()).newPage();
   page.on("pageerror", (e) => problems.push(`${label} pageerror: ${e.message}`));
   page.on("console", (m) => m.type() === "error" && !/WebSocket|favicon|404/.test(m.text()) && problems.push(`${label}: ${m.text().slice(0, 200)}`));
@@ -49,7 +41,6 @@ async function join(page, code, name) {
   await sleep(1500);
 }
 
-// Host starts a phones-only room from /join; a guest joins by link.
 const host = await newPhone("host");
 await host.goto(BASE + "/join", { waitUntil: "networkidle2" });
 await clickText(host, "phones-only room");
@@ -73,7 +64,6 @@ const api = (path, body) =>
 const hub = (a) => api(`/api/rooms/${code}/action`, a);
 
 const visible = (page) => page.$(STICKER).then(Boolean);
-/** The element at the center of `xpath` is that element (nothing covers it). */
 const reachable = (page, xpath) =>
   page.evaluate((xp) => {
     const el = document.evaluate(xp, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
@@ -106,7 +96,6 @@ async function playToEnd(id, viaUi) {
   await guest.waitForSelector(STICKER, { timeout: 15000 });
   await shot(host, `${id}-1-host-sticker`);
   await shot(guest, `${id}-1-guest-sticker`);
-  // The room screen's leaderboard and the host's buttons stay reachable with the sticker up.
   assert.ok(await reachable(host, `//button[contains(., 'again')]`), "Play again is covered by the sticker");
   assert.ok(await reachable(guest, "//*[@aria-label='Open the room screen full size']"), "room screen is covered");
   return view;
@@ -126,7 +115,6 @@ async function skip(page) {
 }
 
 try {
-  // 1. Guest sends a bug report; host skips and plays again from their phone.
   await playToEnd(games[0]);
   await send(guest, "Bug", "QA: the sort timer felt short");
   await skip(host);
@@ -147,7 +135,6 @@ try {
   await clickText(host, "Pick another game");
   await sleep(1500);
 
-  // 2. Everyone skips.
   await playToEnd(games[1]);
   await skip(host);
   await skip(guest);
@@ -155,7 +142,6 @@ try {
   await clickText(host, "Pick another game");
   await sleep(1500);
 
-  // 3. Host requests a game; the guest ignores the sticker and the next game simply clears it.
   await playToEnd(games[2]);
   await send(host, "Game request", "QA: please add Codenames");
   await clickText(host, "again");
@@ -174,7 +160,6 @@ try {
   await admin.waitForFunction(() => document.body.innerText.includes("submission"), { timeout: 10000 });
   await shot(admin, "admin-all");
   await clickText(admin, "Bug");
-  // Earlier runs may have left entries in memory; only bugs should remain listed.
   await admin.waitForFunction(() => {
     const items = [...document.querySelectorAll("main li")].map((li) => li.innerText);
     return items.length > 0 && items.every((t) => t.includes("Bug"));

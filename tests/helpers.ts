@@ -1,4 +1,3 @@
-// Test helpers: a hub room with N players and a controllable clock.
 import { addPlayer, applyHubAction, createHubState, maintainHub } from "@/lib/hub/engine";
 import { buildHubView } from "@/lib/hub/view";
 import type { HubState, Presence } from "@/lib/hub/types";
@@ -9,10 +8,8 @@ export interface TestRoom {
   present(except?: string[]): Presence;
   act(who: string, action: unknown, presence?: Presence): void;
   game(who: string, action: unknown, presence?: Presence): void;
-  /** Current game state (typed by the caller). */
   state<T>(): T;
   view(who: string | "display"): ReturnType<typeof buildHubView>;
-  /** Advance time; everyone except `away` counts as connected at the new time. */
   tick(ms: number, away?: string[]): void;
 }
 

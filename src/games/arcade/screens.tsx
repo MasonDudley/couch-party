@@ -133,7 +133,6 @@ function useLocalDraft<T>(
   );
   return [value, update] as const;
 }
-/** Serialize autosaves so an older request cannot overwrite a newer arrangement. */
 function useAutosave<T>(
   initial: T,
   send: (value: T, final: boolean) => Promise<boolean>,
@@ -261,7 +260,6 @@ export function ArcadeTv({
     </div>
   );
 }
-/** The shared centerpiece on the TV while phones play. Never shows answers. */
 function TvStage({ g, study }: { g: ArcadeView; study: boolean }) {
   const boardSize =
     g.id === "wordrush"
@@ -376,7 +374,6 @@ function WordTiles({ word, accent = false }: { word: string; accent?: boolean })
     </div>
   );
 }
-/** Live race: everyone's progress as bars. Counts only, no answers. */
 function RaceBoard({ hub, g }: { hub: HubView; g: ArcadeView }) {
   const rows = g.progress
     .map((r) => ({ ...r, player: hub.players.find((p) => p.id === r.id) }))
@@ -410,7 +407,6 @@ function RaceBoard({ hub, g }: { hub: HubView; g: ArcadeView }) {
     </ol>
   );
 }
-/** "Ava takes round 2" / "Ava and Ben tie round 2" from this round's gains. */
 function roundHeadline(hub: HubView, g: ArcadeView) {
   const best = Math.max(0, ...Object.values(g.gains));
   if (best <= 0) return `Round ${g.round}: nobody scored`;
@@ -516,7 +512,6 @@ function ArcadeReveal({
     </div>
   );
 }
-/** A finished crossword, cropped to the tiles actually placed on the 9×9 board. */
 function CroppedTiles({ layout, letters }: { layout: number[]; letters: string[] }) {
   const cells = layout.filter((c) => c >= 0);
   const rows = cells.map((c) => Math.floor(c / 9)),
@@ -543,7 +538,6 @@ function CroppedTiles({ layout, letters }: { layout: number[]; letters: string[]
     </div>
   );
 }
-/** What everyone was working toward this round, shown once above the results. */
 function SharedAnswer({ g }: { g: ArcadeView }) {
   if (g.id === "memorydash")
     return (
@@ -887,9 +881,6 @@ function WordRush({ g, send }: { g: ArcadeView; send: SendFn }) {
     const word = pathRef.current.map((i) => g.board[i]).join("");
     setFeedback("");
     const ok = await send({ type: "word", path: pathRef.current });
-    // A rejected word shows the server's reason as a small top toast that taps
-    // pass through, plus a note here by the word list; either way the board
-    // resets so the next trace starts clean.
     setFeedback(
       !ok
         ? `✗ ${word.toUpperCase()} · not accepted`

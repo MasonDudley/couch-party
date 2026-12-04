@@ -1,7 +1,5 @@
 "use client";
 
-// Sway's screens on the shared display.
-
 import { useEffect, useState } from "react";
 import type { HubView } from "@/lib/hub/view";
 import {
@@ -31,7 +29,6 @@ export function SwayTv({ hub, game, seconds, paused }: { hub: HubView; game: Swa
   );
 }
 
-/** A quick "Card 3 of 5" swoosh before each new card deals in. */
 function CardIntro({ number, total }: { number: number; total: number }) {
   return (
     <div className="card-intro" aria-hidden>
@@ -220,7 +217,6 @@ function Result({ view }: { view: RoomView }) {
   const byId = Object.fromEntries(view.players.map((p) => [p.id, p]));
   const gains = Object.fromEntries(round.awards.map((a) => [a.id, a.persuasion + a.openness]));
 
-  // Show the opening split first, then morph into the final split.
   const [after, setAfter] = useState(false);
   useEffect(() => {
     const t = setTimeout(() => setAfter(true), 1300);
@@ -290,7 +286,6 @@ function Result({ view }: { view: RoomView }) {
   );
 }
 
-/** Starts in the pre-round order, then glides into the new standings. */
 function Scoreboard({
   players,
   gains,
@@ -400,7 +395,6 @@ function Recap({ view }: { view: RoomView }) {
   if (r.kept.length) tiles.push({ icon: "🗃️", title: "New house cards", body: `${r.kept.length} added to your house deck` });
 
   const podium = r.scores.slice(0, 3);
-  // Display order: 2nd, 1st, 3rd.
   const order = [podium[1], podium[0], podium[2]].filter(Boolean);
   const heights: Record<number, string> = { 0: "h-40", 1: "h-28", 2: "h-20" };
 
@@ -415,7 +409,6 @@ function Recap({ view }: { view: RoomView }) {
           <div className="flex items-end justify-center gap-6 pt-2">
             {order.map((p) => {
               const place = podium.indexOf(p);
-              // Tied players share a place number.
               const rank = 1 + r.scores.filter((x) => x.score > p.score).length;
               return (
                 <div key={p.id} className="flex w-44 flex-col items-center gap-2">

@@ -8,7 +8,6 @@ import type { Settings, SettingsPatch } from "./types";
 
 type SendHub = (a: unknown) => Promise<boolean>;
 
-/** Host's lobby setup for Sway. */
 export function SwaySettings({ hub, settings, sendHub }: { hub: HubView; settings: unknown; sendHub: SendHub }) {
   const s = settings as Settings;
   const view = hub;

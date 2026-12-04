@@ -1,9 +1,5 @@
 "use client";
 
-// Open the site on a TV and a room appears with its QR code. Phones and tablets
-// are sent to /join (which has a "This is the TV" button in case we guess wrong).
-// Laptops and desktops could be either, so they get two big buttons.
-
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";

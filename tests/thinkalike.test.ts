@@ -32,14 +32,14 @@ describe("think alike", () => {
       groupAnswers({ a: "x", b: "x", c: "y", d: "z", e: "z" }),
       true,
     );
-    expect(herd.herd).toBeNull(); // x and z tie at 2
+    expect(herd.herd).toBeNull();
     expect(herd.sheepTo).toBe("c");
     const clear = score(
       groupAnswers({ a: "x", b: "x", c: "x", d: "y", e: "z" }),
       true,
     );
     expect(clear.gains).toEqual({ a: 1, b: 1, c: 1 });
-    expect(clear.sheepTo).toBeNull(); // two lone answers → nobody
+    expect(clear.sheepTo).toBeNull();
   });
 
   it("plays a round end to end with a host merge", () => {
@@ -50,7 +50,7 @@ describe("think alike", () => {
     r.act("p0", { type: "startGame" });
     expect(st(r).phase).toBe("answer");
     answerAll(r, { p0: "Dog", p1: "dogs", p2: "puppy", p3: "cat" });
-    expect(st(r).phase).toBe("group"); // closes once everyone answers
+    expect(st(r).phase).toBe("group");
     const dog = st(r).groups.find((g) => g.members.includes("p0"))!.key;
     const puppy = st(r).groups.find((g) => g.members.includes("p2"))!.key;
     r.game("p0", { type: "merge", from: puppy, to: dog });
@@ -58,7 +58,6 @@ describe("think alike", () => {
     expect(st(r).phase).toBe("reveal");
     expect(st(r).scores).toMatchObject({ p0: 1, p1: 1, p2: 1, p3: 0 });
     expect(st(r).sheep).toBe("p3");
-    // Only the host sees groups before the reveal; nobody sees others' answers mid-round.
     advance(r);
     r.game("p1", { type: "answer", text: "secret" });
     expect(JSON.stringify(r.view("p2"))).not.toContain("secret");
@@ -72,7 +71,7 @@ describe("think alike", () => {
     r.act("p0", { type: "startGame" });
     st(r).scores = { p0: 4, p1: 4, p2: 4 };
     answerAll(r, { p0: "a", p1: "a", p2: "b" });
-    advance(r); // reveal (no merge step needed)
+    advance(r);
     if (st(r).phase === "group") advance(r);
     expect(st(r).sheep).toBe("p2");
     advance(r);
@@ -105,7 +104,7 @@ describe("think alike upkeep", () => {
     r.tick(10 * 60_000, everyone);
     r.tick(60_000, everyone);
     expect(st(r).phaseId).toBe(phaseId);
-    r.tick(0); // someone's back
+    r.tick(0);
     expect(st(r).phaseId).toBe(phaseId + 1);
     expect(st(r).phase).toBe("answer");
   });

@@ -1,8 +1,3 @@
--- Couch Party: initial schema.
--- All game traffic goes through the Next.js API using the service-role key.
--- RLS is enabled with NO policies, so the public anon key (used in browsers only
--- for Realtime broadcast pings) can never read rooms, votes, or house decks.
-
 create table if not exists public.rooms (
   code text primary key,
   state jsonb not null,

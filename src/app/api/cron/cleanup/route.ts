@@ -1,5 +1,3 @@
-// Deletes rooms idle longer than ROOM_TTL_MS. Scheduled in vercel.json; Vercel
-// sends CRON_SECRET as a bearer token.
 import { ROOM_TTL_MS } from "@/lib/server/rooms";
 import { getStore } from "@/lib/server/store";
 import { bearer, handle } from "@/lib/server/http";

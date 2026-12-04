@@ -147,11 +147,6 @@ export const tapWindow = (s: State) =>
     : s.settings.difficulty === "hard"
       ? 1500
       : 2200;
-/**
- * A tap on the previous target still counts if it arrives this soon after the
- * switch. Phones run slightly behind the server clock and the request takes a
- * round trip, so taps from the last moments of a target land a little late.
- */
 const TAP_GRACE_MS = 800;
 const logicalNow = (s: State, ctx: GameCtx) => s.pausedAt ?? ctx.now;
 const watchEnd = (p: Player) =>
@@ -228,8 +223,6 @@ function item(s: State, ctx: GameCtx): Item {
   if (s.id === "wordrush") {
     const b = letterBoard(ctx.rand);
     v.board = b.board;
-    // Keep only the top 30 longest solutions shown at reveal so the persisted
-    // room row doesn't carry hundreds of paths across every word submission.
     v.solutions = Object.fromEntries(
       Object.entries(b.solutions)
         .sort((a, z) => z[0].length - a[0].length)
@@ -482,7 +475,6 @@ function close(s: State, ctx: GameCtx) {
 }
 function finish(p: Player, ctx: GameCtx) {
   p.done = true;
-  // Speed bonuses count from arrival, like Trivia's (write retries aren't the player's fault).
   p.finishedAt = ctx.receivedAt ?? ctx.now;
 }
 function digitsFeedback(code: number[], guess: number[]): Guess {
@@ -526,13 +518,8 @@ export function categoryGroups(s: State) {
     }
   return [...groups.values()].sort((a, b) => a.text.localeCompare(b.text));
 }
-/**
- * Public per-player progress for the TV while a round is live. Counts only: no
- * words, codes, placements or answers leave the server before the reveal.
- */
 export interface Progress {
   id: string;
-  /** 0–1 bar length. */
   frac: number;
   label: string;
   done: boolean;
@@ -597,7 +584,6 @@ function progress(s: State): Progress[] {
       }
       return { id, value, max, label, done: p.done };
     });
-  // Open-ended counts are drawn relative to the current leader.
   const top = Math.max(1, ...rows.map((r) => r.value));
   return rows.map(({ id, value, max, label, done }) => ({
     id,
@@ -824,8 +810,6 @@ export function arcadeGame(id: ArcadeId): GameModule<State, Settings> {
     },
     apply(s, actor, raw, ctx) {
       const a = obj(raw);
-      // A background autosave that lands just after the round closed is
-      // harmless; drop it quietly instead of flashing an error on the phone.
       if (
         Number(a.phaseId) !== s.phaseId &&
         ["layout", "memory", "order"].includes(str(a.type)) &&
@@ -877,7 +861,6 @@ export function arcadeGame(id: ArcadeId): GameModule<State, Settings> {
           s.pausedAt = null;
         }
         timerAction(s.timer, a, ctx.now);
-        // Extra time needs extra targets, or phones run out of things to tap.
         if (s.id === "taptarget" && s.phase === "play" && s.timer.total !== null)
           s.item.tap.push(
             ...tapFrames(
@@ -891,7 +874,6 @@ export function arcadeGame(id: ArcadeId): GameModule<State, Settings> {
         throw new GameError("Wait for the playing round.", 409);
       if (s.timer.pausedMs !== null)
         throw new GameError("The host paused the round.", 409);
-      // Judged by arrival: a write retrying under load shouldn't cost the answer.
       if (timerExpired(s.timer, ctx.receivedAt ?? ctx.now))
         throw new GameError("Time is up. Wait for the reveal.", 409);
       if (
@@ -1060,7 +1042,6 @@ export function arcadeGame(id: ArcadeId): GameModule<State, Settings> {
         return;
       }
       if (s.id === "taptarget" && a.type === "tap") {
-        // Judge the tap by when it arrived, not when a busy room got to it.
         const at = ctx.receivedAt ?? ctx.now;
         const index = Number(a.index),
           cell = Number(a.cell),

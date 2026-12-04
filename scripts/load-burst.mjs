@@ -1,12 +1,3 @@
-// Write-contention check: a full room answering Trivia in the same instant,
-// while every phone also polls. Each answer is a compare-and-set write on one
-// room row, so this is the worst case for "The room is busy" errors.
-//
-//   node scripts/load-burst.mjs http://localhost:3001 [players=12] [rounds=3]
-//
-// Creates its own phones-only room; never touches an existing one. Point it at a
-// server backed by Supabase (not the in-memory dev store) for a realistic test,
-// and expect it to create one room there (cleaned up by the nightly cron).
 import assert from "node:assert/strict";
 
 const base = process.argv[2] ?? "http://localhost:3001";
@@ -39,7 +30,6 @@ const host = seats[0];
 const read = async (token) => (await api(path, token)).view;
 const hub = (a) => api(`${path}/action`, host.token, a);
 
-// Every phone polls about once a second, like a room without realtime.
 let polling = true;
 const pollers = seats.map(async (s, i) => {
   await sleep(i * 80);
@@ -67,7 +57,6 @@ try {
   for (let round = 1; round <= rounds; round++) {
     const v = await phase("answer");
     const { phaseId, options } = v.game.view;
-    // Everyone taps at once.
     const burst = await Promise.all(
       seats.map((s) =>
         call(`${path}/action`, s.token, {

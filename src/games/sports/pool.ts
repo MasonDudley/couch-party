@@ -249,7 +249,6 @@ export const pool: GameModule<PoolState, PoolSettings> = {
     }
     if (s.phase !== "turn" || s.timer.pausedMs !== null)
       throw new GameError("Wait for the table to be ready.", 409);
-    // Judged by arrival: a write retrying under load shouldn't cost the shot.
     if (timerExpired(s.timer, ctx.receivedAt ?? ctx.now))
       throw new GameError("Your turn timer expired.", 409);
     if (actor.kind !== "player" || actor.id !== s.shooter)
@@ -311,8 +310,6 @@ export const pool: GameModule<PoolState, PoolSettings> = {
     else if (s.phase === "rolling" && timerExpired(s.timer, ctx.now))
       settle(s, ctx);
     else if (s.phase === "turn" && timerExpired(s.timer, ctx.now)) {
-      // With nobody here, passing turns would rewrite the room forever (and it
-      // would never expire); the next player to come back picks it up.
       if (!ctx.players.some((p) => ctx.connected(p.id))) return;
       s.message = "Time ran out · Ball in hand";
       s.ballInHand = true;
@@ -332,7 +329,6 @@ export const pool: GameModule<PoolState, PoolSettings> = {
       s.ballInHand = true;
       switchTurn(s, ctx, false);
     } else if (s.shooter === id && s.phase === "ready" && s.teams[s.team].length) {
-      // Same team breaks; a teammate takes the cue.
       shooter(s, ctx);
     }
     if (!s.teams[0].length || (!s.teams[1].length && !s.practice)) {
@@ -353,7 +349,6 @@ export const pool: GameModule<PoolState, PoolSettings> = {
     return {
       meta: {
         stageKey: `${s.phase}:${s.rack}:${s.phaseId}`,
-        // Shots and replays stay on the same table: don't re-run the screen entrance.
         sceneKey: `${s.phase === "turn" || s.phase === "rolling" ? "table" : s.phase}:${s.rack}`,
         mood: s.phase === "recap" ? ("recap" as const) : ("lobby" as const),
         cue:

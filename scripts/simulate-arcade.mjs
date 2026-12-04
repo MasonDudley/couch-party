@@ -1,4 +1,3 @@
-// Exercise every arcade game through public HTTP views, without answer keys.
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 const BASE = process.argv[2] ?? "http://localhost:3001";

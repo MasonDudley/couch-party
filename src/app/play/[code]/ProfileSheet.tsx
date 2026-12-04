@@ -1,8 +1,5 @@
 "use client";
 
-// Change your name, icon or color after joining. Opened by tapping your own
-// avatar in the top bar; the choice is also remembered for the next room.
-
 import { useEffect, useState } from "react";
 import { AVATARS, Avatar, COLORS } from "@/components/ui";
 import { profile } from "@/lib/client/storage";

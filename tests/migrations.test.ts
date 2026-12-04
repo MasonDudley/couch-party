@@ -4,8 +4,6 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { startPostgresCluster } from "./postgresCluster";
 
-// Execute migrations against a disposable PostgreSQL cluster when its tools
-// are installed. Never connect to the application's configured database.
 const available = spawnSync("pg_config", ["--bindir"], { encoding: "utf8" });
 const bin = available.stdout?.trim();
 let dir: string;

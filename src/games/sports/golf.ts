@@ -151,7 +151,6 @@ export const miniGolf: GameModule<GolfState, GolfSettings> = {
     }
     if (s.phase !== "play" || s.timer.pausedMs !== null)
       throw new GameError("Wait until the hole is playing.", 409);
-    // Judged by arrival: a write retrying under load shouldn't cost the shot.
     if (timerExpired(s.timer, ctx.receivedAt ?? ctx.now))
       throw new GameError("Time is up on this hole.", 409);
     if (actor.kind !== "player" || !s.participants.includes(actor.id))

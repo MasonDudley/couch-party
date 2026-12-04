@@ -1,5 +1,3 @@
-// Built-in deck registry. To add or edit cards, change the JSON files in ./decks.
-// A card is a versus card when it has sideA/sideB; otherwise it's a position card.
 import type { Card, Heat } from "@/games/sway/types";
 import christianity from "./decks/christianity.json";
 import marvel from "./decks/marvel.json";

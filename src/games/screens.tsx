@@ -1,7 +1,5 @@
 "use client";
 
-// Client-side registry: each game's TV screen, phone screen, and host setup.
-
 import type { ComponentType } from "react";
 import type { GameId } from "@/lib/hub/types";
 import type { HubView } from "@/lib/hub/view";
@@ -67,29 +65,24 @@ import {
 export type SendFn = (a: unknown) => Promise<boolean>;
 
 export interface GameScreens {
-  /** Shared display. `game` is the game's own view. */
   Tv: ComponentType<{
     hub: HubView;
     game: never;
     seconds: number;
     paused: boolean;
   }>;
-  /** Each phone, including the host's round controls. */
   Phone: ComponentType<{
     hub: HubView;
     game: never;
     sendGame: SendFn;
     seconds: number | null;
   }>;
-  /** Host's setup in the lobby. */
   Settings?: ComponentType<{
     hub: HubView;
     settings: unknown;
     sendHub: SendFn;
   }>;
-  /** Short chips describing the settings, for the TV lobby. */
   summary?: (settings: never) => string[];
-  /** Extra items in the Host menu while the game runs. */
   HostMenuSection?: ComponentType<{
     hub: HubView;
     game: never;

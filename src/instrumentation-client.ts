@@ -1,6 +1,3 @@
-// Runs before the app. Smart TV browsers are often several years old, so we
-// polyfill the handful of built-ins our code and dependencies rely on. Each
-// import is a no-op on browsers that already have the feature.
 import "core-js/actual/array/at";
 import "core-js/actual/array/flat";
 import "core-js/actual/array/flat-map";

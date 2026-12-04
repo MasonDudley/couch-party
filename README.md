@@ -109,7 +109,7 @@ Contributions are welcome! Here's how to get started:
 1. Fork the repository
 2. Create a feature branch (`git checkout -b feature/your-feature`)
 3. Make your changes and test locally
-4. Run `pnpm test && pnpm typecheck && pnpm lint` to verify
+4. Run `pnpm build && pnpm test && pnpm typecheck && pnpm lint` to verify
 5. Commit your changes with clear messages
 6. Push to your fork and open a pull request
 

@@ -1,5 +1,3 @@
-// Mason's feedback inbox. Gated by FEEDBACK_ADMIN_KEY (or CRON_SECRET when that
-// isn't set); open only when neither exists, i.e. local in-memory development.
 import { GameError } from "@/lib/hub/kit";
 import { getStore } from "@/lib/server/store";
 import { bearer, handle } from "@/lib/server/http";

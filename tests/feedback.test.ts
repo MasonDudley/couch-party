@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// rooms.ts schedules realtime pings with next/server's after(), which needs a request scope.
 vi.mock("next/server", () => ({ after: () => {} }));
 
 import { act, createRoom, getView, joinRoom, submitFeedback } from "@/lib/server/rooms";
@@ -64,7 +63,6 @@ describe("post-game feedback", () => {
     const before = await getStore().getRoom(code);
     await submitFeedback(code, guest.token, { category: "game_request", message: "Codenames please" });
     expect(await getStore().getRoom(code)).toEqual(before);
-    // The host can still end and restart as normal.
     await act(code, host.token, { type: "endGame" });
     const view = await act(code, host.token, { type: "startGame" });
     expect(view.game?.id).toBe("trivia");
@@ -75,7 +73,6 @@ describe("post-game feedback", () => {
     const { code, guest, host } = await room();
     for (let i = 0; i < 10; i++) await submitFeedback(code, guest.token, { game: "trivia", category: "bug", message: String(i) });
     await expect(submitFeedback(code, guest.token, { game: "trivia", category: "bug" })).rejects.toMatchObject({ status: 429 });
-    // Others in the room are unaffected.
     await submitFeedback(code, host.token, { game: "trivia", category: "bug" });
   });
 
