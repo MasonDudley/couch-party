@@ -244,17 +244,79 @@ function useAutosave<T>(
   };
   return { value, update, flush, saving };
 }
-function useRoundNow(g: ArcadeView, intervalMs = 100) {
-  const [now, setNow] = useState(g.now);
+/**
+ * Event-driven clock for PatternPanic: wakes up ONLY at exact light-on, dark-gap,
+ * and watch-end boundaries while watching, and schedules zero timers when idle/inputting.
+ */
+function usePatternNow(g: ArcadeView, watchAt: number | null, watchEndsAt: number | null) {
+  const paused = g.meta.pausedMs !== null;
+  const [tick, setTick] = useState<{ base: number; now: number }>({ base: g.now, now: g.now });
+  const now = tick.base === g.now ? tick.now : g.now;
   useEffect(() => {
-    const at = performance.now();
-    const update = () =>
-      setNow(g.meta.pausedMs !== null ? g.now : g.now + performance.now() - at);
-    update();
-    const t = setInterval(update, intervalMs);
-    return () => clearInterval(t);
-  }, [g.now, g.meta.pausedMs, intervalMs]);
-  return now;
+    if (paused || watchAt === null || watchEndsAt === null) return;
+    const mountedAt = performance.now();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleNext = () => {
+      const cur = g.now + (performance.now() - mountedAt);
+      setTick({ base: g.now, now: cur });
+      if (cur >= watchEndsAt) return;
+      const leadEnd = watchAt + 800;
+      let target: number;
+      if (cur < leadEnd) {
+        target = leadEnd;
+      } else {
+        const elapsed = cur - leadEnd;
+        const step = Math.floor(elapsed / PATTERN_STEP_MS);
+        const within = elapsed - step * PATTERN_STEP_MS;
+        target =
+          within < PATTERN_LIT_MS
+            ? leadEnd + step * PATTERN_STEP_MS + PATTERN_LIT_MS
+            : leadEnd + (step + 1) * PATTERN_STEP_MS;
+      }
+      const nextBoundary = Math.min(watchEndsAt, target);
+      const delay = Math.max(1, Math.ceil(nextBoundary - cur));
+      timer = setTimeout(scheduleNext, delay);
+    };
+    scheduleNext();
+    return () => {
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [g.now, paused, watchAt, watchEndsAt]);
+  return paused ? g.now : now;
+}
+
+/**
+ * Event-driven index for TapTarget: schedules a single timeout per target boundary
+ * instead of polling at 10 Hz.
+ */
+function useTapIndex(g: ArcadeView) {
+  const paused = g.meta.pausedMs !== null;
+  const initialIndex = Math.max(0, Math.floor((g.now - g.startedAt) / g.tapWindow));
+  const [state, setState] = useState<{ key: string; index: number }>({
+    key: `${g.now}:${g.startedAt}:${g.tapWindow}`,
+    index: initialIndex,
+  });
+  const key = `${g.now}:${g.startedAt}:${g.tapWindow}`;
+  const index = state.key === key ? state.index : initialIndex;
+  useEffect(() => {
+    if (paused) return;
+    const mountedAt = performance.now();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleNext = () => {
+      const cur = g.now + (performance.now() - mountedAt);
+      const curIndex = Math.max(0, Math.floor((cur - g.startedAt) / g.tapWindow));
+      setState({ key, index: curIndex });
+      if (curIndex >= g.tapDeck.length) return;
+      const nextBoundary = g.startedAt + (curIndex + 1) * g.tapWindow;
+      const delay = Math.max(1, Math.ceil(nextBoundary - cur));
+      timer = setTimeout(scheduleNext, delay);
+    };
+    scheduleNext();
+    return () => {
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [key, g.now, g.startedAt, g.tapWindow, g.tapDeck.length, paused]);
+  return index;
 }
 export function ArcadeTv({
   hub,
@@ -1694,10 +1756,10 @@ function QuickSort({
 const PATTERN_STEP_MS = 650;
 const PATTERN_LIT_MS = 500; // 150ms dark gap at the end of each step separates consecutive identical lights.
 function PatternPanic({ g, send }: { g: ArcadeView; send: SendFn }) {
-  const now = useRoundNow(g, 50),
+  const p = g.me!,
+    now = usePatternNow(g, p.watchAt, p.watchEndsAt),
     [input, setInput] = useState<number[]>([]),
     [busy, setBusy] = useState(false),
-    p = g.me!,
     watching = p.watchAt !== null && now < (p.watchEndsAt ?? 0),
     elapsed = watching ? now - p.watchAt! - 800 : -1,
     step = elapsed >= 0 ? Math.floor(elapsed / PATTERN_STEP_MS) : -1,
@@ -1795,8 +1857,7 @@ interface LocalTap {
 }
 
 function TapTarget({ g, send }: { g: ArcadeView; send: SendFn }) {
-  const now = useRoundNow(g),
-    index = Math.max(0, Math.floor((now - g.startedAt) / g.tapWindow)),
+  const index = useTapIndex(g),
     frame = g.tapDeck[index],
     [localTaps, setLocalTaps] = useState<Record<string, LocalTap>>({}),
     pendingRef = useRef<LocalTap[]>([]),

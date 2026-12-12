@@ -1,24 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import type { HubView as RoomView } from "@/lib/hub/view";
-
-let sharedClientPromise: Promise<SupabaseClient | null> | null = null;
-function getRealtime(): Promise<SupabaseClient | null> {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key) return Promise.resolve(null);
-  if (!sharedClientPromise) {
-    sharedClientPromise = import("@supabase/supabase-js")
-      .then(({ createClient }) => createClient(url, key, { realtime: { params: { eventsPerSecond: 10 } } }))
-      .catch(() => {
-        sharedClientPromise = null;
-        return null;
-      });
-  }
-  return sharedClientPromise;
-}
+import { subscribeRoomBroadcast } from "@/lib/client/realtime";
 
 /** AbortController + setTimeout helper so Chrome < 103 / Safari < 16 / Smart TVs work without AbortSignal.timeout(). */
 function startTimeout(ms: number) {
@@ -52,6 +36,9 @@ export function useRoom(code: string, token: string | null, options?: { spectate
   const version = useRef(0);
   const snapshotNow = useRef(0);
   const targetVersion = useRef(0);
+  const etagRef = useRef<string | null>(null);
+  const hasErrorRef = useRef(false);
+  const offlineRef = useRef(false);
   const inflight = useRef<string | null>(null);
   const queued = useRef(false);
 
@@ -64,6 +51,9 @@ export function useRoom(code: string, token: string | null, options?: { spectate
     version.current = 0;
     snapshotNow.current = 0;
     targetVersion.current = 0;
+    etagRef.current = null;
+    hasErrorRef.current = false;
+    offlineRef.current = false;
     queued.current = false;
     setView(null);
     setError(null);
@@ -98,19 +88,53 @@ export function useRoom(code: string, token: string | null, options?: { spectate
     const timeout = startTimeout(10_000);
     try {
       const url = spectate ? `/api/rooms/${code}?spectate=1` : `/api/rooms/${code}`;
+      const headers: Record<string, string> = {};
+      if (token) headers.Authorization = `Bearer ${token}`;
+      if (etagRef.current) headers["If-None-Match"] = etagRef.current;
       const res = await fetch(url, {
-        ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
+        ...(Object.keys(headers).length ? { headers } : {}),
         cache: "no-store",
         signal: timeout.signal,
       });
+      if (session.current !== sessionKey) return;
+      if (res.status === 304) {
+        if (hasErrorRef.current) {
+          hasErrorRef.current = false;
+          setError(null);
+        }
+        if (offlineRef.current) {
+          offlineRef.current = false;
+          setOffline(false);
+        }
+        const nextEtag = res.headers.get("etag");
+        if (nextEtag) etagRef.current = nextEtag;
+        const serverTs = Number(res.headers.get("x-server-now"));
+        if (Number.isFinite(serverTs) && serverTs > 0) {
+          const rtt = Date.now() - sentAt;
+          if (rtt < 800 || Date.now() - syncedAt.current > 30_000) {
+            offset.current = serverTs + rtt / 2 - Date.now();
+            syncedAt.current = Date.now();
+          }
+        }
+        return;
+      }
       const body = await res.json().catch(() => ({}));
       if (session.current !== sessionKey) return;
       if (!res.ok) {
         const errCode = typeof body.code === "string" ? body.code : undefined;
+        hasErrorRef.current = true;
         setError({ status: res.status, message: body.error ?? "Something went wrong.", code: errCode });
       } else {
-        setError(null);
-        setOffline(false);
+        if (hasErrorRef.current) {
+          hasErrorRef.current = false;
+          setError(null);
+        }
+        if (offlineRef.current) {
+          offlineRef.current = false;
+          setOffline(false);
+        }
+        const nextEtag = res.headers.get("etag");
+        if (nextEtag) etagRef.current = nextEtag;
         const data = body as { view: RoomView; joinOrigin?: unknown };
         if (typeof data.joinOrigin === "string" && data.joinOrigin) {
           setJoinOrigin(data.joinOrigin);
@@ -120,7 +144,10 @@ export function useRoom(code: string, token: string | null, options?: { spectate
         accept(data.view, sentAt);
       }
     } catch {
-      if (session.current === sessionKey) setOffline(true);
+      if (session.current === sessionKey) {
+        offlineRef.current = true;
+        setOffline(true);
+      }
     } finally {
       timeout.clear();
       if (inflight.current === sessionKey) inflight.current = null;
@@ -163,8 +190,6 @@ export function useRoom(code: string, token: string | null, options?: { spectate
     if (!canFetch || stopped) return;
     let active = true;
     let pending: ReturnType<typeof setTimeout> | undefined;
-    let client: SupabaseClient | null = null;
-    let channel: ReturnType<SupabaseClient["channel"]> | null = null;
     const schedule = () => {
       if (pending !== undefined) return;
       pending = setTimeout(() => {
@@ -174,29 +199,27 @@ export function useRoom(code: string, token: string | null, options?: { spectate
         });
       }, 50 + Math.random() * 200);
     };
-    void getRealtime().then((realtime) => {
-      if (!active || !realtime) return;
-      client = realtime;
-      channel = realtime
-        .channel(`room-${code}`)
-        .on("broadcast", { event: "changed" }, (msg) => {
-          const payload = msg.payload as { version?: unknown; displayOnly?: unknown } | undefined;
-          if (payload?.displayOnly === true && viewerRef.current === "player" && !noTvRef.current) {
-            return;
-          }
-          const announced = Number(payload?.version);
-          if (announced && announced <= version.current) return;
-          if (announced > targetVersion.current) targetVersion.current = announced;
-          schedule();
-        })
-        .subscribe((status) => {
-          if (active) setLive(status === "SUBSCRIBED");
-        });
-    });
+    const unsubscribe = subscribeRoomBroadcast(
+      `room-${code}`,
+      "changed",
+      (rawPayload) => {
+        const payload = rawPayload as { version?: unknown; displayOnly?: unknown } | undefined;
+        if (payload?.displayOnly === true && viewerRef.current === "player" && !noTvRef.current) {
+          return;
+        }
+        const announced = Number(payload?.version);
+        if (announced && announced <= version.current) return;
+        if (announced > targetVersion.current) targetVersion.current = announced;
+        schedule();
+      },
+      (status) => {
+        if (active) setLive(status === "SUBSCRIBED");
+      },
+    );
     return () => {
       active = false;
       clearTimeout(pending);
-      if (client && channel) void client.removeChannel(channel);
+      unsubscribe?.();
     };
   }, [code, canFetch, refresh, stopped]);
 
@@ -236,6 +259,7 @@ export function useRoom(code: string, token: string | null, options?: { spectate
         if (session.current !== sessionKey) return false;
         if (!res.ok) {
           if (res.status === 403 && body.code === "removed") {
+            hasErrorRef.current = true;
             setError({
               status: res.status,
               message: body.error ?? "You were removed from this room.",
@@ -250,12 +274,21 @@ export function useRoom(code: string, token: string | null, options?: { spectate
           void refresh();
           return false;
         }
-        setOffline(false);
+        if (offlineRef.current) {
+          offlineRef.current = false;
+          setOffline(false);
+        }
         const nextView = (body as { view?: RoomView | null }).view;
-        if (nextView) accept(nextView, sentAt);
+        if (nextView) {
+          // Action replies advance room version without an ETag header; clear the
+          // stale ETag so the next poll negotiates a fresh validator.
+          etagRef.current = null;
+          accept(nextView, sentAt);
+        }
         return true;
       } catch {
         if (session.current !== sessionKey) return false;
+        offlineRef.current = true;
         setOffline(true);
         setActionError("Connection hiccup — your tap didn't go through.");
         return false;

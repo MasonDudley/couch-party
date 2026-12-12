@@ -1,7 +1,22 @@
 "use client";
 
 import { audioGraph } from "./sound";
-import { musicSelection, type MusicScene } from "./soundtracks";
+import type { MusicScene } from "./musicScene";
+
+type SoundtracksMod = typeof import("./soundtracks");
+let soundtracksPromise: Promise<SoundtracksMod> | null = null;
+let soundtracksMod: SoundtracksMod | null = null;
+
+function loadSoundtracks(): Promise<SoundtracksMod> {
+  if (soundtracksMod) return Promise.resolve(soundtracksMod);
+  if (!soundtracksPromise) {
+    soundtracksPromise = import("./soundtracks").then((mod) => {
+      soundtracksMod = mod;
+      return mod;
+    });
+  }
+  return soundtracksPromise;
+}
 
 export type Mood = "off" | "lobby" | "vote" | "debate" | "reveal" | "recap";
 
@@ -295,8 +310,8 @@ const SONGS: Record<Exclude<Mood, "off">, Song> = {
   },
 };
 
-function arrangement(next: Exclude<Mood, "off">): Song {
-  const { profile: p, variant } = musicSelection(scene, sceneSeed);
+function arrangement(next: Exclude<Mood, "off">, st: SoundtracksMod): Song {
+  const { profile: p, variant } = st.musicSelection(scene, sceneSeed);
   const reveal = next === "reveal" || next === "recap";
   const quiet = next === "vote" || next === "lobby";
   const roots =
@@ -385,7 +400,7 @@ function schedule() {
   if (!g || !song || (g.ctx.state as string) !== "running") return;
   const stepDur = 60 / song.bpm / 4;
   if (nextTime < g.ctx.currentTime - 0.2) nextTime = g.ctx.currentTime + 0.05;
-  while (nextTime < g.ctx.currentTime + 0.15) {
+  while (nextTime < g.ctx.currentTime + 0.18) {
     const bar = Math.floor(stepIndex / 16);
     song.step({
       t: nextTime,
@@ -430,23 +445,31 @@ export function setMood(next: Mood) {
     return;
   }
   fadeTo(0, 0.45);
+  const stPromise = next === "off" ? null : loadSoundtracks();
   setTimeout(() => {
     if (version !== transition || mood !== next) return;
-    song =
-      next === "off"
-        ? null
-        : scene === "sway" && musicSelection(scene, sceneSeed).variant === 0
-          ? SONGS[next]
-          : arrangement(next);
-    stepIndex = 0;
-    nextTime = g.ctx.currentTime + 0.05;
-    if (song) {
-      timer ??= setInterval(schedule, 25);
-      fadeTo(level(), 0.8);
-    } else if (timer) {
-      clearInterval(timer);
-      timer = null;
+    if (next === "off") {
+      song = null;
+      stepIndex = 0;
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+      return;
     }
+    const startSong = (st: SoundtracksMod) => {
+      if (version !== transition || mood !== next) return;
+      song =
+        scene === "sway" && st.musicSelection(scene, sceneSeed).variant === 0
+          ? SONGS[next]
+          : arrangement(next, st);
+      stepIndex = 0;
+      nextTime = g.ctx.currentTime + 0.05;
+      timer ??= setInterval(schedule, 50);
+      fadeTo(level(), 0.8);
+    };
+    if (soundtracksMod) startSong(soundtracksMod);
+    else void stPromise?.then(startSong).catch(() => {});
   }, 480);
 }
 

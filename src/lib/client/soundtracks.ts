@@ -1,25 +1,5 @@
-export type MusicScene =
-  | "menu"
-  | "sway"
-  | "thinkalike"
-  | "twotruths"
-  | "bluff"
-  | "trivia"
-  | "closecall"
-  | "mafia"
-  | "doodle"
-  | "wordrush"
-  | "tiletangle"
-  | "categorysprint"
-  | "memorydash"
-  | "codebreak"
-  | "quicksort"
-  | "patternpanic"
-  | "oneletter"
-  | "taptarget"
-  | "riskit"
-  | "minigolf"
-  | "pool";
+import { musicScene, type MusicScene } from "./musicScene";
+export { musicScene, type MusicScene };
 export interface MusicProfile {
   titles: readonly [string, string, string];
   bpm: number;
@@ -252,7 +232,4 @@ export function musicSelection(scene: MusicScene, seed: string) {
     variant,
     title: MUSIC_PROFILES[scene].titles[variant],
   };
-}
-export function musicScene(gameId?: string | null): MusicScene {
-  return gameId && gameId in MUSIC_PROFILES ? (gameId as MusicScene) : "menu";
 }

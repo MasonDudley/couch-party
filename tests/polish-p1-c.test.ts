@@ -132,20 +132,18 @@ describe("P1-12: Bundle splitting & Sway deck JSON isolation", () => {
     }
   });
 
-  it("defers qrcode and @supabase/supabase-js out of static entry imports and drops unused client structured-clone polyfill", () => {
+  it("defers qrcode out of static entry imports and keeps @supabase/supabase-js and core-js out of the client bundle", () => {
     const uiSrc = readSrc("src/components/ui.tsx");
     expect(uiSrc).not.toMatch(/^import\s+[^;]*from\s+["']qrcode["']/m);
     expect(uiSrc).toContain('import("qrcode")');
 
     const useRoomSrc = readSrc("src/lib/client/useRoom.ts");
-    expect(useRoomSrc).not.toMatch(/^import\s+(?!type\s)[^;]*from\s+["']@supabase\/supabase-js["']/m);
-    expect(useRoomSrc).toContain('import("@supabase/supabase-js")');
+    expect(useRoomSrc).not.toContain("@supabase/supabase-js");
+    expect(useRoomSrc).toContain("subscribeRoomBroadcast");
 
     const instrSrc = readSrc("src/instrumentation-client.ts");
-    expect(instrSrc).not.toContain("core-js/actual/structured-clone");
-    // Retain Smart TV / older Safari polyfills that client code relies on.
-    expect(instrSrc).toContain("core-js/actual/array/at");
-    expect(instrSrc).toContain("core-js/actual/queue-microtask");
+    expect(instrSrc).not.toContain("core-js");
+    expect(instrSrc).toContain("installPolyfills");
   });
 });
 

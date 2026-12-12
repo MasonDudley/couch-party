@@ -7,24 +7,20 @@ import { ArcadePhone } from "@/games/arcade/screens";
 import type { HubView } from "@/lib/hub/view";
 import { makeRoom } from "./helpers";
 
-let broadcastHandler: ((msg: { payload?: unknown }) => void) | null = null;
-const removeChannelSpy = vi.fn();
+let broadcastHandler: ((payload?: unknown) => void) | null = null;
+const unsubscribeSpy = vi.fn();
 
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    channel: () => ({
-      on: (_type: string, _filter: unknown, cb: (msg: { payload?: unknown }) => void) => {
-        broadcastHandler = cb;
-        return {
-          subscribe: (statusCb?: (status: string) => void) => {
-            statusCb?.("SUBSCRIBED");
-            return {};
-          },
-        };
-      },
-    }),
-    removeChannel: removeChannelSpy,
-  }),
+vi.mock("@/lib/client/realtime", () => ({
+  subscribeRoomBroadcast: (
+    _channel: string,
+    _event: string,
+    onMessage: (payload: unknown) => void,
+    onStatus: (status: "SUBSCRIBED" | "CLOSED") => void,
+  ) => {
+    broadcastHandler = onMessage;
+    onStatus("SUBSCRIBED");
+    return unsubscribeSpy;
+  },
 }));
 
 import { useRoom } from "@/lib/client/useRoom";
@@ -99,7 +95,7 @@ describe("P0-8 UI: displayOnly broadcast filtering, debounced autosave, and non-
     // displayOnly ping on a TV-room phone triggers ZERO refetches.
     currentVersion = 99;
     await act(async () => {
-      broadcastHandler!({ payload: { version: 99, displayOnly: true } });
+      broadcastHandler!({ version: 99, displayOnly: true });
       await vi.advanceTimersByTimeAsync(500);
     });
     expect(gets).toBe(baseTvGets);
@@ -107,7 +103,7 @@ describe("P0-8 UI: displayOnly broadcast filtering, debounced autosave, and non-
     // Full room broadcast (no displayOnly) DOES trigger a refetch.
     currentVersion = 100;
     await act(async () => {
-      broadcastHandler!({ payload: { version: 100 } });
+      broadcastHandler!({ version: 100 });
       await vi.advanceTimersByTimeAsync(500);
     });
     expect(gets).toBe(baseTvGets + 1);
@@ -134,7 +130,7 @@ describe("P0-8 UI: displayOnly broadcast filtering, debounced autosave, and non-
     expect(baseNoTvGets).toBeGreaterThanOrEqual(1);
     currentVersion = 50;
     await act(async () => {
-      broadcastHandler!({ payload: { version: 50, displayOnly: true } });
+      broadcastHandler!({ version: 50, displayOnly: true });
       await vi.advanceTimersByTimeAsync(500);
     });
     expect(gets).toBe(baseNoTvGets + 1);
@@ -161,7 +157,7 @@ describe("P0-8 UI: displayOnly broadcast filtering, debounced autosave, and non-
     expect(baseDispGets).toBeGreaterThanOrEqual(1);
     currentVersion = 60;
     await act(async () => {
-      broadcastHandler!({ payload: { version: 60, displayOnly: true } });
+      broadcastHandler!({ version: 60, displayOnly: true });
       await vi.advanceTimersByTimeAsync(500);
     });
     expect(gets).toBe(baseDispGets + 1);

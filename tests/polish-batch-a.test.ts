@@ -165,11 +165,11 @@ describe("Batch A P0 fixes", () => {
     expect(JSON.parse(String(profileInit.body))).toMatchObject({ game: "trivia", category: "improvement" });
   });
 
-  it("P0-5: PatternPanic separates consecutive identical lights with a dark gap and step counter on 50ms ticks while TapTarget stays at 100ms", async () => {
+  it("P0-5: PatternPanic separates consecutive identical lights with a dark gap and step counter using exact boundary timeouts (zero polling intervals)", async () => {
     vi.useFakeTimers();
     const intervalSpy = vi.spyOn(globalThis, "setInterval");
 
-    // TapTarget keeps the 100ms useRoundNow cadence.
+    // TapTarget schedules exact per-target boundary timeouts (no 50ms/100ms polling setInterval).
     const tapRoom = makeRoom(2, (hub) => {
       hub.selectedGame = "taptarget";
     });
@@ -179,10 +179,10 @@ describe("Batch A P0 fixes", () => {
     await act(async () =>
       root.render(createElement(ArcadePhone, { hub: tapHub, game: tapHub.game!.view as ArcadeView, sendGame: async () => true, seconds: 60 })),
     );
-    expect(intervalSpy.mock.calls.map(([, ms]) => ms)).toContain(100);
+    expect(intervalSpy.mock.calls.map(([, ms]) => ms)).not.toContain(100);
     expect(intervalSpy.mock.calls.map(([, ms]) => ms)).not.toContain(50);
 
-    // PatternPanic uses 50ms ticks so 500ms lit / 150ms dark edges land crisply.
+    // PatternPanic schedules exact boundary timeouts so 500ms lit / 150ms dark edges land crisply with zero polling intervals.
     intervalSpy.mockClear();
     const r = makeRoom(2, (hub) => {
       hub.selectedGame = "patternpanic";
@@ -199,7 +199,7 @@ describe("Batch A P0 fixes", () => {
     await act(async () =>
       root.render(createElement(ArcadePhone, { hub, game: view, sendGame: async () => true, seconds: 60 })),
     );
-    expect(intervalSpy.mock.calls.map(([, ms]) => ms)).toContain(50);
+    expect(intervalSpy.mock.calls.map(([, ms]) => ms)).not.toContain(50);
 
     const litIndices = () =>
       [...container.querySelectorAll(".pattern-pad")].flatMap((el, i) => (el.classList.contains("lit") ? [i] : []));

@@ -40,7 +40,9 @@ export function readCookie(req: Request, name: string): string | null {
 
 export async function handle(fn: () => Promise<unknown>): Promise<Response> {
   try {
-    return Response.json(await fn(), { headers: { "Cache-Control": "no-store" } });
+    const result = await fn();
+    if (result instanceof Response) return result;
+    return Response.json(result, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     if (err instanceof GameError) {
       return Response.json(

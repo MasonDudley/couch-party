@@ -7,7 +7,7 @@ import { useEffect, useRef } from "react";
 import type { HubView } from "@/lib/hub/view";
 import { sfx } from "@/lib/client/sound";
 import { duck, setMood, setMusicScene, setPaused, setUrgent } from "@/lib/client/music";
-import { musicScene } from "@/lib/client/soundtracks";
+import { musicScene } from "@/lib/client/musicScene";
 
 export interface SoundCuesOptions {
   /** Play stage cues, join/done pops, and countdown ticks. */

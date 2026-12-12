@@ -1,12 +1,11 @@
 import "server-only";
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import { after } from "next/server";
-import { isDeepStrictEqual } from "node:util";
 import { trackChanges } from "@/lib/hub/changes";
 import { GameError } from "@/lib/hub/kit";
-import { addPlayer, applyHubAction, createHubState, maintainHub, moduleFor } from "@/lib/hub/engine";
+import { addPlayer, applyHubAction, createHubState, isConnected, maintainHub, moduleFor } from "@/lib/hub/engine";
 import { buildHubView, type HubView } from "@/lib/hub/view";
-import type { Actor, GameId, HouseSaveCard, HubState, Presence } from "@/lib/hub/types";
+import type { Actor, GameId, HouseSaveCard, HubState, Presence, Viewer } from "@/lib/hub/types";
 import { GAME_INFO } from "@/games/catalog";
 import { ARCADE_IDS, type State as ArcadeState } from "@/games/arcade/module";
 import type { Chain as DoodleChain, State as DoodleState } from "@/games/doodle/module";
@@ -188,17 +187,83 @@ async function notify(code: string, version: number, options?: { displayOnly?: b
 }
 
 /**
+ * Compact snapshot of non-private hub & Arcade play fields captured before
+ * mutating `room.state` in place, avoiding both a full `structuredClone` and
+ * an `isDeepStrictEqual` tree walk on every write.
+ */
+interface ProgressSnapshot {
+  arcadeId: string | null;
+  gameNumber: number;
+  awarded: boolean;
+  hostId: string | null;
+  awayHostId: string | null | undefined;
+  hostAwaySince: number | null;
+  movedTo: string | undefined;
+  allowLateJoin: boolean;
+  noTv: boolean | undefined;
+  houseCount: number;
+  soundKey: string;
+  playersKey: string;
+  phase: string | null;
+  phaseId: number;
+  round: number;
+  startedAt: number;
+  pausedAt: number | null;
+  timerKey: string;
+  participantsLen: number;
+  doneKey: string;
+}
+
+function playersSignature(state: HubState): string {
+  let out = `${state.players.length}|`;
+  for (const p of state.players) {
+    out += `${p.id}:${p.name}:${p.avatar}:${p.color}:${p.trophies};`;
+  }
+  return out;
+}
+
+function captureProgressSnapshot(state: HubState): ProgressSnapshot | null {
+  if (!state.game || !ARCADE_ID_SET.has(state.game.id)) return null;
+  const g = state.game.state as ArcadeState;
+  if (g.phase !== "play") return null;
+  let doneKey = "";
+  for (const id of g.participants) doneKey += g.players[id]?.done ? "1" : "0";
+  const s = state.sound;
+  return {
+    arcadeId: state.game.id,
+    gameNumber: state.gameNumber,
+    awarded: state.game.awarded,
+    hostId: state.hostId,
+    awayHostId: state.awayHostId,
+    hostAwaySince: state.hostAwaySince,
+    movedTo: state.movedTo,
+    allowLateJoin: state.allowLateJoin,
+    noTv: state.noTv,
+    houseCount: state.houseCount,
+    soundKey: `${s.music}:${s.sfx}:${s.muted ? 1 : 0}`,
+    playersKey: playersSignature(state),
+    phase: g.phase,
+    phaseId: g.phaseId,
+    round: g.round,
+    startedAt: g.startedAt,
+    pausedAt: g.pausedAt,
+    timerKey: `${g.timer.endsAt ?? ""}:${g.timer.pausedMs ?? ""}:${g.timer.total ?? ""}`,
+    participantsLen: g.participants.length,
+    doneKey,
+  };
+}
+
+/**
  * True when a mutation only updated private in-progress Arcade play state
  * (words, drafts, guesses, taps, etc.) without changing the phase, timer,
  * finished count, roster, or host controls. Other phones in a TV room do not
  * display this state, so only the display/room screen needs a throttled ping.
  */
-function isPrivateArcadeProgress(before: HubState, after: HubState): boolean {
-  if (!before.game || !after.game) return false;
-  if (before.game.id !== after.game.id || !ARCADE_ID_SET.has(before.game.id)) return false;
+function isPrivateArcadeProgress(before: ProgressSnapshot | null, after: HubState): boolean {
+  if (!before || !after.game || after.game.id !== before.arcadeId) return false;
   if (
     before.gameNumber !== after.gameNumber ||
-    before.game.awarded !== after.game.awarded ||
+    before.awarded !== after.game.awarded ||
     before.hostId !== after.hostId ||
     before.awayHostId !== after.awayHostId ||
     before.hostAwaySince !== after.hostAwaySince ||
@@ -209,24 +274,24 @@ function isPrivateArcadeProgress(before: HubState, after: HubState): boolean {
   ) {
     return false;
   }
-  if (!isDeepStrictEqual(before.sound, after.sound) || !isDeepStrictEqual(before.players, after.players)) {
-    return false;
-  }
-  const b = before.game.state as ArcadeState;
+  const s = after.sound;
+  if (before.soundKey !== `${s.music}:${s.sfx}:${s.muted ? 1 : 0}`) return false;
+  if (before.playersKey !== playersSignature(after)) return false;
   const a = after.game.state as ArcadeState;
   if (
-    b.phase !== "play" ||
     a.phase !== "play" ||
-    b.phaseId !== a.phaseId ||
-    b.round !== a.round ||
-    b.startedAt !== a.startedAt ||
-    b.pausedAt !== a.pausedAt ||
-    b.participants.length !== a.participants.length ||
-    !isDeepStrictEqual(b.timer, a.timer)
+    before.phaseId !== a.phaseId ||
+    before.round !== a.round ||
+    before.startedAt !== a.startedAt ||
+    before.pausedAt !== a.pausedAt ||
+    before.participantsLen !== a.participants.length ||
+    before.timerKey !== `${a.timer.endsAt ?? ""}:${a.timer.pausedMs ?? ""}:${a.timer.total ?? ""}`
   ) {
     return false;
   }
-  return a.participants.every((id) => Boolean(b.players[id]?.done) === Boolean(a.players[id]?.done));
+  let doneKey = "";
+  for (const id of a.participants) doneKey += a.players[id]?.done ? "1" : "0";
+  return before.doneKey === doneKey;
 }
 
 // ---------------------------------------------------------------------------
@@ -277,25 +342,29 @@ async function mutate<T>(
     const store = getStore();
     for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
       const room = await loadOrThrow(store, code);
-      const draft = structuredClone(room.state);
+      // Both memoryStore and supabaseStore return a fresh unshared HubState on
+      // every getRoom(), so mutating through trackChanges avoids an extra
+      // full-room structuredClone and isDeepStrictEqual tree walk per write.
+      const beforeSnap = captureProgressSnapshot(room.state);
+      const tracked = trackChanges(room.state);
       const now = Date.now();
-      const value = await fn(draft, now);
+      const value = await fn(tracked.state, now);
       // Cards kept this step get written to the house deck before the state commits,
       // so a failed write leaves them queued for the next attempt.
-      const saves = draft.pendingHouseSaves;
-      if (saves.length && draft.houseKeyHash) {
-        await store.addHouse(draft.houseKeyHash, saves, code);
-        draft.houseCount = await store.countHouse(draft.houseKeyHash);
-        draft.pendingHouseSaves = [];
+      const saves = room.state.pendingHouseSaves;
+      if (saves.length && room.state.houseKeyHash) {
+        await store.addHouse(room.state.houseKeyHash, saves, code);
+        tracked.state.houseCount = await store.countHouse(room.state.houseKeyHash);
+        tracked.state.pendingHouseSaves = [];
       }
-      if (isDeepStrictEqual(draft, room.state)) {
+      if (!tracked.changed()) {
         return { state: room.state, version: room.version, value };
       }
-      if (await store.updateRoom(code, room.version, draft)) {
-        const displayOnly = isPrivateArcadeProgress(room.state, draft);
+      if (await store.updateRoom(code, room.version, room.state)) {
+        const displayOnly = isPrivateArcadeProgress(beforeSnap, room.state);
         // after() keeps the ping alive on serverless once the response is sent.
         after(() => notify(code, room.version + 1, { displayOnly }));
-        return { state: draft, version: room.version + 1, value };
+        return { state: room.state, version: room.version + 1, value };
       }
       if (attempt + 1 < WRITE_ATTEMPTS) await writeBackoff(attempt);
     }
@@ -402,12 +471,51 @@ function markSeen(store: Store, code: string, actor: Actor, presence: Presence, 
 export interface GetViewOptions {
   spectate?: boolean;
   ip?: string;
+  ifNoneMatch?: string | null;
 }
+
+export type ConditionalViewResult =
+  | { notModified: true; etag: string; now: number }
+  | { notModified: false; etag: string; now: number; view: HubView };
 
 const SPECTATOR_NOT_FOUND_MESSAGE = "Room not found. Check the link, or it may have expired.";
 
-/** Fetch a viewer's snapshot. Also records presence and runs timed transitions for authenticated players/displays. */
-export async function getView(code: string, token: string | null, options?: GetViewOptions): Promise<HubView> {
+/**
+ * Weak ETag capturing every input that can change a viewer's HubView snapshot
+ * without bumping `version` (player connected flags and PatternPanic's live
+ * watching window). Matching requests skip buildHubView() and JSON serialization.
+ */
+function computeViewEtag(
+  state: HubState,
+  actor: Viewer,
+  presence: Presence,
+  now: number,
+  version: number,
+): string {
+  const actorTag = actor.kind === "player" ? `p:${actor.id}` : actor.kind;
+  let conn = "";
+  for (const p of state.players) {
+    conn += isConnected(presence, p.id, now) ? "1" : "0";
+  }
+  let dyn = "";
+  if (state.game?.id === "patternpanic" && actor.kind === "player") {
+    const arcade = state.game.state as ArcadeState;
+    const player = arcade.players?.[actor.id];
+    if (player?.watchAt != null) {
+      const watchEnd = player.watchAt + 800 + player.level * 650;
+      const logical = arcade.pausedAt ?? now;
+      dyn = logical < watchEnd ? ":w1" : ":w0";
+    }
+  }
+  return `W/"${state.code}:${version}:${actorTag}:${conn}${dyn}"`;
+}
+
+/** Conditional snapshot fetch supporting 304 Not Modified without running buildHubView(). */
+export async function getViewConditional(
+  code: string,
+  token: string | null,
+  options?: GetViewOptions,
+): Promise<ConditionalViewResult> {
   const store = getStore();
 
   // Explicit read-only spectator path: strictly token-gated, rate-limited per public IP,
@@ -433,13 +541,22 @@ export async function getView(code: string, token: string | null, options?: GetV
       if (ipKey && limits) recordRateHit(limits.fails, ipKey, now);
       throw new GameError(SPECTATOR_NOT_FOUND_MESSAGE, 404);
     }
+    const presenceRead = store.getPresence(code);
+    presenceRead.catch(() => {});
     const room = await store.getRoom(code);
     if (!room || room.state.hubVersion !== 2 || !isSpectatorToken(room.state, token)) {
       if (ipKey && limits) recordRateHit(limits.fails, ipKey, now);
       throw new GameError(SPECTATOR_NOT_FOUND_MESSAGE, 404);
     }
-    const presence = await store.getPresence(code);
-    return buildHubView(room.state, { kind: "spectator" }, presence, Date.now(), room.version);
+    const presence = await presenceRead;
+    const viewNow = Date.now();
+    const actor: Viewer = { kind: "spectator" };
+    const etag = computeViewEtag(room.state, actor, presence, viewNow, room.version);
+    if (options.ifNoneMatch && options.ifNoneMatch === etag) {
+      return { notModified: true, etag, now: viewNow };
+    }
+    const view = buildHubView(room.state, actor, presence, viewNow, room.version);
+    return { notModified: false, etag, now: view.now, view };
   }
 
   const presenceRead = store.getPresence(code);
@@ -461,7 +578,20 @@ export async function getView(code: string, token: string | null, options?: GetV
       throw unauthenticatedError(state, token);
     }
   }
-  return buildHubView(state, actor, presence, Date.now(), version);
+  const viewNow = Date.now();
+  const etag = computeViewEtag(state, actor, presence, viewNow, version);
+  if (options?.ifNoneMatch && options.ifNoneMatch === etag) {
+    return { notModified: true, etag, now: viewNow };
+  }
+  const view = buildHubView(state, actor, presence, viewNow, version);
+  return { notModified: false, etag, now: view.now, view };
+}
+
+/** Fetch a viewer's snapshot. Also records presence and runs timed transitions for authenticated players/displays. */
+export async function getView(code: string, token: string | null, options?: GetViewOptions): Promise<HubView> {
+  const result = await getViewConditional(code, token, { ...options, ifNoneMatch: null });
+  if (result.notModified) throw new Error("Unreachable");
+  return result.view;
 }
 
 function needsHouse(hub: HubState, action: unknown): boolean {

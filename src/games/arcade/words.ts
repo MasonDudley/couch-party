@@ -1,13 +1,34 @@
 import "server-only";
 import { shuffle } from "@/lib/hub/kit";
 import { WORD_DATA } from "./word-data";
-export const WORDS = new Set(WORD_DATA.split("\n"));
+
+let wordSet: Set<string> | null = null;
+function getWords(): Set<string> {
+  return (wordSet ??= new Set(WORD_DATA.split("\n")));
+}
+
+let prefixSet: Set<string> | null = null;
+function getPrefixes(): Set<string> {
+  if (prefixSet) return prefixSet;
+  const set = new Set<string>();
+  for (const w of getWords()) {
+    if (w.length <= 10 && w.length >= 3) {
+      for (let i = 1; i < w.length; i++) set.add(w.slice(0, i));
+    }
+  }
+  prefixSet = set;
+  return set;
+}
+
+export const WORDS = {
+  has: (word: string) => getWords().has(word),
+  get size() {
+    return getWords().size;
+  },
+};
+
 export const wordPoints = (n: number) =>
   n < 3 ? 0 : n < 5 ? 1 : n === 5 ? 2 : n === 6 ? 3 : n === 7 ? 5 : 8;
-const prefixes = new Set<string>();
-for (const w of WORDS)
-  if (w.length <= 10 && w.length >= 3)
-    for (let i = 1; i < w.length; i++) prefixes.add(w.slice(0, i));
 export function pathWord(
   board: string[],
   size: number,
@@ -40,6 +61,7 @@ export function solveBoard(
   size: number,
   limit = 300,
 ): Record<string, number[]> {
+  const prefixes = getPrefixes();
   const found: Record<string, number[]> = {};
   let count = 0;
   const visit = (index: number, text: string, path: number[]) => {
