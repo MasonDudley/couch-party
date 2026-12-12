@@ -165,9 +165,7 @@ function useAutosave<T>(
     enabledRef = useRef(enabled),
     debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null),
     maxWaitTimer = useRef<ReturnType<typeof setTimeout> | null>(null),
-    deadlineLeadRef = useRef(
-      DEADLINE_FLUSH_LEAD_MIN_MS + Math.random() * DEADLINE_FLUSH_LEAD_JITTER_MS,
-    );
+    deadlineLeadRef = useRef<number | null>(null);
   const clearTimers = useCallback(() => {
     if (debounceTimer.current !== null) {
       clearTimeout(debounceTimer.current);
@@ -229,6 +227,8 @@ function useAutosave<T>(
   useEffect(() => {
     if (!enabled || endsAt === null) return;
     const baseNow = syncedNow ?? Date.now();
+    deadlineLeadRef.current ??=
+      DEADLINE_FLUSH_LEAD_MIN_MS + Math.random() * DEADLINE_FLUSH_LEAD_JITTER_MS;
     const wait = Math.max(0, endsAt - baseNow - deadlineLeadRef.current);
     const t = setTimeout(() => {
       if (dirty.current && !busy.current) void flush(false);
@@ -1805,8 +1805,8 @@ function TapTarget({ g, send }: { g: ArcadeView; send: SendFn }) {
     sendRef = useRef(send),
     pausedRef = useRef(g.meta.pausedMs !== null),
     serverAttemptsRef = useRef<Record<string, boolean>>(g.me?.tapAttempts ?? {}),
-    earlyLeadRef = useRef(1000 + Math.random() * 500),
-    clockRef = useRef({ base: g.now, at: performance.now(), paused: g.meta.pausedMs !== null });
+    earlyLeadRef = useRef<number | null>(null),
+    clockRef = useRef({ base: g.now, at: 0, paused: g.meta.pausedMs !== null });
 
   useEffect(() => {
     sendRef.current = send;
@@ -1877,6 +1877,7 @@ function TapTarget({ g, send }: { g: ArcadeView; send: SendFn }) {
   useEffect(() => {
     if (g.meta.pausedMs !== null || g.meta.endsAt === null) return;
     const remaining = Math.max(0, g.meta.endsAt - g.now);
+    earlyLeadRef.current ??= 1000 + Math.random() * 500;
     const earlyWait = Math.max(0, remaining - earlyLeadRef.current);
     const finalWait = Math.max(0, remaining - 150);
     const t1 = setTimeout(() => {

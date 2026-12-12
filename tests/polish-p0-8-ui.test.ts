@@ -176,7 +176,7 @@ describe("P0-8 UI: displayOnly broadcast filtering, debounced autosave, and non-
     r.tick(5000);
     const hub = r.view("p0");
     const game = hub.game!.view as ArcadeView;
-    const send = vi.fn(async () => true);
+    const send = vi.fn<(action: unknown) => Promise<boolean>>(async () => true);
 
     await act(async () =>
       root.render(
