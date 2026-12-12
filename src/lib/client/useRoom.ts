@@ -54,6 +54,7 @@ export function useRoom(code: string, token: string | null, options?: { spectate
   const room = useRef(code);
   const session = useRef(sessionKey);
   const viewerRef = useRef<RoomView["viewer"] | null>(null);
+  const noTvRef = useRef(false);
   const version = useRef(0);
   const snapshotNow = useRef(0);
   const targetVersion = useRef(0);
@@ -67,6 +68,7 @@ export function useRoom(code: string, token: string | null, options?: { spectate
     session.current = sessionKey;
     room.current = code;
     viewerRef.current = null;
+    noTvRef.current = false;
     version.current = 0;
     snapshotNow.current = 0;
     targetVersion.current = 0;
@@ -83,6 +85,7 @@ export function useRoom(code: string, token: string | null, options?: { spectate
     version.current = next.version;
     snapshotNow.current = next.now;
     viewerRef.current = next.viewer;
+    noTvRef.current = Boolean(next.noTv);
     if (spectate && next.movedTo) queued.current = false;
     const rtt = Date.now() - sentAt;
     // A reply that sat in write retries says little about the clock; only
@@ -191,7 +194,11 @@ export function useRoom(code: string, token: string | null, options?: { spectate
       channel = realtime
         .channel(`room-${code}`)
         .on("broadcast", { event: "changed" }, (msg) => {
-          const announced = Number((msg.payload as { version?: unknown } | undefined)?.version);
+          const payload = msg.payload as { version?: unknown; displayOnly?: unknown } | undefined;
+          if (payload?.displayOnly === true && viewerRef.current === "player" && !noTvRef.current) {
+            return;
+          }
+          const announced = Number(payload?.version);
           if (announced && announced <= version.current) return;
           if (announced > targetVersion.current) targetVersion.current = announced;
           schedule();

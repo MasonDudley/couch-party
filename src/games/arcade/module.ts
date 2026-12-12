@@ -153,7 +153,24 @@ export const tapWindow = (s: State) =>
  * round trip, so taps from the last moments of a target land a little late.
  */
 const TAP_GRACE_MS = 800;
+const TAP_BATCH_MAX_SIZE = 32;
+const TAP_BATCH_SPEED_WINDOW_MS = 15_000;
 const logicalNow = (s: State, ctx: GameCtx) => s.pausedAt ?? ctx.now;
+function scoreTap(s: State, p: Player, index: number, cell: number, at: number) {
+  const win = tapWindow(s);
+  const correct = s.item.tap[index].cells[cell] === s.item.tap[index].target;
+  p.tapAttempts[index] = correct;
+  p.tapPoints = Math.max(
+    0,
+    p.tapPoints +
+      (correct
+        ? 100 +
+          Math.round(
+            10 * Math.max(0, Math.min(1, 1 - (at - s.startedAt - index * win) / win)),
+          )
+        : -25),
+  );
+}
 const watchEnd = (p: Player) =>
   p.watchAt === null ? null : p.watchAt + 800 + p.level * 650;
 function stage(
@@ -824,14 +841,12 @@ export function arcadeGame(id: ArcadeId): GameModule<State, Settings> {
     },
     apply(s, actor, raw, ctx) {
       const a = obj(raw);
-      // A background autosave that lands just after the round closed is
-      // harmless; drop it quietly instead of flashing an error on the phone.
-      if (
-        Number(a.phaseId) !== s.phaseId &&
-        ["layout", "memory", "order"].includes(str(a.type)) &&
-        a.final !== true
-      )
-        return;
+      // A background autosave or batched tap flush that lands just after the round
+      // closed is harmless; drop it quietly instead of flashing an error on the phone.
+      const isBackgroundFlush =
+        (["layout", "memory", "order"].includes(str(a.type)) && a.final !== true) ||
+        a.type === "taps";
+      if (Number(a.phaseId) !== s.phaseId && isBackgroundFlush) return;
       if (Number(a.phaseId) !== s.phaseId)
         throw new GameError(
           "That round has moved on. Try the current screen.",
@@ -892,8 +907,22 @@ export function arcadeGame(id: ArcadeId): GameModule<State, Settings> {
       if (s.timer.pausedMs !== null)
         throw new GameError("The host paused the round.", 409);
       // Judged by arrival: a write retrying under load shouldn't cost the answer.
-      if (timerExpired(s.timer, ctx.receivedAt ?? ctx.now))
-        throw new GameError("Time is up. Wait for the reveal.", 409);
+      const arrival = ctx.receivedAt ?? ctx.now;
+      if (timerExpired(s.timer, arrival)) {
+        // Accept a final TapTarget batch arriving within TAP_GRACE_MS of deadline,
+        // and silently drop late non-final autosaves/taps rather than flashing an error.
+        if (
+          s.id === "taptarget" &&
+          a.type === "taps" &&
+          !timerExpired(s.timer, arrival - TAP_GRACE_MS)
+        ) {
+          // Allowed through to record taps made right before the buzzer.
+        } else if (isBackgroundFlush) {
+          return;
+        } else {
+          throw new GameError("Time is up. Wait for the reveal.", 409);
+        }
+      }
       if (
         actor.kind !== "player" ||
         !s.participants.includes(actor.id) ||
@@ -1077,25 +1106,49 @@ export function arcadeGame(id: ArcadeId): GameModule<State, Settings> {
           throw new GameError("That target has changed.", 409);
         if (String(index) in p.tapAttempts)
           throw new GameError("One tap per target.", 409);
-        const correct =
-          s.item.tap[index].cells[cell] === s.item.tap[index].target;
-        p.tapAttempts[index] = correct;
-        p.tapPoints = Math.max(
-          0,
-          p.tapPoints +
-            (correct
-              ? 100 +
-                Math.round(
-                  10 *
-                    Math.max(
-                      0,
-                      1 -
-                        (at - s.startedAt - index * tapWindow(s)) /
-                          tapWindow(s),
-                    ),
-                )
-              : -25),
-        );
+        scoreTap(s, p, index, cell, at);
+        return;
+      }
+      if (s.id === "taptarget" && a.type === "taps") {
+        if (!Array.isArray(a.taps) || a.taps.length === 0 || a.taps.length > TAP_BATCH_MAX_SIZE)
+          throw new GameError("Send between 1 and 32 taps.");
+        const receivedAt = ctx.receivedAt ?? ctx.now;
+        const win = tapWindow(s);
+        const deadline = s.timer.endsAt ?? receivedAt;
+        const effectiveNow = Math.min(receivedAt, deadline);
+        const current = Math.floor((effectiveNow - s.startedAt) / win);
+        for (const rawEntry of a.taps) {
+          const entry = obj(rawEntry);
+          const index = Number(entry.index);
+          const cell = Number(entry.cell);
+          if (
+            !Number.isInteger(index) ||
+            index < 0 ||
+            index >= s.item.tap.length ||
+            !Number.isInteger(cell) ||
+            cell < 0 ||
+            cell >= 12
+          ) {
+            throw new GameError("That tap isn't valid.");
+          }
+          if (index > current) {
+            throw new GameError("That target hasn't appeared yet.", 409);
+          }
+          if (String(index) in p.tapAttempts) continue;
+          const frameStart = s.startedAt + index * win;
+          const frameEnd = frameStart + win;
+          const rawAt =
+            typeof entry.at === "number" && Number.isFinite(entry.at) ? entry.at : null;
+          let tapAt: number;
+          if (receivedAt <= frameEnd + TAP_GRACE_MS) {
+            tapAt = rawAt !== null ? Math.max(frameStart, Math.min(receivedAt, rawAt)) : receivedAt;
+          } else if (rawAt !== null && receivedAt - frameEnd <= TAP_BATCH_SPEED_WINDOW_MS) {
+            tapAt = Math.max(frameStart, Math.min(frameEnd, rawAt));
+          } else {
+            tapAt = frameEnd;
+          }
+          scoreTap(s, p, index, cell, tapAt);
+        }
         return;
       }
       if (s.id === "riskit" && a.type === "riskVote") {

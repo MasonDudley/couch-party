@@ -11,6 +11,7 @@ import { addPlayer, applyHubAction, createHubState, maintainHub, moduleFor } fro
 import { buildHubView, type HubView } from "@/lib/hub/view";
 import type { Actor, GameId, HouseSaveCard, HubState, Presence } from "@/lib/hub/types";
 import { GAME_INFO } from "@/games/catalog";
+import { ARCADE_IDS, type State as ArcadeState } from "@/games/arcade/module";
 import type { Chain as DoodleChain, State as DoodleState } from "@/games/doodle/module";
 import { secretsEqual } from "./http";
 import { FEEDBACK_CATEGORIES, getStore, type FeedbackCategory, type Store } from "./store";
@@ -31,13 +32,51 @@ const SPECTATOR_WINDOW_MS = 60_000;
 export const SPECTATOR_GET_LIMIT = 180;
 export const SPECTATOR_FAIL_LIMIT = 30;
 const MAX_RATE_TRACKED_IPS = 5_000;
+const ARCADE_ID_SET = new Set<string>(ARCADE_IDS);
+export const DISPLAY_NOTIFY_THROTTLE_MS = 1_500;
+const MAX_NOTIFY_TRACKED_ROOMS = 5_000;
 
 interface SpectatorRateState {
   gets: Map<string, number[]>;
   fails: Map<string, number[]>;
 }
 
-const globalForRateLimit = globalThis as unknown as { __cpSpectatorLimits?: SpectatorRateState };
+const globalForRateLimit = globalThis as unknown as {
+  __cpSpectatorLimits?: SpectatorRateState;
+  __cpRoomLocks?: Map<string, Promise<void>>;
+  __cpDisplayNotifyAt?: Map<string, number>;
+};
+
+function roomLocks(): Map<string, Promise<void>> {
+  return (globalForRateLimit.__cpRoomLocks ??= new Map());
+}
+
+function displayNotifyAt(): Map<string, number> {
+  return (globalForRateLimit.__cpDisplayNotifyAt ??= new Map());
+}
+
+/**
+ * Serialize in-process mutations for a given room code so concurrent requests
+ * hitting the same Node instance execute cleanly without CAS retry storms.
+ * Cross-instance safety still relies on the store's versioned CAS write.
+ */
+async function withRoomLock<T>(code: string, fn: () => Promise<T>): Promise<T> {
+  const locks = roomLocks();
+  const prev = locks.get(code) ?? Promise.resolve();
+  let release!: () => void;
+  const next = new Promise<void>((r) => {
+    release = r;
+  });
+  const chained = prev.then(() => next);
+  locks.set(code, chained);
+  await prev;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (locks.get(code) === chained) locks.delete(code);
+  }
+}
 
 function spectatorRateState(): SpectatorRateState {
   return (globalForRateLimit.__cpSpectatorLimits ??= { gets: new Map(), fails: new Map() });
@@ -85,6 +124,11 @@ export function resetSpectatorRateLimits() {
   globalForRateLimit.__cpSpectatorLimits = undefined;
 }
 
+/** Tests only. */
+export function resetNotifyThrottle() {
+  globalForRateLimit.__cpDisplayNotifyAt = undefined;
+}
+
 export function hashSecret(value: string) {
   return createHash("sha256").update(value).digest("hex");
 }
@@ -111,10 +155,31 @@ export async function roomExists(code: string): Promise<boolean> {
 // ---------------------------------------------------------------------------
 // Realtime ping: tells subscribed clients to refetch. Carries no game data.
 
-async function notify(code: string, version: number) {
+async function notify(code: string, version: number, options?: { displayOnly?: boolean }) {
   const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return;
+  const displayOnly = options?.displayOnly === true;
+  const stamps = displayNotifyAt();
+  const now = Date.now();
+  if (displayOnly) {
+    const last = stamps.get(code);
+    if (last !== undefined && now - last < DISPLAY_NOTIFY_THROTTLE_MS) return;
+  }
+  stamps.set(code, now);
+  if (stamps.size > MAX_NOTIFY_TRACKED_ROOMS) {
+    const cutoff = now - DISPLAY_NOTIFY_THROTTLE_MS;
+    for (const [k, t] of stamps) {
+      if (t <= cutoff) stamps.delete(k);
+      if (stamps.size <= MAX_NOTIFY_TRACKED_ROOMS) break;
+    }
+    while (stamps.size > MAX_NOTIFY_TRACKED_ROOMS) {
+      const oldest = stamps.keys().next().value;
+      if (oldest === undefined) break;
+      stamps.delete(oldest);
+    }
+  }
+  const payload = displayOnly ? { version, displayOnly: true } : { version };
   try {
     await fetch(`${url}/realtime/v1/api/broadcast`, {
       method: "POST",
@@ -125,12 +190,54 @@ async function notify(code: string, version: number) {
         ...(key.startsWith("eyJ") ? { Authorization: `Bearer ${key}` } : {}),
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ messages: [{ topic: `room-${code}`, event: "changed", payload: { version } }] }),
+      body: JSON.stringify({ messages: [{ topic: `room-${code}`, event: "changed", payload }] }),
       signal: AbortSignal.timeout(2000),
     });
   } catch {
     // Clients also poll, so a missed ping only delays an update.
   }
+}
+
+/**
+ * True when a mutation only updated private in-progress Arcade play state
+ * (words, drafts, guesses, taps, etc.) without changing the phase, timer,
+ * finished count, roster, or host controls. Other phones in a TV room do not
+ * display this state, so only the display/room screen needs a throttled ping.
+ */
+function isPrivateArcadeProgress(before: HubState, after: HubState): boolean {
+  if (!before.game || !after.game) return false;
+  if (before.game.id !== after.game.id || !ARCADE_ID_SET.has(before.game.id)) return false;
+  if (
+    before.gameNumber !== after.gameNumber ||
+    before.game.awarded !== after.game.awarded ||
+    before.hostId !== after.hostId ||
+    before.awayHostId !== after.awayHostId ||
+    before.hostAwaySince !== after.hostAwaySince ||
+    before.movedTo !== after.movedTo ||
+    before.allowLateJoin !== after.allowLateJoin ||
+    before.noTv !== after.noTv ||
+    before.houseCount !== after.houseCount
+  ) {
+    return false;
+  }
+  if (!isDeepStrictEqual(before.sound, after.sound) || !isDeepStrictEqual(before.players, after.players)) {
+    return false;
+  }
+  const b = before.game.state as ArcadeState;
+  const a = after.game.state as ArcadeState;
+  if (
+    b.phase !== "play" ||
+    a.phase !== "play" ||
+    b.phaseId !== a.phaseId ||
+    b.round !== a.round ||
+    b.startedAt !== a.startedAt ||
+    b.pausedAt !== a.pausedAt ||
+    b.participants.length !== a.participants.length ||
+    !isDeepStrictEqual(b.timer, a.timer)
+  ) {
+    return false;
+  }
+  return a.participants.every((id) => Boolean(b.players[id]?.done) === Boolean(a.players[id]?.done));
 }
 
 // ---------------------------------------------------------------------------
@@ -183,31 +290,34 @@ async function mutate<T>(
   code: string,
   fn: (state: HubState, now: number) => Promise<T> | T,
 ): Promise<{ state: HubState; version: number; value: T }> {
-  const store = getStore();
-  for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
-    const room = await loadOrThrow(store, code);
-    const draft = structuredClone(room.state);
-    const now = Date.now();
-    const value = await fn(draft, now);
-    // Cards kept this step get written to the house deck before the state commits,
-    // so a failed write leaves them queued for the next attempt.
-    const saves = draft.pendingHouseSaves;
-    if (saves.length && draft.houseKeyHash) {
-      await store.addHouse(draft.houseKeyHash, saves, code);
-      draft.houseCount = await store.countHouse(draft.houseKeyHash);
-      draft.pendingHouseSaves = [];
+  return withRoomLock(code, async () => {
+    const store = getStore();
+    for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
+      const room = await loadOrThrow(store, code);
+      const draft = structuredClone(room.state);
+      const now = Date.now();
+      const value = await fn(draft, now);
+      // Cards kept this step get written to the house deck before the state commits,
+      // so a failed write leaves them queued for the next attempt.
+      const saves = draft.pendingHouseSaves;
+      if (saves.length && draft.houseKeyHash) {
+        await store.addHouse(draft.houseKeyHash, saves, code);
+        draft.houseCount = await store.countHouse(draft.houseKeyHash);
+        draft.pendingHouseSaves = [];
+      }
+      if (isDeepStrictEqual(draft, room.state)) {
+        return { state: room.state, version: room.version, value };
+      }
+      if (await store.updateRoom(code, room.version, draft)) {
+        const displayOnly = isPrivateArcadeProgress(room.state, draft);
+        // after() keeps the ping alive on serverless once the response is sent.
+        after(() => notify(code, room.version + 1, { displayOnly }));
+        return { state: draft, version: room.version + 1, value };
+      }
+      if (attempt + 1 < WRITE_ATTEMPTS) await writeBackoff(attempt);
     }
-    if (isDeepStrictEqual(draft, room.state)) {
-      return { state: room.state, version: room.version, value };
-    }
-    if (await store.updateRoom(code, room.version, draft)) {
-      // after() keeps the ping alive on serverless once the response is sent.
-      after(() => notify(code, room.version + 1));
-      return { state: draft, version: room.version + 1, value };
-    }
-    if (attempt + 1 < WRITE_ATTEMPTS) await writeBackoff(attempt);
-  }
-  throw new GameError("The room is busy. Try again.", 503);
+    throw new GameError("The room is busy. Try again.", 503);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -248,30 +358,32 @@ export async function createRoom(input: { houseKey: string | null; ip: string; n
  * the new one so the TV and phones can follow.
  */
 export async function startFreshRoom(code: string, token: string | null, ip: string) {
-  const store = getStore();
-  const ipHash = hashSecret(`ip:${ip}`);
-  for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
-    const old = await loadOrThrow(store, code);
-    const actor = authenticate(old.state, token);
-    const allowed = actor?.kind === "display" || (actor?.kind === "player" && actor.id === old.state.hostId);
-    if (!allowed) throw new GameError("Only the host or the TV can start a fresh room.", 403);
-    if (old.state.movedTo) return { code: old.state.movedTo };
-    const now = Date.now();
-    const next = createHubState({
-      code: newCode(), displayTokenHash: old.state.displayTokenHash,
-      spectatorToken: newToken(),
-      houseKeyHash: old.state.houseKeyHash, houseCount: old.state.houseCount,
-      now, carryOver: old.state,
-    });
-    const result = await store.createFreshRoom(code, old.version, next, ipHash, now - 60 * 60 * 1000, ROOM_CREATE_LIMIT);
-    if (result === "created") {
-      after(() => notify(code, old.version + 1));
-      return { code: next.code };
+  return withRoomLock(code, async () => {
+    const store = getStore();
+    const ipHash = hashSecret(`ip:${ip}`);
+    for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
+      const old = await loadOrThrow(store, code);
+      const actor = authenticate(old.state, token);
+      const allowed = actor?.kind === "display" || (actor?.kind === "player" && actor.id === old.state.hostId);
+      if (!allowed) throw new GameError("Only the host or the TV can start a fresh room.", 403);
+      if (old.state.movedTo) return { code: old.state.movedTo };
+      const now = Date.now();
+      const next = createHubState({
+        code: newCode(), displayTokenHash: old.state.displayTokenHash,
+        spectatorToken: newToken(),
+        houseKeyHash: old.state.houseKeyHash, houseCount: old.state.houseCount,
+        now, carryOver: old.state,
+      });
+      const result = await store.createFreshRoom(code, old.version, next, ipHash, now - 60 * 60 * 1000, ROOM_CREATE_LIMIT);
+      if (result === "created") {
+        after(() => notify(code, old.version + 1));
+        return { code: next.code };
+      }
+      if (result === "limited") throw new GameError("Too many rooms created. Try again later.", 429);
+      if (attempt + 1 < WRITE_ATTEMPTS) await writeBackoff(attempt);
     }
-    if (result === "limited") throw new GameError("Too many rooms created. Try again later.", 429);
-    if (attempt + 1 < WRITE_ATTEMPTS) await writeBackoff(attempt);
-  }
-  throw new GameError("The room is busy. Try again.", 503);
+    throw new GameError("The room is busy. Try again.", 503);
+  });
 }
 
 export async function joinRoom(

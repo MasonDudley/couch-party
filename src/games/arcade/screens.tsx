@@ -135,49 +135,112 @@ function useLocalDraft<T>(
   return [value, update] as const;
 }
 /** Serialize autosaves so an older request cannot overwrite a newer arrangement. */
+const AUTOSAVE_DEBOUNCE_MIN_MS = 2200;
+const AUTOSAVE_DEBOUNCE_JITTER_MS = 600;
+const AUTOSAVE_MAX_WAIT_MS = 5000;
+const DEADLINE_FLUSH_LEAD_MIN_MS = 1400;
+const DEADLINE_FLUSH_LEAD_JITTER_MS = 600;
+
 function useAutosave<T>(
   initial: T,
   send: (value: T, final: boolean) => Promise<boolean>,
-  enabled = true,
+  options: {
+    enabled?: boolean;
+    serverInitial?: T;
+    endsAt?: number | null;
+    syncedNow?: number;
+  } = {},
 ) {
+  const { enabled = true, serverInitial, endsAt = null, syncedNow } = options;
   const [value, setValue] = useState(initial),
     [saving, setSaving] = useState(false);
   const latest = useRef(initial),
-    dirty = useRef(true),
+    dirty = useRef(
+      serverInitial !== undefined
+        ? JSON.stringify(initial) !== JSON.stringify(serverInitial)
+        : false,
+    ),
     busy = useRef(false),
     sendRef = useRef(send),
-    enabledRef = useRef(enabled);
+    enabledRef = useRef(enabled),
+    debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null),
+    maxWaitTimer = useRef<ReturnType<typeof setTimeout> | null>(null),
+    deadlineLeadRef = useRef(
+      DEADLINE_FLUSH_LEAD_MIN_MS + Math.random() * DEADLINE_FLUSH_LEAD_JITTER_MS,
+    );
+  const clearTimers = useCallback(() => {
+    if (debounceTimer.current !== null) {
+      clearTimeout(debounceTimer.current);
+      debounceTimer.current = null;
+    }
+    if (maxWaitTimer.current !== null) {
+      clearTimeout(maxWaitTimer.current);
+      maxWaitTimer.current = null;
+    }
+  }, []);
+  const schedule = useCallback(
+    function scheduleFlush(flushFn: (final?: boolean) => Promise<boolean>) {
+      if (!enabledRef.current || !dirty.current) return;
+      if (debounceTimer.current !== null) clearTimeout(debounceTimer.current);
+      debounceTimer.current = setTimeout(() => {
+        debounceTimer.current = null;
+        void flushFn(false);
+      }, AUTOSAVE_DEBOUNCE_MIN_MS + Math.random() * AUTOSAVE_DEBOUNCE_JITTER_MS);
+      if (maxWaitTimer.current === null) {
+        maxWaitTimer.current = setTimeout(() => {
+          maxWaitTimer.current = null;
+          void flushFn(false);
+        }, AUTOSAVE_MAX_WAIT_MS);
+      }
+    },
+    [],
+  );
+  const flush = useCallback(
+    async function flushDraft(final = false): Promise<boolean> {
+      if (!enabledRef.current) return false;
+      if (final) {
+        while (busy.current) await new Promise((r) => setTimeout(r, 30));
+      } else if (busy.current) {
+        return false;
+      }
+      if (!dirty.current && !final) return true;
+      clearTimers();
+      busy.current = true;
+      setSaving(true);
+      const snapshot = latest.current;
+      dirty.current = false;
+      try {
+        const ok = await sendRef.current(snapshot, final);
+        if (!ok) dirty.current = true;
+        return ok;
+      } finally {
+        busy.current = false;
+        setSaving(false);
+        if (dirty.current && !final) schedule(flushDraft);
+      }
+    },
+    [clearTimers, schedule],
+  );
   useEffect(() => {
     sendRef.current = send;
     enabledRef.current = enabled;
-  }, [send, enabled]);
-  const flush = useCallback(async (final = false) => {
-    if (!enabledRef.current) return false;
-    while (busy.current) await new Promise((r) => setTimeout(r, 30));
-    if (!dirty.current && !final) return true;
-    busy.current = true;
-    setSaving(true);
-    const snapshot = latest.current;
-    dirty.current = false;
-    try {
-      const ok = await sendRef.current(snapshot, final);
-      if (!ok) dirty.current = true;
-      return ok;
-    } finally {
-      busy.current = false;
-      setSaving(false);
-    }
-  }, []);
+    if (enabled && dirty.current && !busy.current) schedule(flush);
+  }, [send, enabled, flush, schedule]);
   useEffect(() => {
-    const t = setInterval(() => {
-      if (dirty.current && !busy.current) void flush();
-    }, 750);
-    return () => clearInterval(t);
-  }, [flush]);
+    if (!enabled || endsAt === null) return;
+    const baseNow = syncedNow ?? Date.now();
+    const wait = Math.max(0, endsAt - baseNow - deadlineLeadRef.current);
+    const t = setTimeout(() => {
+      if (dirty.current && !busy.current) void flush(false);
+    }, wait);
+    return () => clearTimeout(t);
+  }, [enabled, endsAt, syncedNow, flush]);
+  useEffect(() => clearTimers, [clearTimers]);
   const update = (next: T) => {
     latest.current = next;
     dirty.current = true;
     setValue(next);
+    schedule(flush);
   };
   return { value, update, flush, saving };
 }
@@ -1168,7 +1231,12 @@ function TileTangle({
     saved,
     (positions, final) =>
       send({ type: "layout", positions, revision: ++revision.current, final }),
-    g.meta.pausedMs === null,
+    {
+      enabled: g.meta.pausedMs === null,
+      serverInitial: g.me!.layout,
+      endsAt: g.meta.endsAt,
+      syncedNow: g.now,
+    },
   );
   const change = (next: number[]) => {
     setHistory((h) => [...h.slice(-19), layout.value]);
@@ -1389,7 +1457,12 @@ function MemoryDash({
   const draft = useAutosave(
     saved,
     (values, final) => send({ type: "memory", values, final }),
-    g.meta.pausedMs === null,
+    {
+      enabled: g.meta.pausedMs === null,
+      serverInitial: g.me!.memory,
+      endsAt: g.meta.endsAt,
+      syncedNow: g.now,
+    },
   );
   const place = (cell: number) => {
     const next = [...draft.value];
@@ -1535,7 +1608,12 @@ function QuickSort({
   const draft = useAutosave(
     saved,
     (order, final) => send({ type: "order", order, final }),
-    g.meta.pausedMs === null,
+    {
+      enabled: g.meta.pausedMs === null,
+      serverInitial: g.me!.order,
+      endsAt: g.meta.endsAt,
+      syncedNow: g.now,
+    },
   );
   const move = (from: number, to: number) => {
     if (to < 0 || to >= draft.value.length || from === to) return;
@@ -1710,12 +1788,135 @@ function PatternPanic({ g, send }: { g: ArcadeView; send: SendFn }) {
     </>
   );
 }
+const TAP_BATCH_SIZE = 3;
+const TAP_FLUSH_MIN_MS = 2800;
+const TAP_FLUSH_JITTER_MS = 1200;
+const TAP_RETRY_MS = 1200;
+
+interface LocalTap {
+  index: number;
+  cell: number;
+  at: number;
+  correct: boolean;
+  delta: number;
+}
+
 function TapTarget({ g, send }: { g: ArcadeView; send: SendFn }) {
   const now = useRoundNow(g),
     index = Math.max(0, Math.floor((now - g.startedAt) / g.tapWindow)),
     frame = g.tapDeck[index],
-    attempt = g.me?.tapAttempts[String(index)],
-    [busy, setBusy] = useState(false);
+    [localTaps, setLocalTaps] = useState<Record<string, LocalTap>>({}),
+    pendingRef = useRef<LocalTap[]>([]),
+    flushingRef = useRef(false),
+    flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null),
+    sendRef = useRef(send),
+    pausedRef = useRef(g.meta.pausedMs !== null),
+    serverAttemptsRef = useRef<Record<string, boolean>>(g.me?.tapAttempts ?? {}),
+    earlyLeadRef = useRef(1000 + Math.random() * 500),
+    clockRef = useRef({ base: g.now, at: performance.now(), paused: g.meta.pausedMs !== null });
+
+  useEffect(() => {
+    sendRef.current = send;
+    pausedRef.current = g.meta.pausedMs !== null;
+    serverAttemptsRef.current = g.me?.tapAttempts ?? {};
+  }, [send, g.meta.pausedMs, g.me?.tapAttempts]);
+
+  useEffect(() => {
+    clockRef.current = { base: g.now, at: performance.now(), paused: g.meta.pausedMs !== null };
+  }, [g.now, g.meta.pausedMs]);
+
+  const flushTaps = useCallback(async function flushPending(): Promise<void> {
+    if (flushingRef.current || pausedRef.current) return;
+    if (flushTimerRef.current !== null) {
+      clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = null;
+    }
+    const confirmed = serverAttemptsRef.current;
+    pendingRef.current = pendingRef.current.filter((t) => !(String(t.index) in confirmed));
+    if (pendingRef.current.length === 0) return;
+    const batch = pendingRef.current.slice(0, 32);
+    flushingRef.current = true;
+    let ok = false;
+    try {
+      ok = await sendRef.current({
+        type: "taps",
+        taps: batch.map(({ index: idx, cell, at }) => ({ index: idx, cell, at })),
+      });
+    } finally {
+      flushingRef.current = false;
+    }
+    if (ok) {
+      const sentIndices = new Set(batch.map((t) => t.index));
+      pendingRef.current = pendingRef.current.filter((t) => !sentIndices.has(t.index));
+      if (pendingRef.current.length >= TAP_BATCH_SIZE) {
+        void flushPending();
+      } else if (pendingRef.current.length > 0 && flushTimerRef.current === null) {
+        flushTimerRef.current = setTimeout(() => {
+          flushTimerRef.current = null;
+          void flushPending();
+        }, TAP_FLUSH_MIN_MS + Math.random() * TAP_FLUSH_JITTER_MS);
+      }
+    } else if (pendingRef.current.length > 0 && flushTimerRef.current === null) {
+      flushTimerRef.current = setTimeout(() => {
+        flushTimerRef.current = null;
+        void flushPending();
+      }, TAP_RETRY_MS);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!frame && pendingRef.current.length > 0) void flushTaps();
+  }, [frame, flushTaps]);
+
+  useEffect(() => {
+    if (
+      g.meta.pausedMs === null &&
+      pendingRef.current.length > 0 &&
+      flushTimerRef.current === null
+    ) {
+      flushTimerRef.current = setTimeout(() => {
+        flushTimerRef.current = null;
+        void flushTaps();
+      }, TAP_FLUSH_MIN_MS + Math.random() * TAP_FLUSH_JITTER_MS);
+    }
+  }, [g.meta.pausedMs, flushTaps]);
+
+  useEffect(() => {
+    if (g.meta.pausedMs !== null || g.meta.endsAt === null) return;
+    const remaining = Math.max(0, g.meta.endsAt - g.now);
+    const earlyWait = Math.max(0, remaining - earlyLeadRef.current);
+    const finalWait = Math.max(0, remaining - 150);
+    const t1 = setTimeout(() => {
+      if (pendingRef.current.length > 0) void flushTaps();
+    }, earlyWait);
+    const t2 = setTimeout(() => {
+      if (pendingRef.current.length > 0) void flushTaps();
+    }, finalWait);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [g.meta.endsAt, g.meta.pausedMs, g.now, flushTaps]);
+
+  useEffect(
+    () => () => {
+      if (flushTimerRef.current !== null) {
+        clearTimeout(flushTimerRef.current);
+        flushTimerRef.current = null;
+      }
+    },
+    [],
+  );
+
+  const serverAttempts = g.me?.tapAttempts ?? {};
+  const attempt =
+    serverAttempts[String(index)] ?? localTaps[String(index)]?.correct;
+  const unconfirmedDelta = Object.values(localTaps).reduce(
+    (sum, t) => (String(t.index) in serverAttempts ? sum : sum + t.delta),
+    0,
+  );
+  const shownPoints = Math.max(0, (g.me?.tapPoints ?? 0) + unconfirmedDelta);
+
   if (!frame)
     return (
       <Status
@@ -1742,11 +1943,50 @@ function TapTarget({ g, send }: { g: ArcadeView; send: SendFn }) {
             className="target-cell"
             style={{ color: COLORS[Math.floor(n / 4)] }}
             aria-label={label(n)}
-            disabled={busy || attempt !== undefined || g.meta.pausedMs !== null}
-            onClick={async () => {
-              setBusy(true);
-              await send({ type: "tap", cell: i, index });
-              setBusy(false);
+            disabled={attempt !== undefined || g.meta.pausedMs !== null}
+            onClick={() => {
+              if (attempt !== undefined || g.meta.pausedMs !== null) return;
+              const clk = clockRef.current;
+              const tapAt = clk.paused
+                ? clk.base
+                : clk.base + (performance.now() - clk.at);
+              const correct = frame.cells[i] === frame.target;
+              const speedBonus = correct
+                ? Math.round(
+                    10 *
+                      Math.max(
+                        0,
+                        Math.min(
+                          1,
+                          1 - (tapAt - g.startedAt - index * g.tapWindow) / g.tapWindow,
+                        ),
+                      ),
+                  )
+                : 0;
+              const entry: LocalTap = {
+                index,
+                cell: i,
+                at: tapAt,
+                correct,
+                delta: correct ? 100 + speedBonus : -25,
+              };
+              setLocalTaps((prev) =>
+                String(index) in prev ? prev : { ...prev, [String(index)]: entry },
+              );
+              if (!pendingRef.current.some((t) => t.index === index)) {
+                pendingRef.current.push(entry);
+              }
+              if (
+                index >= g.tapDeck.length - 1 ||
+                pendingRef.current.length >= TAP_BATCH_SIZE
+              ) {
+                void flushTaps();
+              } else if (flushTimerRef.current === null) {
+                flushTimerRef.current = setTimeout(() => {
+                  flushTimerRef.current = null;
+                  void flushTaps();
+                }, TAP_FLUSH_MIN_MS + Math.random() * TAP_FLUSH_JITTER_MS);
+              }
             }}
           >
             {SHAPES[n % 4]}
@@ -1758,12 +1998,10 @@ function TapTarget({ g, send }: { g: ArcadeView; send: SendFn }) {
           ? "✓ Correct"
           : attempt === false
             ? "Miss! Wait for the next target."
-            : busy
-              ? "Checking…"
-              : "One tap. Make it count."}
+            : "One tap. Make it count."}
       </p>
       <p className="text-center text-sm text-muted">
-        {g.me?.tapPoints} points · correct +100 with a small speed bonus · miss
+        {shownPoints} points · correct +100 with a small speed bonus · miss
         −25
       </p>
     </>
