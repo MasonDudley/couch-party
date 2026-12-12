@@ -1,4 +1,3 @@
-// QA/bot helper: plans using only the public course and that player's own ball.
 import { simulateGolf } from "../src/games/sports/physics.ts";
 export function planGolf(ball, course, at = 0) {
   const step = 30,

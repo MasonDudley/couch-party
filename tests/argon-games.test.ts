@@ -70,7 +70,6 @@ describe("Argon room and upkeep regressions", () => {
     const untouched = { get hugeAsset() { throw new Error("asset inspected"); } };
     Object.assign(r.hub.gameSettings, { unused: untouched });
     const probe = trackChanges(r.hub);
-    // Run the actual hub upkeep, including presence and host succession.
     maintainHub(probe.state, r.present(), r.clock.now);
     expect(probe.changed()).toBe(false);
   });
@@ -105,7 +104,7 @@ describe("Argon Sway regressions", () => {
   });
   it("4.2 avoids empty keep phases and waits through an all-offline vote", () => {
     const r = crowd(); result(r);
-    act(r, "p0", { type: "advance" }, ["p0", "p2"]); // only author online
+    act(r, "p0", { type: "advance" }, ["p0", "p2"]);
     expect(r.state<SwayState>().phase).toBe("recap");
     const voting = crowd(); result(voting);
     act(voting, "p0", { type: "advance" });
@@ -179,7 +178,7 @@ describe("Argon Arcade regressions", () => {
     expect(s.pausedAt).toBe(frozen);
     act(r, "p0", { type: "addTime", seconds: 30 });
     act(r, "p0", { type: "advance" });
-    expect(s.scores.p0).toBe(205); // 190 + 45/60 of the speed cap, even while paused
+    expect(s.scores.p0).toBe(205);
   });
   it("6.2 divides an extended-round speed bonus by the extended duration", () => {
     const r = room("oneletter", 2, { seconds: 30 }), s = r.state<ArcadeState>();

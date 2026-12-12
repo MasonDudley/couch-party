@@ -1,6 +1,3 @@
-// Hub-level types: the room, its players, and the plug-in game slot.
-// Each game keeps its own state inside `game.state`, shaped however it likes.
-
 export type GameId =
   | "sway"
   | "thinkalike"
@@ -38,12 +35,10 @@ export interface HubPlayer {
   /** Hashed per-browser identifiers used so host removals stick. */
   clientHashes?: string[];
   joinedAt: number;
-  /** Games won tonight. */
   trophies: number;
 }
 
 export interface HubState {
-  /** Bumped when the stored shape changes; older rooms are treated as expired. */
   hubVersion: 2;
   code: string;
   createdAt: number;
@@ -55,28 +50,19 @@ export interface HubState {
   players: HubPlayer[];
   hostId: string | null;
   hostAwaySince: number | null;
-  /**
-   * A host who lost host by going offline (not by passing it). They get it back
-   * when their phone reconnects.
-   */
   awayHostId?: string | null;
   sound: SoundLevels;
-  /** Phones-only room: each phone also shows the shared "room screen". */
   noTv?: boolean;
-  /** Set when a fresh room was started; everyone follows to this code. */
   movedTo?: string;
   allowLateJoin: boolean;
   selectedGame: GameId;
-  /** Last-used settings per game, so switching games doesn't lose them. */
   gameSettings: Partial<Record<GameId, unknown>>;
   game: null | {
     id: GameId;
     state: unknown;
-    /** Trophies are handed out once, when the game first finishes. */
     awarded: boolean;
   };
   gameNumber: number;
-  /** Cards to write to the house deck (drained by the server after each change). */
   pendingHouseSaves: HouseSaveCard[];
   /** Token hashes of players removed by the host, so polling shows a removed state. */
   removedTokenHashes?: string[];
@@ -84,7 +70,6 @@ export interface HubState {
   removedClientHashes?: string[];
 }
 
-/** The minimal card shape the house deck stores (see Sway's Card). */
 export interface HouseSaveCard {
   id: string;
   deck: string;

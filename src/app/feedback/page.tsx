@@ -1,9 +1,5 @@
 "use client";
 
-// Mason's post-game feedback inbox (not linked from the app). Newest first,
-// filterable by game and type. The admin key is FEEDBACK_ADMIN_KEY, or the
-// CRON_SECRET when that isn't set; it's remembered on this device.
-
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { GAMES } from "@/games/catalog";
@@ -42,7 +38,6 @@ export default function FeedbackPage() {
     const body = (await res.json().catch(() => ({}))) as { feedback?: Entry[]; error?: string };
     if (!res.ok) {
       setEntries(null);
-      // An empty key is just the first visit, not a mistake worth flagging.
       setError(adminKey ? (body.error ?? "Couldn't load feedback.") : null);
       if (res.status === 401) {
         localStorage.removeItem(KEY);

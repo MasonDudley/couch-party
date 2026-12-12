@@ -1,5 +1,3 @@
-// Public musical recipes: three original arrangements for every game and menu.
-// Pure data lets playback and validation share the same catalog.
 export type MusicScene =
   | "menu"
   | "sway"

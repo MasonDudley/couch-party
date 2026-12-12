@@ -1,5 +1,3 @@
-// Verifies the synchronized automatic Trivia Night flow through the real API.
-// Creates its own room and players. Never touches a user's existing room.
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 const base = process.argv[2] ?? "http://localhost:3001";

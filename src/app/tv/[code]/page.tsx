@@ -68,12 +68,6 @@ export default function TvPage() {
   return <Display code={code} token={token} />;
 }
 
-/**
- * The room screen inside a phone's player page: the same TV layout, read with the
- * player's own seat, without sound, room controls or the QR lobby. Embedded in
- * the player page it takes the page's own snapshots (no second polling loop);
- * opened on its own, or if the page never answers, it polls like any screen.
- */
 function Mirror({ code, token }: { code: string; token: string | null }) {
   const embedded = typeof window !== "undefined" && window.parent !== window;
   const [fed, setFed] = useState<{ view: HubView; offset: number } | null>(null);
@@ -163,7 +157,6 @@ function NotHosting({ code }: { code: string }) {
   );
 }
 
-/** Hands off to /tv, which resumes or creates a room by itself. */
 function Restart({ message, forget = false }: { message: string; forget?: boolean }) {
   const router = useRouter();
   useEffect(() => {
@@ -345,7 +338,6 @@ function Display({ code, token }: { code: string; token: string }) {
   useSoundCues(view, countdown?.seconds ?? null);
   const audioBlocked = useTvAudio(view?.sound);
 
-  // When a fresh room is started (here or from the host's phone), follow it.
   const router = useRouter();
   const movedTo = view?.movedTo ?? null;
   useEffect(() => {
@@ -401,7 +393,6 @@ function Display({ code, token }: { code: string; token: string }) {
 
 function Header({ view, joinUrl, audioBlocked, token }: { view: HubView; joinUrl: string; audioBlocked: boolean; token: string }) {
   const host = view.players.find((p) => p.isHost);
-  // Round counters mean nothing once the final scores are up.
   const badge = view.game?.view.meta.mood === "recap" ? "Final scores" : view.game?.view.meta.badge;
   const info = view.game ? GAME_INFO[view.game.id] : null;
   return (
@@ -521,10 +512,6 @@ function Lobby({ view, joinUrl }: { view: HubView; joinUrl: string }) {
   );
 }
 
-/**
- * Optional, remote-friendly way to start over from the TV. Needs a second press
- * so a stray click of the remote can't wipe a game.
- */
 function NewRoomButton({ code, token }: { code: string; token: string }) {
   const router = useRouter();
   const [armed, setArmed] = useState(false);
@@ -583,7 +570,6 @@ function NewRoomButton({ code, token }: { code: string; token: string }) {
   );
 }
 
-/** Ask the TV not to dim or start a screensaver while the game is on screen. */
 function useKeepAwake() {
   useEffect(() => {
     let lock: WakeLockSentinel | null = null;
@@ -593,7 +579,6 @@ function useKeepAwake() {
     };
     request();
     document.addEventListener("visibilitychange", request);
-    // Some TVs release the lock silently; re-request periodically.
     const t = setInterval(() => (!lock || lock.released) && request(), 60_000);
     return () => {
       document.removeEventListener("visibilitychange", request);
@@ -607,11 +592,6 @@ function siteOf(url: string) {
   return url.replace(/^https?:\/\//, "").replace(/\/play\/.*/, "");
 }
 
-/**
- * The TV is never touched, so audio is started without a click. Browsers that
- * block autoplay keep the context suspended; we keep retrying and report it.
- * Levels come from the host's phone.
- */
 function useTvAudio(sound: HubView["sound"] | undefined) {
   const [blocked, setBlocked] = useState(false);
   useEffect(() => {
@@ -651,7 +631,6 @@ function useTvAudio(sound: HubView["sound"] | undefined) {
     const unsubscribe = onAudioStateChange(sync);
     const first = setTimeout(tryStart, 300);
     const retry = setInterval(tryStart, 3000);
-    // If anyone does happen to click the TV, that unlocks audio immediately.
     window.addEventListener("pointerdown", tryStart);
     window.addEventListener("keydown", tryStart);
     return () => {
@@ -671,7 +650,6 @@ function useTvAudio(sound: HubView["sound"] | undefined) {
   return blocked;
 }
 
-/** Read-only sound indicator; all controls live on the host's phone. */
 function SoundStatus({ sound, blocked }: { sound: HubView["sound"]; blocked: boolean }) {
   if (sound.muted) return <span className="text-2xl text-muted" title="Muted by the host">🔇</span>;
   if (blocked) {

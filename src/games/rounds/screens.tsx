@@ -21,7 +21,6 @@ import { PACKS, QUESTION_COUNTS } from "./packs";
 const name = (hub: HubView, id: string) =>
   hub.players.find((p) => p.id === id)?.name ?? "A player";
 const letter = (i: number) => String.fromCharCode(65 + i);
-/** Answer colors so a phone's "B" matches the TV's "B" at a glance. */
 const OPTION_COLORS = ["#ff5fa2", "#6e8bff", "#ffb020", "#3ee0a1", "#b57bff", "#4fd1ff"];
 const optColor = (i: number) => OPTION_COLORS[i % OPTION_COLORS.length];
 function shortPrompt(text: string, max = 56) {
@@ -395,7 +394,6 @@ function ReadyScreen({
   );
 }
 
-/** A full room should never need someone to scroll the shared TV by hand. */
 function TvOptions({
   children,
   stage,
@@ -405,7 +403,6 @@ function TvOptions({
   children: React.ReactNode;
   stage: number;
   count: number;
-  /** Few short answers: let the cards fill the screen. */
   big?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);

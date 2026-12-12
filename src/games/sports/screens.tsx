@@ -36,10 +36,6 @@ const BALL_COLORS = [
   "#309679",
   "#973f4a",
 ];
-/**
- * Server time for the board, ticking at ~30 fps only until `until` (server ms):
- * once nothing moves the board is a still picture and stops re-rendering.
- */
 function useClock(now: number, paused: boolean, until: number) {
   const idle = paused || now > until;
   const [tick, setTick] = useState<{ base: number; time: number }>({ base: now, time: now });
@@ -137,8 +133,6 @@ function Ready({ seconds, name }: { seconds: number | null; name: string }) {
     </div>
   );
 }
-// GamePigeon-style pull-back: a rubber band behind the ball and a dotted aim
-// line ahead of it whose length and colour track the power.
 function SlingshotGuide({
   ball,
   pull,
@@ -416,11 +410,8 @@ function Board({
   placement?: Point | null;
   onAim?: (angle: number) => void;
   onPlace?: (p: Point) => void;
-  /** Raw drag input in course coordinates; replaces onAim/onPlace when given. */
   onGesture?: (kind: "down" | "move" | "up" | "cancel", p: Point, e: React.PointerEvent) => void;
-  /** Golf slingshot: the shot direction and power (1–100) while pulling back. */
   pull?: { angle: number; power: number } | null;
-  /** The tall slingshot golf board on phones. */
   golf?: boolean;
   interactive?: boolean;
 }) {
@@ -446,7 +437,6 @@ function Board({
     if (onPlace) onPlace({ x: p.x, y: p.y });
     else if (ball && onAim) onAim(Math.atan2(p.y - ball.y, p.x - ball.x));
   };
-  // A cue guideline stops at the first object ball or cushion; it never reveals hidden rules.
   const guide: Point[] = [];
   if (ball && aim !== undefined) {
     const dx = Math.cos(aim),
@@ -529,7 +519,6 @@ function Board({
       <g
         ref={surface}
         transform={
-          // Golf phones put the tee at the bottom so you putt up the screen.
           phone
             ? golf
               ? `translate(0,${w}) rotate(-90)`
@@ -983,8 +972,6 @@ function GolfAim({
       setBusy(false);
     }
   };
-  // Slingshot putting: touch anywhere, pull back away from where you want the
-  // ball to go, and let go. Pull distance (on screen) sets the power.
   const gesture = (
     kind: "down" | "move" | "up" | "cancel",
     at: Point,
@@ -1013,7 +1000,6 @@ function GolfAim({
       vx = d.course.x - at.x,
       vy = d.course.y - at.y,
       a = Math.hypot(vx, vy) > 0.5 ? Math.atan2(vy, vx) : angle;
-    // Short pulls cancel, so a tap or sliding back to the start never putts.
     const pulled = pixels >= 16;
     if (kind === "move") {
       setAngle(a);

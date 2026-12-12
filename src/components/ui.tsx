@@ -25,12 +25,9 @@ export function prefersReducedMotion() {
   return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-/** Counts from the previous value (or `from`) to `value`. Writes to the DOM directly. */
 export function AnimatedNumber({ value, from, duration = 700, delay = 0 }: { value: number; from?: number; duration?: number; delay?: number }) {
   const ref = useRef<HTMLSpanElement>(null);
   const prev = useRef(from ?? value);
-  // React renders only the first value; later changes are written by the effect,
-  // so React never fights the animation over the text node.
   const [initial] = useState(from ?? value);
   useEffect(() => {
     const start = prev.current;
@@ -60,10 +57,6 @@ export function AnimatedNumber({ value, from, duration = 700, delay = 0 }: { val
   );
 }
 
-/**
- * FLIP list animation: children marked with data-flip="id" glide to their new
- * positions when the list reorders.
- */
 export function useFlip<T extends HTMLElement>() {
   const container = useRef<T>(null);
   const positions = useRef(new Map<string, number>());
@@ -86,7 +79,6 @@ export function useFlip<T extends HTMLElement>() {
   return container;
 }
 
-/** Shape + color, so sides never rely on color alone. */
 export function SideMark({ side, className = "" }: { side: Side; className?: string }) {
   return side === "A" ? (
     <span aria-hidden className={`inline-block text-side-a ${className}`}>▲</span>
@@ -113,7 +105,6 @@ export function CardFace({
 }: {
   card: PublicCard;
   size?: "tv" | "phone";
-  /** Play the deal-in animation (use with a `key` so it replays per card). */
   animate?: boolean;
   delay?: number;
   className?: string;
@@ -180,7 +171,6 @@ export function SplitBar({
   b: number;
   labels: Record<Side, string>;
   big?: boolean;
-  /** Starting values to animate from on mount (defaults to an empty, even bar). */
   from?: { a: number; b: number };
   delay?: number;
 }) {
@@ -391,12 +381,9 @@ export function Confetti({ count = 60 }: { count?: number }) {
 
 const LOGO_COLORS = ["text-side-a", "", "text-accent", "text-side-b"];
 
-/** Wordmark with each letter in the brand colors. Defaults to the hub name. */
 export function Logo({ className = "", animate = false, text = "Couch Party" }: { className?: string; animate?: boolean; text?: string }) {
   let i = 0;
   let k = 0;
-  // Letters are inline-blocks (for the stamp animation), so keep each word in a
-  // nowrap group: a narrow screen may break between words, never inside one.
   const words = text.split(" ");
   return (
     <span className={`font-display font-extrabold tracking-tight ${className}`} aria-label={text}>

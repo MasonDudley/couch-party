@@ -8,7 +8,6 @@ export interface Question {
   explanation: string;
   pack: PackId;
 }
-// Original questions. No official artwork or copied card decks.
 const rows: Record<PackId, [string, string, string, string, string, string][]> =
   {
     disney: [

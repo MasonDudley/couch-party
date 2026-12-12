@@ -1,9 +1,3 @@
-// Plays a whole game on an old Chromium (like a smart TV's built-in browser):
-// the "TV" opens the site untouched, bot phones join over HTTP, and we
-// screenshot every phase and report any script errors.
-//
-// Usage: CHROMIUM=/path/to/old/Chromium node scripts/tv-check.mjs [baseUrl] [width] [height]
-// Get an old build with: npx @puppeteer/browsers install chromium@882387 --platform mac_arm
 import puppeteer from "puppeteer-core";
 
 const BASE = process.argv[2] ?? "http://localhost:3000";
@@ -21,14 +15,12 @@ page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
 page.on("console", (m) => m.type() === "error" && !m.text().includes("WebSocket") && problems.push(`console: ${m.text()}`));
 console.log("Browser:", await browser.version(), `${W}x${H}`);
 
-// /tv always hosts (the home page asks laptops which role they play).
 await page.goto(BASE + "/tv", { waitUntil: "networkidle2", timeout: 60000 });
 await page.waitForFunction(() => location.pathname.startsWith("/tv/"), { timeout: 30000 });
 const code = (await page.evaluate(() => location.pathname)).split("/").pop();
 await sleep(2500);
 
 async function shot(name) {
-  // Let entrance animations finish so the screenshot shows the settled layout.
   await sleep(2500);
   const overflow = await page.evaluate(() => {
     const el = document.scrollingElement;

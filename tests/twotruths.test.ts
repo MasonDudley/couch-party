@@ -20,14 +20,13 @@ describe("two truths and a lie", () => {
     write(r, "p1", 1);
     expect(st(r).phase).toBe("write");
     write(r, "p2", 2);
-    expect(st(r).phase).toBe("guess"); // starts once everyone is ready
+    expect(st(r).phase).toBe("guess");
 
     const seen = new Set<string>();
     for (let turn = 0; turn < 3; turn++) {
       const author = st(r).order[st(r).turn];
       seen.add(author);
       const lieShown = st(r).shown.indexOf(st(r).entries[author].lie);
-      // The TV and other phones never see which one is the lie before the reveal.
       expect(r.view("display").game!.view).toMatchObject({
         lie: null,
         tally: null,
@@ -47,7 +46,6 @@ describe("two truths and a lie", () => {
     }
     expect(seen.size).toBe(3);
     expect(st(r).phase).toBe("recap");
-    // Each turn: one catch (+1 to a guesser) and one fool (+1 to the author).
     expect(Object.values(st(r).scores).reduce((x, y) => x + y, 0)).toBe(6);
   });
 

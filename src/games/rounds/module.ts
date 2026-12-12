@@ -40,11 +40,8 @@ export interface Settings {
   seconds: number;
   packs: string[];
   speed: boolean;
-  /** Trivia: whether the reveal moves on after a timer or waits for the host. */
   autoNext?: boolean;
-  /** Trivia: seconds on the answer reveal before the next question. */
   revealSeconds?: number;
-  /** Trivia: "Get ready" countdown before each question is shown. */
   readySeconds?: number;
 }
 interface Option {
@@ -76,7 +73,6 @@ export interface State {
   participants: string[];
   submissions: Record<string, string>;
   choices: Record<string, string>;
-  /** Trivia points banked at the moment of the tap, revealed when the round closes. */
   earned: Record<string, number>;
   bets: Record<string, Bet[]>;
   options: Option[];
@@ -162,11 +158,7 @@ function close(s: State, ctx: GameCtx) {
       id: String(i),
     }));
     const truth = s.options.find((o) => o.truth)!;
-    // Anyone who already wrote the real meaning has found it: lock them in on
-    // the truth so they aren't forced to vote for a fake and hand out free points.
     for (const id of truth.owners) s.choices[id] = truth.id;
-    // A shared fake can leave a player only one legal choice. Lock in that
-    // forced answer rather than holding everyone on a pointless vote screen.
     const active = s.participants.filter((id) => ctx.connected(id) && ctx.players.some((p) => p.id === id));
     for (const id of active) {
       const legal = s.options.filter((o) => !o.owners.includes(id));
@@ -222,8 +214,6 @@ function reveal(s: State, ctx: GameCtx) {
     for (const id of truth?.owners ?? []) addPoints(s.gains, id, 2);
     for (const [id, choice] of Object.entries(s.choices)) {
       const o = s.options.find((x) => x.id === choice);
-      // Discovery requires a real choice. A player who owns every fake was
-      // forced onto the truth; only truth writers or meaningful picks score.
       if (o?.truth && !o.owners.includes(id) && s.options.filter((option) => !option.owners.includes(id)).length > 1)
         addPoints(s.gains, id, 2);
       if (o && !o.truth)
@@ -240,7 +230,6 @@ function reveal(s: State, ctx: GameCtx) {
       for (const b of bets)
         if (b.option === win?.id)
           addPoints(s.gains, id, b.stake * (win.odds ?? 2));
-    // A perfect estimate earns a bonus, independently of the bets.
     for (const [id, text] of Object.entries(s.submissions))
       if (Number(text) === Number(s.item.answer)) addPoints(s.gains, id, 2);
   }
@@ -276,7 +265,6 @@ function view(s: State, viewerId: string | null) {
           ([id, x]) => x === o.id && !o.owners.includes(id),
         ).length
       : null,
-    /** Who picked this option, once revealed (trivia answers, bluff votes). */
     pickedBy: revealed
       ? Object.entries(s.choices)
           .filter(([id, x]) => x === o.id && !o.owners.includes(id))
@@ -436,7 +424,6 @@ function makeGame(id: RoundId): GameModule<State, Settings> {
         timer: noTimer(),
         startedAt: ctx.now,
         round: 0,
-        // Only the questions this game will ask: the room row is rewritten on every answer.
         deck: shuffle(deck, ctx.rand).slice(0, settings.rounds),
         item: deck[0],
         participants: [],
@@ -489,7 +476,6 @@ function makeGame(id: RoundId): GameModule<State, Settings> {
       )
         throw new GameError("You'll play in the next round.", 403);
       if (a.type === "answer" && s.phase === "answer" && s.id !== "trivia") {
-        // Phones often type estimates as "1,500" or "1 500".
         const text =
           s.id === "closecall"
             ? clampText(str(a.text).replace(/[,\s]/g, ""), 20)
@@ -594,7 +580,6 @@ function makeGame(id: RoundId): GameModule<State, Settings> {
       const active = s.participants.filter(
         (id) => ctx.connected(id) && ctx.players.some((p) => p.id === id),
       );
-      // People who submitted the true meaning still get their discovery points.
       const eligible =
         s.phase === "vote"
           ? active.filter((id) => s.options.some((o) => !o.owners.includes(id)))

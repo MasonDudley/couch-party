@@ -1,6 +1,3 @@
-// Small shared toolkit for game modules: errors, text cleaning, shuffling,
-// timers, and scoreboards. Pure functions only (safe on client and server).
-
 export class GameError extends Error {
   constructor(
     message: string,
@@ -32,9 +29,6 @@ export const str = (v: unknown) => (typeof v === "string" ? v : "");
 export const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 export const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
 
-// ---------------------------------------------------------------------------
-// Phase timers. `total` is kept so screens can draw a countdown ring.
-
 export interface Timer {
   endsAt: number | null;
   pausedMs: number | null;
@@ -53,7 +47,6 @@ export function timerExpired(t: Timer, now: number) {
 
 export const MAX_PHASE_MS = 600_000;
 
-/** Handles the shared host timer actions. Returns true if the action was one of them. */
 export function timerAction(t: Timer, action: { type?: unknown; seconds?: unknown }, now: number): boolean {
   switch (action.type) {
     case "pause":
@@ -79,22 +72,17 @@ export function timerAction(t: Timer, action: { type?: unknown; seconds?: unknow
   return false;
 }
 
-// ---------------------------------------------------------------------------
-// Scores
-
 export type Scores = Record<string, number>;
 
 export function addPoints(scores: Scores, id: string, points: number) {
   scores[id] = (scores[id] ?? 0) + points;
 }
 
-/** Everyone tied for the highest positive score. */
 export function leaders(scores: Scores): string[] {
   const best = Math.max(0, ...Object.values(scores));
   return best > 0 ? Object.keys(scores).filter((id) => scores[id] === best) : [];
 }
 
-/** Normalizes a typed answer for matching ("The Pizza!" → "pizza"). */
 export function normalizeAnswer(text: string): string {
   return text
     .toLowerCase()

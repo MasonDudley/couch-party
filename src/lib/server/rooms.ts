@@ -1,6 +1,3 @@
-// Room service used by the API routes: authentication, compare-and-set mutation,
-// house-deck syncing, and realtime notification.
-
 import "server-only";
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import { after } from "next/server";
@@ -16,15 +13,10 @@ import type { Chain as DoodleChain, State as DoodleState } from "@/games/doodle/
 import { secretsEqual } from "./http";
 import { FEEDBACK_CATEGORIES, getStore, type FeedbackCategory, type Store } from "./store";
 
-const CODE_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ"; // no vowels: avoids accidental words and I/O confusion
+const CODE_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ";
 export const ROOM_TTL_MS = 6 * 60 * 60 * 1000;
-// Per public IP per hour. A whole household shares one address (TV, phones-only
-// rooms, fresh rooms), so this only stops runaway scripts.
 const ROOM_CREATE_LIMIT = 30;
 const WRITE_ATTEMPTS = 20;
-// A player's last-seen time is only rewritten once it's this stale. Polls come
-// every 1–4 s and "connected" means seen in the last 15 s, so this saves most
-// presence writes without anyone flickering offline.
 const PRESENCE_REFRESH_MS = 5_000;
 
 // Per-IP sliding-window rate limits on the spectator GET path.
@@ -183,8 +175,6 @@ async function notify(code: string, version: number, options?: { displayOnly?: b
   try {
     await fetch(`${url}/realtime/v1/api/broadcast`, {
       method: "POST",
-      // New-style secret keys (sb_secret_…) must only go in the apikey header;
-      // legacy JWT keys also need to be sent as a bearer token.
       headers: {
         apikey: key,
         ...(key.startsWith("eyJ") ? { Authorization: `Bearer ${key}` } : {}),
@@ -194,7 +184,6 @@ async function notify(code: string, version: number, options?: { displayOnly?: b
       signal: AbortSignal.timeout(2000),
     });
   } catch {
-    // Clients also poll, so a missed ping only delays an update.
   }
 }
 
@@ -272,20 +261,14 @@ function unauthenticatedError(state: HubState, token: string | null): GameError 
 
 async function loadOrThrow(store: Store, code: string) {
   const room = await store.getRoom(code);
-  // Rooms saved by an older version of the app can't be played; treat them as expired.
   if (!room || room.state.hubVersion !== 2) throw new GameError("Room not found. Check the code, or it may have expired.", 404);
   return room;
 }
 
-// Spread retries using full jitter, growing to 400ms, across both CAS paths.
 function writeBackoff(attempt: number) {
   return new Promise((r) => setTimeout(r, 10 + Math.random() * Math.min(400, 20 * 2 ** attempt)));
 }
 
-/**
- * Load → clone → mutate → compare-and-set, retrying on concurrent writes.
- * `fn` may throw GameError; it runs against a fresh copy on every attempt.
- */
 async function mutate<T>(
   code: string,
   fn: (state: HubState, now: number) => Promise<T> | T,
@@ -320,16 +303,12 @@ async function mutate<T>(
   });
 }
 
-// ---------------------------------------------------------------------------
-// Public operations
-
 export async function createRoom(input: { houseKey: string | null; ip: string; noTv?: boolean }) {
   const store = getStore();
   const ipHash = hashSecret(`ip:${input.ip}`);
   const recent = await store.roomsCreatedSince(ipHash, Date.now() - 60 * 60 * 1000);
   if (recent >= ROOM_CREATE_LIMIT) throw new GameError("Too many rooms created. Try again later.", 429);
 
-  // Opportunistic cleanup so abandoned rooms don't pile up between cron runs.
   after(() => store.cleanup(Date.now() - ROOM_TTL_MS).catch(() => {}));
 
   const houseKeyHash = input.houseKey ? hashSecret(`house:${input.houseKey}`) : null;
@@ -352,11 +331,6 @@ export async function createRoom(input: { houseKey: string | null; ip: string; n
   throw new GameError("Couldn't create a room. Try again.", 503);
 }
 
-/**
- * "Start a fresh room" (from the TV or the host): a new code for the same TV (it keeps its
- * display token and house deck) with the same settings. The old room points to
- * the new one so the TV and phones can follow.
- */
 export async function startFreshRoom(code: string, token: string | null, ip: string) {
   return withRoomLock(code, async () => {
     const store = getStore();
@@ -417,11 +391,6 @@ export async function joinRoom(
   return { playerId, token };
 }
 
-/**
- * Marks this player as seen now in `presence` (used for the reply), and in the
- * store too once their stored time is getting stale. The write happens after
- * the response; a failed one is retried by the next poll.
- */
 function markSeen(store: Store, code: string, actor: Actor, presence: Presence, now: number) {
   if (actor.kind !== "player") return;
   const seen = presence[actor.id];
@@ -474,7 +443,7 @@ export async function getView(code: string, token: string | null, options?: GetV
   }
 
   const presenceRead = store.getPresence(code);
-  presenceRead.catch(() => {}); // awaited below; don't report it twice if the room is missing
+  presenceRead.catch(() => {});
   const room = await loadOrThrow(store, code);
   const actor = authenticate(room.state, token);
   if (!actor) throw unauthenticatedError(room.state, token);
@@ -495,7 +464,6 @@ export async function getView(code: string, token: string | null, options?: GetV
   return buildHubView(state, actor, presence, Date.now(), version);
 }
 
-/** Whether this action might start a game that draws from the house deck. */
 function needsHouse(hub: HubState, action: unknown): boolean {
   const a = (action ?? {}) as { type?: string; action?: { type?: string } };
   const id = hub.game?.id ?? hub.selectedGame;
@@ -510,8 +478,6 @@ function needsHouse(hub: HubState, action: unknown): boolean {
 export async function act(code: string, token: string | null, action: unknown): Promise<HubView | null> {
   const store = getStore();
   const receivedAt = Date.now();
-  // Presence is read once, alongside the first room read, and reused on retries
-  // and for the reply: a second or two of staleness doesn't change who's here.
   const presenceRead = store.getPresence(code);
   presenceRead.catch(() => {});
   let stored: Presence | null = null;
@@ -539,9 +505,6 @@ export async function act(code: string, token: string | null, action: unknown): 
   return buildHubView(state, actor, presence, now, version);
 }
 
-// ---------------------------------------------------------------------------
-// House deck access for the current host (so the TV never needs touching).
-
 export async function hostHouseDeck(code: string, token: string | null) {
   const store = getStore();
   const room = await loadOrThrow(store, code);
@@ -553,7 +516,6 @@ export async function hostHouseDeck(code: string, token: string | null) {
   return { store, keyHash: room.state.houseKeyHash };
 }
 
-/** Keep the lobby's "House deck (N)" count in sync after edits. */
 export async function refreshHouseCount(code: string) {
   const store = getStore();
   await mutate(code, async (draft) => {
@@ -561,11 +523,8 @@ export async function refreshHouseCount(code: string) {
   });
 }
 
-// ---------------------------------------------------------------------------
-// Post-game feedback. Any seated player may send it; the room's state is untouched.
-
 export const FEEDBACK_MAX_LENGTH = 500;
-const FEEDBACK_LIMIT = 10; // per player per room, per 10 minutes
+const FEEDBACK_LIMIT = 10;
 
 export async function submitFeedback(code: string, token: string | null, body: Record<string, unknown>) {
   const store = getStore();
@@ -579,7 +538,6 @@ export async function submitFeedback(code: string, token: string | null, body: R
   if ((await store.feedbackCountSince(code, player.name, Date.now() - 10 * 60 * 1000, player.id)) >= FEEDBACK_LIMIT) {
     throw new GameError("Thanks! That's plenty of feedback for now. Try again in a few minutes.", 429);
   }
-  // The phone names the game it just finished; the host may already have moved on.
   const sent = String(body.game ?? "") as GameId;
   const gameId = Object.hasOwn(GAME_INFO, sent) ? sent : room.state.game?.id;
   if (!gameId) throw new GameError("No game to give feedback on.");

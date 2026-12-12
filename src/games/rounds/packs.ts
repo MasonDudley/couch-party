@@ -1,4 +1,3 @@
-// Pack labels are public; answers live in the server-only content module.
 export const PACKS = [
   { id: "disney", name: "Disney", icon: "🏰" },
   { id: "marvel", name: "Marvel", icon: "🦸" },
@@ -11,7 +10,6 @@ export const PACKS = [
 ] as const;
 export type PackId = (typeof PACKS)[number]["id"];
 
-/** Public counts only; question text and correct choices stay server-side. */
 export const QUESTION_COUNTS: Record<PackId, number> = {
   general: 112,
   disney: 42,

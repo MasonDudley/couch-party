@@ -14,7 +14,6 @@ import type { SwayView } from "./sway/view";
 export type SendFn = (a: unknown) => Promise<boolean>;
 
 export interface GameScreens {
-  /** Shared display. `game` is the game's own view. */
   Tv: ComponentType<{
     hub: HubView;
     game: never;
@@ -22,7 +21,6 @@ export interface GameScreens {
     paused: boolean;
     audio?: boolean;
   }>;
-  /** Each phone, including the host's round controls. */
   Phone: ComponentType<{
     hub: HubView;
     game: never;
@@ -31,13 +29,11 @@ export interface GameScreens {
     token?: string;
     audio?: boolean;
   }>;
-  /** Host's setup in the lobby. */
   Settings?: ComponentType<{
     hub: HubView;
     settings: unknown;
     sendHub: SendFn;
   }>;
-  /** Short chips describing the settings, for the TV lobby. */
   summary?: (settings: never) => string[];
   /** Optional reason the game cannot start yet (beyond minPlayers). */
   startBlockReason?: (hub: HubView, settings: never) => string | null;

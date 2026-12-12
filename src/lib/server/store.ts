@@ -1,8 +1,3 @@
-// Persistence. Two interchangeable backends:
-//  - Supabase (production): rooms are one JSONB row with an integer version for
-//    compare-and-set; presence and house cards live in their own tables.
-//  - Memory (local dev and tests): used whenever Supabase env vars are missing.
-
 import "server-only";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Card } from "@/games/sway/types";
@@ -38,9 +33,7 @@ export interface Store {
   kind: "memory" | "supabase";
   createRoom(state: RoomState, ipHash: string): Promise<boolean>;
   getRoom(code: string): Promise<StoredRoom | null>;
-  /** Writes only if the stored version still equals `version`. */
   updateRoom(code: string, version: number, state: RoomState): Promise<boolean>;
-  /** Atomically create the destination and link the old room, or do neither. */
   createFreshRoom(code: string, version: number, next: RoomState, ipHash: string, since: number, limit: number): Promise<FreshRoomResult>;
   roomsCreatedSince(ipHash: string, since: number): Promise<number>;
   cleanup(olderThan: number): Promise<number>;
@@ -52,14 +45,9 @@ export interface Store {
   updateHouse(keyHash: string, id: string, card: Partial<Card>): Promise<boolean>;
   deleteHouse(keyHash: string, id: string): Promise<boolean>;
   addFeedback(entry: NewFeedback): Promise<void>;
-  /** How many notes this player sent from this room since `since` (ms). */
   feedbackCountSince(roomCode: string, playerName: string, since: number, playerId?: string): Promise<number>;
-  /** Newest first. */
   listFeedback(filter: { gameName?: string; category?: string; limit?: number }): Promise<Feedback[]>;
 }
-
-// ---------------------------------------------------------------------------
-// Memory
 
 interface MemoryData {
   rooms: Map<string, StoredRoom & { updatedAt: number; createdAt: number; ipHash: string }>;
@@ -72,9 +60,7 @@ const globalForStore = globalThis as unknown as { __cpMemory?: MemoryData };
 
 function memoryStore(): Store {
   const data: MemoryData = (globalForStore.__cpMemory ??= { rooms: new Map(), presence: new Map(), house: new Map(), feedback: [] });
-  data.feedback ??= []; // a memory store created before feedback existed (dev hot reload)
-  // Load testing: COUCH_PARTY_STORE_DELAY_MS=40 makes room reads and writes take
-  // about as long as a Supabase round trip, so concurrent writes really collide.
+  data.feedback ??= [];
   const delayMs = Number(process.env.COUCH_PARTY_STORE_DELAY_MS) || 0;
   const lag = () => (delayMs ? new Promise((r) => setTimeout(r, delayMs * (0.5 + Math.random()))) : Promise.resolve());
   return {
@@ -104,8 +90,6 @@ function memoryStore(): Store {
     },
     async createFreshRoom(code, version, next, ipHash, since, limit) {
       await lag();
-      // No await inside this transaction: concurrent memory requests cannot
-      // observe either half of the move before both writes are complete.
       const old = data.rooms.get(code);
       if (!old || old.version !== version || old.state.movedTo) return "conflict";
       if ([...data.rooms.values()].filter((r) => r.ipHash === ipHash && r.createdAt >= since).length >= limit) return "limited";
@@ -187,9 +171,6 @@ function memoryStore(): Store {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Supabase
-
 interface HouseRow {
   id: string;
   card_id: string;
@@ -227,7 +208,7 @@ function supabaseStore(db: SupabaseClient): Store {
     kind: "supabase",
     async createRoom(state, ipHash) {
       const { error } = await db.from("rooms").insert({ code: state.code, state, version: 1, creator_ip_hash: ipHash });
-      if (error?.code === "23505") return false; // code already taken
+      if (error?.code === "23505") return false;
       fail(error);
       return true;
     },
@@ -405,7 +386,6 @@ export function getStore(): Store {
   return cached;
 }
 
-/** Tests only. */
 export function resetMemoryStore() {
   globalForStore.__cpMemory = undefined;
   cached = null;

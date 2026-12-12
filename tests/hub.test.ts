@@ -154,16 +154,16 @@ describe("hub", () => {
     r.game("p0", { type: "advance", phaseId: r.state<SwayState>().phaseId });
     s = r.state<SwayState>();
     r.game("p0", { type: "vote", phaseId: s.phaseId, side: "A" });
-    r.game("p1", { type: "vote", phaseId: s.phaseId, side: "A" }); // p1 switches → p0 persuades
+    r.game("p1", { type: "vote", phaseId: s.phaseId, side: "A" });
     r.game("p2", { type: "vote", phaseId: s.phaseId, side: "B" });
     r.act("p0", { type: "endGame" });
     expect(r.view("display").game?.finished).toBe(true);
     const trophies = Object.fromEntries(
       r.hub.players.map((p) => [p.id, p.trophies]),
     );
-    expect(trophies).toEqual({ p0: 1, p1: 1, p2: 0 }); // tied at 1 point each
+    expect(trophies).toEqual({ p0: 1, p1: 1, p2: 0 });
     r.tick(5000);
-    expect(r.hub.players[0].trophies).toBe(1); // not awarded twice
+    expect(r.hub.players[0].trophies).toBe(1);
     r.act("p0", { type: "backToLobby" });
     expect(r.hub.game).toBeNull();
   });
@@ -209,7 +209,7 @@ describe("game instances", () => {
     const answer = { type: "answer", text: "late" };
     expect(() => r.act("p1", { type: "game", gameNumber: 1, action: answer })).toThrow(/ended/);
     r.act("p1", { type: "game", gameNumber: 2, action: answer });
-    r.act("p2", { type: "game", action: answer }); // untagged (older phones) still works
+    r.act("p2", { type: "game", action: answer });
     expect(Object.keys(r.state<{ answers: object }>().answers)).toEqual(["p1", "p2"]);
   });
 });

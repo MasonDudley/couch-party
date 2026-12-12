@@ -1,6 +1,3 @@
-// Two Truths & a Lie: everyone writes three statements about themselves, one a
-// lie. One at a time, the room votes on which is the lie.
-
 import {
   addPoints,
   clampText,
@@ -40,9 +37,7 @@ export interface State {
   entries: Record<string, Entry>;
   order: string[];
   turn: number;
-  /** Display order for the current author: shown[i] = index into their statements. */
   shown: number[];
-  /** Guesses for the current author, as display indexes. */
   votes: Record<string, number>;
   scores: Scores;
   history: {
@@ -110,7 +105,6 @@ function revealTurn(s: State, ctx: GameCtx) {
     } else fooled++;
   }
   addPoints(s.scores, a, fooled);
-  // The truth the most people mistook for the lie.
   const counts = [0, 1, 2].map(
     (i) => Object.values(s.votes).filter((v) => v === i).length,
   );
@@ -192,7 +186,6 @@ function buildView(s: State, viewerId: string | null, ctx: GameCtx) {
     statements,
     voted: Object.keys(s.votes).length,
     voters: a ? voters(s, ctx).length : 0,
-    // Only after the reveal: which one was the lie and how people voted.
     lie: revealed ? lieShown : null,
     tally: revealed ? tally : null,
     votesBy: revealed ? s.votes : null,
@@ -256,7 +249,6 @@ export const twoTruths: GameModule<State, Settings> = {
   },
   apply(s, actor, raw, ctx) {
     const a = obj(raw);
-    // Entries stay editable throughout the writing phase.
     if (a.type !== "write" && a.phaseId !== undefined && Number(a.phaseId) !== s.phaseId)
       throw new GameError("That turn has moved on.", 409);
     if (["pause", "resume", "addTime"].includes(str(a.type))) {
@@ -313,7 +305,7 @@ export const twoTruths: GameModule<State, Settings> = {
     }
   },
   maintain(s, ctx) {
-    if (s.timer.pausedMs !== null) return; // a paused step waits for the host
+    if (s.timer.pausedMs !== null) return;
     if (s.phase === "write") {
       const active = ctx.players
         .filter((p) => ctx.connected(p.id))
@@ -341,7 +333,6 @@ export const twoTruths: GameModule<State, Settings> = {
     delete s.votes[id];
     delete s.scores[id];
     delete s.entries[id];
-    // If the removed player was on the spot, move on.
     if ((s.phase === "guess" || s.phase === "reveal") && author(s) === id) {
       s.order.splice(s.turn, 1);
       s.turn--;

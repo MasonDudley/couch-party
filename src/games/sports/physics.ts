@@ -1,4 +1,3 @@
-// Fixed-step deterministic physics. The server resolves every shot; clients replay samples.
 export interface Point {
   x: number;
   y: number;
@@ -15,8 +14,6 @@ export interface Frame {
   t: number;
   balls: Ball[];
 }
-// Replay frames only feed the animation, so they're stored coarsely (a tenth of
-// a table unit, a millisecond); the final frame keeps exact positions.
 const tenth = (n: number) => Math.round(n * 10) / 10;
 const ms = (n: number) => Math.round(n * 1000) / 1000;
 export interface Shot {
@@ -43,13 +40,11 @@ export const POCKETS: Point[] = [
 export interface Course {
   name: string;
   par: number;
-  /** Course size in world units; the green is inset 25 from every edge. */
   w: number;
   h: number;
   start: Point;
   cup: Point;
   walls: Rect[];
-  /** Out-of-bounds blocks that shape doglegs and corridors; they bounce like walls. */
   outside: Rect[];
   water: Rect[];
   sand: Rect[];
@@ -474,11 +469,6 @@ export function simulateGolf(
     holed,
   };
 }
-/**
- * The shot as screens need it: once its replay is over (with a margin for slow
- * clocks) the frames are dropped, since nothing samples them any more and they
- * are most of the payload.
- */
 export function settledShot(shot: Shot | null, now: number): Shot | null {
   return shot && shot.frames.length && now > shot.at + shot.duration * 1000 + 1500
     ? { ...shot, frames: [] }

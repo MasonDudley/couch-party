@@ -1,6 +1,3 @@
-// Think Alike: everyone answers the same question; matching the most popular
-// answer scores. The lone odd answer gets the black sheep (you can't win holding it).
-
 import {
   addPoints,
   clampText,
@@ -25,7 +22,6 @@ import { PROMPTS } from "./prompts";
 export interface Settings {
   rounds: number;
   seconds: number;
-  /** First to this many points wins (0 = play every round). */
   target: number;
   sheep: boolean;
 }
@@ -95,7 +91,6 @@ function startRound(s: State, ctx: GameCtx) {
   setPhase(s, "answer", s.settings.seconds * 1000, ctx.now);
 }
 
-/** Group answers that normalize to the same text. Label = the most common spelling. */
 export function groupAnswers(answers: Record<string, string>): Group[] {
   const map = new Map<string, Group & { spellings: Record<string, number> }>();
   for (const [id, raw] of Object.entries(answers)) {
@@ -113,7 +108,6 @@ export function groupAnswers(answers: Record<string, string>): Group[] {
     .sort((a, b) => b.members.length - a.members.length);
 }
 
-/** The herd is the single biggest group with 2+ people; ties mean no herd. */
 export function score(groups: Group[], sheepOn: boolean) {
   const sorted = [...groups].sort(
     (a, b) => b.members.length - a.members.length,
@@ -135,7 +129,6 @@ export function score(groups: Group[], sheepOn: boolean) {
 
 function closeAnswers(s: State, ctx: GameCtx) {
   s.groups = groupAnswers(s.answers);
-  // Nothing to merge with fewer than two answers.
   if (s.groups.length <= 1) return reveal(s, ctx);
   setPhase(s, "group", null, ctx.now);
 }
@@ -313,7 +306,6 @@ export const thinkAlike: GameModule<State, Settings> = {
         return;
       }
       case "split": {
-        // Undo a merge: everyone in the group goes back to their own spelling.
         requireHost(ctx, actor);
         if (s.phase !== "group") return;
         const g = s.groups.find((x) => x.key === str(a.key));
@@ -328,7 +320,7 @@ export const thinkAlike: GameModule<State, Settings> = {
       }
       case "advance": {
         requireHost(ctx, actor);
-        if (Number(a.phaseId) !== s.phaseId) return; // stale double-tap
+        if (Number(a.phaseId) !== s.phaseId) return;
         if (s.phase === "answer") {
           if (Object.keys(s.answers).length === 0)
             throw new GameError("Nobody has answered yet.");
@@ -351,8 +343,6 @@ export const thinkAlike: GameModule<State, Settings> = {
       (answered > 0 && active.every((id) => s.answers[id]))
     ) {
       if (answered === 0) {
-        // Nobody answered: try again, but not in an empty room (that would
-        // rewrite the room every round forever and it would never expire).
         if (!ctx.players.some((p) => ctx.connected(p.id))) return;
         return setPhase(s, "answer", s.settings.seconds * 1000, ctx.now);
       }
@@ -364,7 +354,6 @@ export const thinkAlike: GameModule<State, Settings> = {
   },
   finished: (s) => s.phase === "recap",
   winners(s) {
-    // You can't win while holding the black sheep.
     const eligible = Object.fromEntries(
       Object.entries(s.scores).filter(
         ([id]) => !(s.settings.sheep && id === s.sheep),

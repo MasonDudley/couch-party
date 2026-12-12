@@ -1,7 +1,6 @@
 "use client";
 import { memo, useEffect, useImperativeHandle, useRef, useState, type RefObject } from "react";
 import type { Stroke } from "@/games/doodle/module";
-// Kept in the browser too; the server revalidates every drawing independently.
 const COLORS = [
   "#20242f",
   "#ed476f",
@@ -10,9 +9,6 @@ const COLORS = [
   "#f0a12b",
   "#ffffff",
 ];
-// Drawings store points from 0–1 on each axis plus the canvas shape (width ÷
-// height). The shorter side is always 400 units, so pen widths look the same on
-// a sideways TV-shaped sketch (the original 600×400) and a tall phone one.
 export const DEFAULT_ASPECT = 1.5;
 const clampAspect = (a: number) => Math.min(2, Math.max(0.5, a));
 function box(aspect: number) {
@@ -95,7 +91,6 @@ export function DrawingPicture({
 }: {
   strokes: Stroke[];
   aspect?: number;
-  /** A CSS length; the picture keeps its shape and shrinks to fit under it. */
   maxHeight?: string;
   className?: string;
 }) {
@@ -122,7 +117,6 @@ interface Draft {
 function readDraft(key: string): Draft {
   try {
     const raw = JSON.parse(localStorage.getItem(key) ?? "null");
-    // Older drafts were a bare stroke list drawn on the 3:2 canvas.
     if (Array.isArray(raw))
       return { aspect: raw.length ? DEFAULT_ASPECT : null, strokes: raw.slice(0, 80) };
     if (raw && Array.isArray(raw.strokes))
@@ -136,10 +130,6 @@ function readDraft(key: string): Draft {
   } catch {}
   return { aspect: null, strokes: [] };
 }
-/**
- * A fullscreen whiteboard. It can be shrunk to reach the host controls, and it
- * passes on whatever is drawn when the timer is about to run out.
- */
 export function DrawingPad({
   draftKey,
   prompt,
@@ -155,8 +145,6 @@ export function DrawingPad({
 }) {
   const [initial] = useState(() => readDraft(draftKey));
   const [strokes, setStrokes] = useState<Stroke[]>(initial.strokes);
-  // The canvas shape is locked once drawing starts so rotating the phone can't
-  // stretch the sketch; an empty board follows the screen.
   const [aspect, setAspect] = useState<number | null>(initial.aspect);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [open, setOpen] = useState(true);
@@ -212,7 +200,6 @@ export function DrawingPad({
     ro.observe(el);
     return () => ro.disconnect();
   }, [open]);
-  // Keep the page behind the whiteboard from scrolling while drawing.
   useEffect(() => {
     if (!open) return;
     const previous = document.body.style.overflow;
@@ -240,8 +227,6 @@ export function DrawingPad({
       setBusy(false);
     }
   };
-  // Time's nearly up: pass on whatever is on the board instead of losing it.
-  // The server keeps the drawing phase open a few seconds past the clock for this.
   useEffect(() => {
     if (
       paused ||

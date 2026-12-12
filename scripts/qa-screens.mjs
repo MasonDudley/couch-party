@@ -1,12 +1,3 @@
-// Visual QA: opens a TV (1920×1080) and the host's phone (390×844) in headless Chrome,
-// fills the room with bots, plays each listed game and screenshots both screens every
-// few seconds into /tmp/qa/<game>/. Reports page errors and unexpected scrolling.
-//
-// Usage: node scripts/qa-screens.mjs "<game>[@seconds[@settings]],..." [seconds=60] [interval=7] [settingsJSON]
-//   settings use ";" instead of "," inside a list entry, e.g.
-//   node scripts/qa-screens.mjs 'wordrush@45@{"rounds":3;"seconds":30;"autoNext":true},pool@90'
-// Env: BASE (default http://localhost:3000), BOTS (default 3), CHROME (Chrome binary),
-//      HOSTPLAY=1 to have the host press "advance" each tick, KEEP=1 to leave Chrome open.
 import puppeteer from "puppeteer-core";
 import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -84,11 +75,10 @@ let i = 1;
 const log = [];
 while (Date.now() - t0 < Number(gsecs) * 1000) {
   await sleep(Number(every) * 1000);
-  await sleep(900); // let phase transitions settle before the shot
+  await sleep(900);
   const v = (await call(`/api/rooms/${code}`, host.token)).view;
   const phase = v?.game?.view?.phase ?? v?.game?.view?.stage ?? (v?.game ? "?" : "lobby");
   const n = String(i++).padStart(2, "0");
-  // Background tabs throttle animations; bring each to the front so transitions settle.
   await tv.bringToFront();
   await sleep(700);
   await tv.screenshot({ path: `${OUT}/${n}-tv-${phase}.png` });
@@ -98,7 +88,6 @@ while (Date.now() - t0 < Number(gsecs) * 1000) {
   const [ot, op] = [await overflow(tv), await overflow(phone)];
   log.push(`${n} phase=${phase} tv=${JSON.stringify(ot)} phone=${JSON.stringify(op)}`);
   if (process.env.HOSTPLAY) {
-    // nudge host-controlled reveals forward
     const gv = v?.game?.view;
     if (gv?.phaseId !== undefined) await call(`/api/rooms/${code}/action`, host.token, { type: "game", action: { type: "advance", phaseId: gv.phaseId } });
   }

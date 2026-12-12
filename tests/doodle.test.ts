@@ -43,7 +43,6 @@ describe("Doodle Telephone", () => {
       );
     for (const id of [...st(r).players])
       act(r, id, { type: "guess", text: `Guess by ${id}` });
-    // Three players: the chain rounds down to two passes and ends on a guess.
     expect(st(r).phase).toBe("replay");
     expect(st(r).chains.every((c) => c.entries.at(-1)!.kind === "guess")).toBe(true);
     expect(
@@ -117,12 +116,10 @@ describe("Doodle Telephone", () => {
     for (const id of rest) act(r, id, { type: "draw", strokes: sketch });
     r.tick(90000 + DRAW_GRACE_MS + 1000);
     expect(st(r).phase).toBe("guess");
-    // Nobody drew on the missed chain yet, so its guesser sees the placeholder.
     const viewOf = (id: string) => (r.view(id).game!.view as DoodleView).me!.prompt!;
     const guesser = (chain: number) => st(r).players[(chain + st(r).step) % 4];
     expect(viewOf(guesser(0)).kind).toBe("pass");
     expect(viewOf(guesser(1)).kind).toBe("draw");
-    // Everyone guesses except one player, whose miss shouldn't hide the drawing's word.
     const skip = guesser(1);
     for (const id of st(r).players.filter((x) => x !== skip)) act(r, id, { type: "guess", text: `Guess by ${id}` });
     r.tick(45000 + DRAW_GRACE_MS + 1000);
@@ -148,7 +145,7 @@ describe("Doodle Telephone", () => {
     expect(st(r).phase).toBe("draw");
     const entries = st(r).chains.flatMap((c) => c.entries);
     expect(entries.find((e) => e.author === late && e.kind === "guess")?.text).toBe("a cat");
-    expect(entries.filter((e) => e.author === gone)).toHaveLength(1); // only their drawing
+    expect(entries.filter((e) => e.author === gone)).toHaveLength(1);
   });
 });
 

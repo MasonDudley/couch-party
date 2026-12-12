@@ -5,9 +5,6 @@ import { join } from "node:path";
 
 type Runner = (file: string, args: string[], options: SpawnSyncOptionsWithStringEncoding) => SpawnSyncReturns<string>;
 
-/** Optional disposable test infrastructure. SQL failures after startup must
- * still fail tests; unavailable binaries/cluster startup may skip the suite.
- */
 export function startPostgresCluster(bin: string, runner: Runner = spawnSync) {
   const dir = mkdtempSync(join(tmpdir(), "couch-party-argon-pg-"));
   const data = join(dir, "data");
@@ -26,8 +23,6 @@ export function startPostgresCluster(bin: string, runner: Runner = spawnSync) {
     run("pg_ctl", ["-D", data, "-l", join(dir, "log"), "-o", `-F -k ${dir} -h '' -p 5432`, "-w", "start"]);
     return { available: true as const, dir, run, stop };
   } catch (error) {
-    // pg_ctl can report a failed start after launching postgres. Check and stop
-    // that cluster too, rather than leaking it when tests are skipped.
     stop();
     return { available: false as const, reason: `Local PostgreSQL unavailable: ${error instanceof Error ? error.message : String(error)}` };
   }

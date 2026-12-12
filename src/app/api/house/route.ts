@@ -1,5 +1,3 @@
-// House deck management. The deck is identified by a secret key kept on the
-// device that hosts the shared display (and anyone that device shares a link with).
 import { GameError } from "@/lib/hub/kit";
 import { cleanCard } from "@/games/sway/engine";
 import { hashSecret } from "@/lib/server/rooms";
@@ -31,7 +29,6 @@ export async function PATCH(req: Request) {
 }
 
 export async function POST(req: Request) {
-  // Duplicate a card within the house deck (e.g. to make a variant).
   return handle(async () => {
     const hash = keyHash(req);
     const body = await readJson(req);

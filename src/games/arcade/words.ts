@@ -71,7 +71,6 @@ export function solveBoard(
   for (let i = 0; i < board.length; i++) visit(i, "", []);
   return found;
 }
-// Balanced letter dice avoid boards overloaded with one letter or too few vowels.
 const dice = [
   "AAAFRS",
   "AAEEEE",
@@ -110,7 +109,6 @@ export function letterBoard(rand: () => number, size = 5) {
     const solutions = solveBoard(board, size);
     if (Object.keys(solutions).length >= 25) return { board, solutions };
   }
-  // A known productive board is the fallback, rather than an impossible round.
   const board = "STARTONEARLINESCATEDROPSON".slice(0, 25).split("");
   return { board, solutions: solveBoard(board, 5) };
 }

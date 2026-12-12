@@ -1,7 +1,5 @@
 "use client";
 
-// Building blocks shared by every game's screens.
-
 import { useEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/ui";
 import type { HubView } from "@/lib/hub/view";
@@ -24,7 +22,6 @@ export function Status({
   emoji: string;
   title: string;
   body: string;
-  /** Adds animated "…" to the title for waiting states. */
   waiting?: boolean;
   children?: React.ReactNode;
 }) {
@@ -85,7 +82,6 @@ export function Choice<T extends string | number | boolean>({
   );
 }
 
-/** Big pick-one buttons (vote for an answer, a player, a statement…). */
 export function OptionList<T extends string>({
   options,
   value,
@@ -138,7 +134,6 @@ export function OptionList<T extends string>({
   );
 }
 
-/** A text answer with submit; after submitting it shows "Locked in" with an edit button. */
 export function AnswerBox({
   label,
   placeholder,
@@ -157,13 +152,11 @@ export function AnswerBox({
   label: string;
   placeholder?: string;
   maxLength?: number;
-  /** The answer already on file, if any. */
   submitted: string | null;
   onSubmit: (text: string) => Promise<boolean>;
   multiline?: boolean;
   inputMode?: "text" | "numeric" | "decimal";
   draftKey?: string;
-  /** With `autoSubmit`, whatever is typed is sent as the clock runs out. */
   seconds?: number | null;
   paused?: boolean;
   autoSubmit?: boolean;
@@ -308,11 +301,6 @@ export function AnswerBox({
   );
 }
 
-/**
- * Host's always-visible controls: the next step, plus pause and +time while a timer runs.
- * Set `quiet` on a step that cuts players short (closing answers early), so it doesn't
- * compete with the player's own primary action above it.
- */
 export function HostBar({
   primary,
   timed,
@@ -360,7 +348,6 @@ export function HostBar({
   );
 }
 
-/** "12s left" chip for phones. */
 export function SecondsLeft({
   seconds,
   paused,
@@ -379,10 +366,6 @@ export function SecondsLeft({
   );
 }
 
-/**
- * TV centerpiece while everyone works on their phones: each player lights up
- * when they lock in, so the room can see who's still going.
- */
 export function LockedIn({
   hub,
   doneIds,

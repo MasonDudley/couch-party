@@ -1,4 +1,3 @@
-// Think Alike questions. Good ones have many reasonable answers but an obvious favorite.
 export const PROMPTS: string[] = [
   "Name a pizza topping",
   "Best day of the week",

@@ -204,9 +204,6 @@ function pointsFor(g: TwoTruthsView) {
   return gains;
 }
 
-// ---------------------------------------------------------------------------
-// Phone
-
 export function TwoTruthsPhone({
   hub,
   game: g,
@@ -337,7 +334,6 @@ export function TwoTruthsPhone({
     );
   }
 
-  // Reveal
   return (
     <>
       {me?.isAuthor ? (
@@ -588,9 +584,6 @@ function WriteForm({
     </form>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Settings
 
 export function TwoTruthsSettings({
   settings,

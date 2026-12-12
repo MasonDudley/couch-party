@@ -1,8 +1,5 @@
 "use client";
 
-// Each player's phone. A shell (join, top bar, Host menu, game picker) around
-// whichever game is running.
-
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -170,7 +167,6 @@ function Controller({
     return () => clearTimeout(t);
   }, [actionError, clearActionError]);
 
-  // Keep the phone awake during play where supported.
   useEffect(() => {
     let alive = true;
     let lock: WakeLockSentinel | null = null;
@@ -352,8 +348,6 @@ function Controller({
         />
       )}
       {actionError && (
-        // A small toast pinned to the top that taps pass straight through, so it
-        // can never cover or block a game's buttons (e.g. Word Rush's Submit).
         <div
           role="alert"
           className="action-toast pointer-events-none fixed inset-x-0 z-[70] mx-auto w-fit max-w-[calc(100%-2rem)] rounded-2xl bg-white px-4 py-2 text-center text-sm font-semibold text-bg shadow-2xl"
@@ -364,9 +358,6 @@ function Controller({
     </Shell>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Lobby: the host picks a game and sets it up; everyone else waits.
 
 function Lobby({ view, send }: { view: HubView; send: Send }) {
   const me = view.me!;
@@ -402,7 +393,6 @@ function HostLobby({ view, send }: { view: HubView; send: Send }) {
     Speed: ["taptarget", "patternpanic"],
     Sports: ["minigolf", "pool"],
   };
-  // Picking a game brings its rules and settings into view; the grid is long.
   const details = useRef<HTMLElement>(null);
   const firstSelection = useRef<string>(view.selectedGame);
   useEffect(() => {
@@ -548,7 +538,6 @@ function HostLobby({ view, send }: { view: HubView; send: Send }) {
   );
 }
 
-/** After a game ends: run it back, or go pick another. */
 function AfterGame({ view, send }: { view: HubView; send: Send }) {
   const info = GAME_INFO[view.game!.id];
   return (

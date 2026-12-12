@@ -7,16 +7,11 @@ import { HouseDeckList } from "@/components/HouseDeck";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Logo, QR } from "@/components/ui";
 
-/**
- * Standalone house deck manager for this device's deck. During a game, the host
- * manages the TV's deck from their phone instead (see HostLobby).
- */
 export default function DeckPage() {
   const key = useStored(readHouseKey);
   const [share, setShare] = useState(false);
   const [pendingKey, setPendingKey] = useState<string | null>(null);
 
-  // Adopt a deck shared via link, or create this device's key on first visit.
   useEffect(() => {
     const fromLink = new URLSearchParams(window.location.hash.slice(1)).get("key");
     if (fromLink) {

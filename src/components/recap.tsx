@@ -1,8 +1,5 @@
 "use client";
 
-// Shared end-of-game screens: a podium and final scores on the TV, and a
-// tie-aware "you finished #N" on each phone.
-
 import type { HubView } from "@/lib/hub/view";
 import { AnimatedNumber, Avatar, Confetti } from "@/components/ui";
 import { Buzz, Status } from "@/components/game";
@@ -59,7 +56,6 @@ export function TvRecap({
   scores: Record<string, number>;
   highlights?: Highlight[];
   subtitle?: string;
-  /** Override who won (e.g. a team game); defaults to the top score. */
   winnerIds?: string[];
   unit?: string;
   title?: string;
@@ -191,7 +187,6 @@ export function TvRecap({
   );
 }
 
-/** Each phone's final screen for any game. */
 export function PhoneRecap({
   hub,
   scores,

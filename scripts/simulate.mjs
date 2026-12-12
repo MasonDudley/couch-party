@@ -1,6 +1,3 @@
-// End-to-end smoke test against a running server: a display plus N bot phones
-// pick Sway in the hub and play a full Crowd-mode game through the HTTP API.
-// Usage: node scripts/simulate.mjs [baseUrl] [players]
 const BASE = process.argv[2] ?? "http://localhost:3000";
 const N = Number(process.argv[3] ?? 4);
 
@@ -31,7 +28,7 @@ const tv = async () => (await call(`/api/rooms/${room.code}`, { token: room.disp
 const hub = async (i, action) => (await call(`/api/rooms/${room.code}/action`, { token: players[i].token, body: action })).view;
 const game = async (i, action) => (await hub(i, { type: "game", action })).game?.view;
 const view = async (i) => (await hubView(i)).game?.view;
-for (let i = 0; i < N; i++) await hubView(i); // mark everyone present
+for (let i = 0; i < N; i++) await hubView(i);
 
 let h = await hubView(0);
 assert(h.me.isHost, "first player is host");
@@ -97,5 +94,4 @@ h = await hub(0, { type: "backToLobby" });
 assert(h.game === null && h.players.length === N, "back to the game picker with everyone still in the room");
 console.log("\nAll good ✔");
 
-// Clean up this run's house deck so test runs don't leave data behind.
 for (const c of house.cards) await call(`/api/house?id=${c.houseCardId}`, { token: HOUSE_KEY, method: "DELETE" });

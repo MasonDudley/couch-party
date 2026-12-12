@@ -1,13 +1,9 @@
 import { planGolf } from "./golf-ai.mjs";
 import { planPool, placeCue } from "./pool-ai.mjs";
-// Fills a room with bot players for solo testing. Bots stay connected, write
-// cards in Crowd mode, and vote randomly (sometimes switching sides).
-// Usage: node scripts/bots.mjs CODE [count] [baseUrl]
 const [code, count = "3", BASE = "http://localhost:3000"] =
   process.argv.slice(2);
 if (!code)
   throw new Error("Usage: node scripts/bots.mjs CODE [count] [baseUrl]");
-// BOT_OFFSET=4 picks different names (Eli, Fay, …) when earlier bots are still listed.
 const OFFSET = Number(process.env.BOT_OFFSET ?? 0);
 const NAMES = [
   "Ava",
@@ -49,7 +45,6 @@ async function call(path, token, body) {
   return res.json();
 }
 
-// Seats are saved so re-running the script reuses the same bots instead of adding more.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 const SAVE = `/tmp/couch-party-bots-${code}.json`;
 const saved = existsSync(SAVE) ? JSON.parse(readFileSync(SAVE, "utf8")) : [];
@@ -95,7 +90,6 @@ const HERD = [
   "Christmas",
 ];
 
-// How a bot plays each game. `g` is the game's own view; `act` sends a game action.
 const FACTS = [
   "I've been skydiving",
   "I can juggle four balls",
@@ -259,7 +253,6 @@ const PLAY = {
   },
 };
 
-// Bots use only the same public/private view their own phone receives.
 const ARCADE = [
   "wordrush",
   "tiletangle",
@@ -459,7 +452,6 @@ setInterval(async () => {
     for (const bot of bots) {
       const { view: hub } = await call(`/api/rooms/${code}`, bot.token);
       if (!hub?.me) continue;
-      // Bots never keep the host role: hand it to the first real person.
       if (hub.me.isHost) {
         const human = hub.players.find((p) => !botIds.has(p.id) && p.connected);
         if (human) {
@@ -474,7 +466,7 @@ setInterval(async () => {
       if (!g || hub.game.finished) continue;
       const key = `${hub.gameNumber}:${g.meta.stageKey}`;
       if (bot.acted.has(key) && !([...ARCADE,"pool","minigolf"].includes(hub.game.id))) continue;
-      if (coin()) continue; // stagger bots across polls
+      if (coin()) continue;
       const act = (action) =>
         call(`/api/rooms/${code}/action`, bot.token, { type: "game", action });
       await PLAY[hub.game.id]?.(bot, hub, g, act, any);

@@ -1,4 +1,3 @@
-// Plans from the same public table a phone receives; no hidden state.
 import { simulatePool, POCKETS, validCue } from '../src/games/sports/physics.ts';
 export function placeCue(balls) {
   for (let x=100;x<950;x+=50) for(let y=100;y<450;y+=50)

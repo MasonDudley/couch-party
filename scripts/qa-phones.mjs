@@ -1,8 +1,3 @@
-// Visual QA for phones-only rooms: starts a room from /join on a phone, fills it
-// with bots, plays a game and screenshots the phone (inline room screen) and the
-// full-screen room screen. Output: /tmp/qa/phones/.
-//
-// Usage: BASE=http://localhost:3000 node scripts/qa-phones.mjs [game=trivia] [seconds=40]
 import puppeteer from "puppeteer-core";
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";

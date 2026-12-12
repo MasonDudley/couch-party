@@ -1,10 +1,7 @@
--- Feedback limits follow a seat across renames and server instances.
 alter table public.game_feedback add column if not exists player_id text;
 create index if not exists game_feedback_seat_idx
   on public.game_feedback (room_code, player_id, created_at desc);
 
--- The old room lock and optimistic version check prevent a concurrent host/TV
--- request from creating an orphan destination. Both writes commit together.
 create or replace function public.create_fresh_room(
   old_code text, expected_version integer, next_state jsonb,
   ip_hash text, created_since timestamptz, create_limit integer
@@ -16,7 +13,6 @@ begin
   if not found or old_room.version <> expected_version or old_room.state->>'movedTo' is not null then
     return 'conflict';
   end if;
-  -- Serialize quota checks for fresh-room transactions sharing an IP.
   perform pg_advisory_xact_lock(hashtextextended(ip_hash, 0));
   if (select count(*) from public.rooms where creator_ip_hash = ip_hash and created_at >= created_since) >= create_limit then
     return 'limited';

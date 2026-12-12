@@ -374,7 +374,6 @@ describe("Shared arcade edge cases", () => {
       color: "#ffffff",
       tokenHash: "late",
     };
-    // Joining the hub never changes this round's frozen participant list.
     r.hub.players.push({ ...r.hub.players[1], ...late });
     expect(view(r, "late").me).toBeNull();
     expect(() => act(r, "late", { type: "finish" })).toThrow(/next round/);

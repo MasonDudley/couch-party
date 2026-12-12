@@ -1,8 +1,5 @@
 "use client";
 
-// Everything a host needs occasionally lives here, behind the ⚙️ button, so
-// the main screen only shows the next action.
-
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { quickJoin } from "@/lib/client/quickJoin";
@@ -21,7 +18,6 @@ import { DeviceSoundControls } from "./PhoneSound";
 
 type Send = (a: unknown) => Promise<boolean>;
 
-/** Whether something in the host menu deserves a look (shown as a dot on ⚙️). */
 export function hostNeedsAttention(view: RoomView) {
   const offline = view.players.some((p) => !p.isHost && !p.connected);
   const game = view.game ? SCREENS[view.game.id]?.needsAttention?.(view.game.view as never) : false;
@@ -325,7 +321,6 @@ function SoundSliders({ initial, send }: { initial: RoomView["sound"]; send: Sen
     const next = { ...sound, ...patch };
     setLocal(next);
     if (timer.current) clearTimeout(timer.current);
-    // Sliders fire constantly while dragging; send the settled value.
     timer.current = setTimeout(() => void send({ type: "sound", patch: next }), 200);
   };
   return (

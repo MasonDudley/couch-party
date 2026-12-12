@@ -129,7 +129,6 @@ export function ThinkTv({
     );
   }
 
-  // Reveal
   const groups = g.groups ?? [];
   const herd = groups.find((x) => x.herd);
   return (
@@ -201,9 +200,6 @@ function SheepHolder({ hub, id }: { hub: HubView; id: string }) {
     </div>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Phone
 
 export function ThinkPhone({
   hub,
@@ -403,7 +399,6 @@ export function ThinkPhone({
   );
 }
 
-/** Host-only: merge answers that mean the same thing before the reveal. */
 function MergeAnswers({ g, sendGame }: { g: ThinkView; sendGame: SendFn }) {
   const [from, setFrom] = useState<string | null>(null);
   const groups = g.groups ?? [];
@@ -471,9 +466,6 @@ function MergeAnswers({ g, sendGame }: { g: ThinkView; sendGame: SendFn }) {
     </>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Settings
 
 export function ThinkSettings({
   settings,

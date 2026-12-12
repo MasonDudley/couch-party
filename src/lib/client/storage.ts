@@ -1,7 +1,5 @@
 "use client";
 
-// Device-local secrets: player seats, display tokens, and the house deck key.
-
 import { useMemo, useSyncExternalStore } from "react";
 
 export interface Seat {
@@ -70,10 +68,6 @@ function subscribe(onChange: () => void) {
   };
 }
 
-/**
- * Reads a stored value without a hydration mismatch: `undefined` during SSR and
- * the first client render, then the real value (re-rendering on changes).
- */
 export function useStored<T>(read: () => T | null): T | null | undefined {
   const raw = useSyncExternalStore(
     subscribe,
@@ -96,7 +90,6 @@ export const displays = {
   set: (code: string, token: string) => set(`cp.display.${normCode(code)}`, token),
 };
 
-/** The room this device last displayed, so a reload resumes it instead of making a new one. */
 export const lastDisplay = {
   get: () => get<string>("cp.lastDisplay")?.toUpperCase() ?? null,
   set: (code: string) => set("cp.lastDisplay", normCode(code)),
@@ -112,7 +105,6 @@ export function readHouseKey(): string | null {
   return get<string>("cp.houseKey");
 }
 
-/** Returns this device's house deck key, creating one on first use. */
 export function houseKey(): string {
   let key = get<string>("cp.houseKey");
   if (!key) {
